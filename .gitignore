@@ -30,6 +30,8 @@ _ReSharper*/
 _testResult/
 [Cc]overage[Rr]eport*/
 .vs/
+# Ignore files built by Visual Studio Code
+.vscode
 # WPF temporary design-time projects
 *_wpftmp.csproj
 #Nuget packages folder
