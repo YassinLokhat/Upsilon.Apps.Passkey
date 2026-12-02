@@ -36,20 +36,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       }
 
       private static ExchangeFile _open(string path, FileMode mode, FileAccess access, FileShare share)
-      {
-         FileStream? stream = null;
-         try
-         {
-            stream = new FileStream(path, mode, access, share);
-            ExchangeFile file = new(stream, Path.GetExtension(path), Path.GetFileName(path));
-            stream = null;
-            return file;
-         }
-         finally
-         {
-            stream?.Dispose();
-         }
-      }
+         => new(path, mode, access, share);
 
       private static string _filterFor(string extension, bool export)
          => extension.ToUpperInvariant() switch

@@ -22,6 +22,8 @@ namespace UnitTests.Presentation
       private string _filterPath = string.Empty;
       private RecordingLog _log = new();
 
+      public TestContext TestContext { get; set; } = null!;
+
       [TestInitialize]
       public void Initialize()
       {
@@ -45,8 +47,10 @@ namespace UnitTests.Presentation
          {
             Directory.Delete(_root, recursive: true);
          }
-         catch (IOException)
+         catch (IOException ex)
          {
+            // A leftover temp folder must not fail the test; leave a trace instead.
+            TestContext.WriteLine($"Could not delete '{_root}': {ex.Message}");
          }
       }
 
