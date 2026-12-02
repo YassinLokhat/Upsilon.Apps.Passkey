@@ -56,9 +56,9 @@ They still cannot read `database` / `autosave` without the passkeys.
 
 Out of scope. The default `ProtectedSecret` (via injected `ISecretMemoryProtector`) shrinks the window (ciphertext in RAM, `***` in logs) but `Reveal()` still produces a `string` for display, copy, QR, and save. Clipboard and screen are OS surfaces. Auto-logout and clipboard timeouts reduce *casual* exposure; they do not stop a scraper with equal privilege to the process.
 
-## Scenario: imported service URL opens via the Windows shell
+## Scenario: imported service URL opens outside the app
 
-In scope for the open action. A crafted import could set `file:`, UNC, or a custom protocol and the user might click “open URL”. The client allowlists **absolute `http`/`https` only** before `UseShellExecute`; `http` requires an extra confirmation. Other schemes never reach the shell.
+In scope for the open action. A crafted import could set `file:`, UNC, or a custom protocol and the user might click “open URL”. The shared ViewModel allowlists **absolute `http`/`https` only** before WPF hands the URL to the shell (`UseShellExecute`); `http` requires an extra confirmation. Other schemes never reach the shell.
 
 ## Scenario: user exports JSON "for backup" to a cloud folder
 
