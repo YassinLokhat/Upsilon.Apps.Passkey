@@ -477,9 +477,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          }
 
          // Then
-         _ = user.Should().NotBeNull();
+         _ = user!.Should().NotBeNull();
          _ = user!.Username.Should().Be(username);
-         _ = user.Settings.NumberOfOldPasswordToKeep.Should().Be(7);
+         _ = user!.Settings.NumberOfOldPasswordToKeep.Should().Be(7);
 
          // Finally
          databaseLoaded.Close();
