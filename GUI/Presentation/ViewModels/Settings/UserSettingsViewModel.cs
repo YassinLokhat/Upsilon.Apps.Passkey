@@ -85,7 +85,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             if (SetProperty(ref field, value))
             {
-               foreach (ICommand command in (ICommand[])[SaveCommand, DeleteCommand, ImportCommand, ExportJsonCommand, ExportCsvCommand])
+               ICommand[] commands = [SaveCommand, DeleteCommand, ImportCommand, ExportJsonCommand, ExportCsvCommand];
+               foreach (ICommand command in commands)
                {
                   (command as AsyncRelayCommand)?.RaiseCanExecuteChanged();
                }

@@ -43,12 +43,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Alerts
             }
 
             List<IAlert> result = [];
-            foreach (KeyValuePair<string, IReadOnlyList<IAlert>> pair in _byKind)
+            foreach (KeyValuePair<string, IReadOnlyList<IAlert>> pair in _byKind.Where(pair => mask.Contains(pair.Key)))
             {
-               if (mask.Contains(pair.Key))
-               {
-                  result.AddRange(pair.Value);
-               }
+               result.AddRange(pair.Value);
             }
 
             return result;

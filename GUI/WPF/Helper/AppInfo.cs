@@ -33,7 +33,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       public static void SaveAppSettings() => SettingsStore.Save();
 
       /// <summary>
-      /// Set when <see cref="ConfigFile"/> was missing or invalid and a default was written.
+      /// Set when <see cref="ConfigFile"/> could not be read or was invalid and a default was written.
+      /// A missing file (first launch) is not an error: defaults are written silently.
       /// Consumed once at startup so the warning can be localized after culture apply.
       /// </summary>
       public static bool ConfigLoadHadError { get; private set; }
@@ -65,7 +66,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       private static string _buildConfigFile()
       {
          IAppSettingsStore store = SettingsStore;
-         ConfigLoadHadError = !store.Load();
+
+         // No config yet (first launch) is expected, not an error worth a warning.
+         bool isFirstLaunch = !System.IO.File.Exists(store.ConfigFilePath);
+         ConfigLoadHadError = !store.Load() && !isFirstLaunch;
 
          if (AppServices.PasswordFactory is PasswordFactory factory)
          {

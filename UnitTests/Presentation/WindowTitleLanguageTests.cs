@@ -1,6 +1,8 @@
 ﻿using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
@@ -26,6 +28,8 @@ namespace UnitTests.Presentation
       public void Initialize()
       {
          ViewModelTestServices.Install();
+         // AppSettingsViewModel reads the store in its constructor; do not rely on another test leaving one behind.
+         AppServices.Settings = new InMemorySettingsStore();
          LocalizationService.DetectSystemLanguageCode = static () => LocalizationService.DefaultLanguageCode;
          LocalizationService.Apply(LocalizationService.DefaultLanguageCode, forceRefresh: true);
       }
@@ -122,6 +126,21 @@ namespace UnitTests.Presentation
          CredentialsConfirmationViewModel credentialsOld = new(["u"], isNew: false);
          credentialsOld.OnLanguageChanged();
          _ = credentialsOld.Title.Should().Be(Strings.Title_ActualCredentialsConfirmation);
+      }
+
+      private sealed class InMemorySettingsStore : IAppSettingsStore
+      {
+         public AppSettings Current { get; set; } = new() { DefaultDatabaseDirectory = Path.GetTempPath() };
+
+         public string ConfigFilePath => "config.json";
+
+         public bool Load() => true;
+
+         public void Save()
+         {
+         }
+
+         public AppSettings CreateDefault() => new() { DefaultDatabaseDirectory = Path.GetTempPath() };
       }
    }
 }

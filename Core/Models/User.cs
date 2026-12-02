@@ -358,32 +358,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
                         service.User = this;
                      }
                      break;
-                  case nameof(Settings.LogoutTimeout):
-                     Settings.LogoutTimeout = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.CleaningClipboardTimeout):
-                     Settings.CleaningClipboardTimeout = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.ShowPasswordDelay):
-                     Settings.ShowPasswordDelay = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.NumberOfOldPasswordToKeep):
-                     Settings.NumberOfOldPasswordToKeep = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.NumberOfMonthActivitiesToKeep):
-                     Settings.NumberOfMonthActivitiesToKeep = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.AlertsToNotify):
-                     Settings.AlertsToNotify = change.NewValue.DeserializeTo<AlertKindList>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.Language):
-                     Settings.Language = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.Theme):
-                     Settings.Theme = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
-                     break;
                   default:
-                     throw new InvalidDataException("FieldName not valid");
+                     if (!Settings.TryApplyChange(change.FieldName, change.NewValue, Host.SerializationCenter))
+                     {
+                        throw new InvalidDataException("FieldName not valid");
+                     }
+                     break;
                }
                break;
             case ActivityEventType.ItemAdded:

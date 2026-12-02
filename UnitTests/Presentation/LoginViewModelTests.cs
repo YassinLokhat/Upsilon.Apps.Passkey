@@ -239,7 +239,7 @@ namespace UnitTests.Presentation
          _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory());
          FakeTimerFactory timers = _configureIdleTimeout(seconds: 2);
 
-         LoginViewModel viewModel = new();
+         using LoginViewModel viewModel = new();
          FakeTimer timer = timers.Last!;
          int cleared = 0;
          viewModel.IdleTimeoutElapsed += (_, _) => cleared++;
@@ -357,7 +357,9 @@ namespace UnitTests.Presentation
          string notes = Path.Join(emptyDirectory, "notes.txt");
          File.WriteAllText(notes, "not a vault");
 
-         _ = LoginCommandLine.Parse(["exe"]).Should().Be(((string?)null, (string?)null));
+         (string? noVault, string? noUsername) = LoginCommandLine.Parse(["exe"]);
+         _ = noVault.Should().BeNull();
+         _ = noUsername.Should().BeNull();
          _ = LoginCommandLine.Parse(["exe", notes]).VaultPath.Should().BeNull();
          _ = LoginCommandLine.Parse(["exe", Path.Join(emptyDirectory, "missing.pku")]).VaultPath.Should().BeNull();
          _ = LoginCommandLine.Parse(["exe", @"\\server\share\vault.pku"]).VaultPath.Should().BeNull();

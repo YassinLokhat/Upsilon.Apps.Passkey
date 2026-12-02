@@ -222,7 +222,7 @@ namespace UnitTests.Presentation
       [TestMethod]
       public void PasskeyEntry_Attach_MovesSeedIntoControl_AndClearWipesIt()
       {
-         PasskeyEntryViewModel entry = new(AppServices.SecretProtector.Protect("stored"), storedIndex: 0);
+         using PasskeyEntryViewModel entry = new(AppServices.SecretProtector.Protect("stored"), storedIndex: 0);
          entry.Reveal().Should().Be("stored");
 
          FakeSecretInput input = new();

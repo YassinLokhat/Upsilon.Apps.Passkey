@@ -4,13 +4,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    /// A user-picked document for import or export. <see cref="Extension"/> keeps its leading dot
    /// and original casing (".json", ".CSV") and decides the plaintext format.
    /// </summary>
-   internal sealed class ExchangeFile(Stream stream, string extension, string displayName) : IAsyncDisposable, IDisposable
+   internal sealed class ExchangeFile : IAsyncDisposable, IDisposable
    {
-      public Stream Stream { get; } = stream ?? throw new ArgumentNullException(nameof(stream));
+      /// <summary>Wraps a stream the host already opened; the file takes ownership of it.</summary>
+      public ExchangeFile(Stream stream, string extension, string displayName)
+      {
+         Stream = stream ?? throw new ArgumentNullException(nameof(stream));
+         Extension = extension ?? string.Empty;
+         DisplayName = displayName ?? string.Empty;
+      }
 
-      public string Extension { get; } = extension ?? string.Empty;
+      /// <summary>Opens <paramref name="path"/>; the file owns the resulting stream.</summary>
+      public ExchangeFile(string path, FileMode mode, FileAccess access, FileShare share)
+      {
+         Extension = Path.GetExtension(path);
+         DisplayName = Path.GetFileName(path);
+         Stream = new FileStream(path, mode, access, share);
+      }
 
-      public string DisplayName { get; } = displayName ?? string.Empty;
+      public Stream Stream { get; }
+
+      public string Extension { get; }
+
+      public string DisplayName { get; }
 
       public ValueTask DisposeAsync() => Stream.DisposeAsync();
 

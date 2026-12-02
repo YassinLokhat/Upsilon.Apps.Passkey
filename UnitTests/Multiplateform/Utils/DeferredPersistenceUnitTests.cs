@@ -60,7 +60,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       public void Case04_DisposeDropsDirtyWithoutPersisting()
       {
          int persistCount = 0;
-         DeferredPersistence deferred = new(() => persistCount++);
+         using DeferredPersistence deferred = new(() => persistCount++);
 
          deferred.Schedule();
          deferred.Dispose();

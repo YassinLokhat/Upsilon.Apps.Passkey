@@ -22,6 +22,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private IClipboardService? _clipboard;
       private bool _disposed;
 
+      /// <summary>Creates the session service and its alert broker.</summary>
       /// <param name="isOfflineFilterBusy">
       /// Host hook: an offline <c>.pkbf</c> build is running, so a missing filter
       /// is not reported as a posture issue yet.
