@@ -14,6 +14,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    {
       private IUiTimer? _timer;
 
+      /// <summary>Encodes <paramref name="content"/> and starts the display timer.</summary>
       /// <param name="content">Text to encode.</param>
       /// <param name="delayMilliseconds">Display duration; zero or negative means no expiry.</param>
       /// <param name="timers">Timer factory; defaults to <see cref="AppServices.Timers"/>.</param>

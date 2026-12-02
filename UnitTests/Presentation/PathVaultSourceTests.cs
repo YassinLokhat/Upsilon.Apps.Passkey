@@ -10,7 +10,7 @@ namespace UnitTests.Presentation
       [TestMethod]
       public async Task PathVaultSource_WriteBack_IsSkipped()
       {
-         string temp = Path.Combine(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}.pku");
+         string temp = Path.Join(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}.pku");
          try
          {
             await File.WriteAllTextAsync(temp, "x").ConfigureAwait(false);
@@ -30,7 +30,7 @@ namespace UnitTests.Presentation
       [TestMethod]
       public async Task Delete_RemovesOnlyThisVaultsReplaceLeftovers()
       {
-         string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}")).FullName;
+         string dir = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}")).FullName;
          try
          {
             string vault = Path.Join(dir, "a.pku");
@@ -65,7 +65,7 @@ namespace UnitTests.Presentation
       [TestMethod]
       public async Task Rename_NeverOverwritesAndRejectsPaths()
       {
-         string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}")).FullName;
+         string dir = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}")).FullName;
          try
          {
             string vault = Path.Join(dir, "old.pku");
