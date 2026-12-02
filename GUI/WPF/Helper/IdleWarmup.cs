@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Upsilon.Apps.Passkey.GUI.WPF.Views.Controls;
@@ -32,8 +32,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          static () => new ComboBox { ItemsSource = new[] { "a", "b", "c" }, SelectedIndex = 0 },
          static () => new DatePicker(),
          static () => new Calendar(),
-         static () => new ToolTip { Content = "warm" },
-         static () => new ContextMenu { ItemsSource = new[] { new MenuItem { Header = "a" }, new MenuItem { Header = "b" } } },
          static () => new Menu { ItemsSource = new[] { new MenuItem { Header = "a" } } },
          static () => new DataGrid
          {
@@ -55,7 +53,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          }
 
          _started = true;
-         first.ContentRendered += (_, _) => _next(first.Dispatcher, 0);
+
+         // Wait a little after the first frame: a username typed and submitted
+         // straight away never shares the UI thread with the warm-up.
+         first.ContentRendered += _onFirstFrame;
+
+         void _onFirstFrame(object? sender, EventArgs e)
+         {
+            first.ContentRendered -= _onFirstFrame;
+            DispatcherTimer delay = new(DispatcherPriority.ApplicationIdle, first.Dispatcher) { Interval = TimeSpan.FromSeconds(2) };
+            delay.Tick += (_, _) =>
+            {
+               delay.Stop();
+               _next(first.Dispatcher, 0);
+            };
+            delay.Start();
+         }
       }
 
       private static void _next(Dispatcher dispatcher, int index)

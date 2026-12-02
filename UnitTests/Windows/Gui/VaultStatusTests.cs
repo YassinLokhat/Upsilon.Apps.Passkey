@@ -12,8 +12,9 @@ using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
 {
    /// <summary>
-   /// What the vault shows besides the Alerts menu: the title-bar seal, the
-   /// per-service "needs attention" dots and the clipboard countdown strip.
+   /// What the vault shows besides the Alerts menu: the title-bar "add a passkey"
+   /// offer, the per-service "needs attention" dots and filter, and the clipboard
+   /// countdown strip.
    /// </summary>
    [TestClass]
    [DoNotParallelize]
@@ -44,14 +45,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       }
 
       [TestMethod]
-      public void Seal_ReflectsThePasskeyCount()
+      public void AddPasskey_OfferedOnlyWhenTooFewProtectTheVault()
       {
-         _ = UserServicesViewModel.SealFor(null).Should().Be(
-            (Strings.Format(nameof(Strings.Msg_SealAtLeastPasskeys), AlertKinds.RecommendedPasskeyCount), false));
-         _ = UserServicesViewModel.SealFor(new FakeInsufficient(0)).Should().Be((Strings.Msg_SealUsernameOnly, true));
-         _ = UserServicesViewModel.SealFor(new FakeInsufficient(1)).Should().Be((Strings.Msg_SealOnePasskey, true));
-         _ = UserServicesViewModel.SealFor(new FakeInsufficient(2)).Should().Be(
-            (Strings.Format(nameof(Strings.Msg_SealPasskeys), 2), true));
+         _ = UserServicesViewModel.OfferAddPasskey(null).Should().BeFalse();
+         _ = UserServicesViewModel.OfferAddPasskey(new FakeInsufficient(0)).Should().BeTrue();
+         _ = UserServicesViewModel.OfferAddPasskey(new FakeInsufficient(1)).Should().BeTrue();
       }
 
       [TestMethod]
@@ -73,6 +71,36 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
 
          vm.ApplyAlerts([]);
          _ = vm.Services.Should().OnlyContain(s => !s.NeedsAttention);
+      }
+
+      [TestMethod]
+      public void AttentionOnly_ShowsFlaggedServices_KeepsTheOneBeingFixed_AndClears()
+      {
+         IUser user = _database!.User!;
+         IService alpha = user.AddService("Alpha");
+         IService beta = user.AddService("Beta");
+         IAccount alerted = alpha.AddAccount("A", UnitTestsHelper.Ids("a@test"), "pw-a-123456");
+         _ = beta.AddAccount("B", UnitTestsHelper.Ids("b@test"), "pw-b-123456");
+
+         using UserServicesViewModel vm = new("Test");
+         vm.RefreshFilters();
+         vm.ApplyAlerts([new FakeAccountsAlert(alerted)]);
+
+         vm.AttentionOnly = true;
+         vm.RefreshFilters();
+         _ = vm.Services.Select(s => s.ServiceName).Should().Equal("Alpha");
+
+         // Fixing the selected service clears its alert: it stays shown and selected.
+         vm.SelectedService = vm.Services.Single();
+         vm.ApplyAlerts([]);
+         vm.RefreshFilters();
+         _ = vm.Services.Select(s => s.ServiceName).Should().Equal("Alpha");
+         _ = vm.SelectedService!.ServiceName.Should().Be("Alpha");
+
+         vm.ClearFilters();
+         _ = vm.AttentionOnly.Should().BeFalse();
+         vm.RefreshFilters();
+         _ = vm.Services.Should().HaveCount(user.Services.Count());
       }
 
       [TestMethod]

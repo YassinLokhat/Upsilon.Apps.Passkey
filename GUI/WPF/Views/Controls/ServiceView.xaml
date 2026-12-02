@@ -20,7 +20,6 @@
              Tag="{DynamicResource Layer0Brush}">
       <GroupBox.Header>
          <StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource LayerNumber}" Text="1"/>
             <TextBlock Style="{StaticResource LayerName}"
                        Text="{Binding [Label_LayerService], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
             <Button Style="{StaticResource NotchIconButton}"

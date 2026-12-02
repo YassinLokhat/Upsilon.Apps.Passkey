@@ -37,7 +37,9 @@
       <Thickness x:Key="CoreGap">0,18,0,0</Thickness>
       <Thickness x:Key="CoreCaptionGap">0,18,0,6</Thickness>
       <Visibility x:Key="RightChipVisibility">Visible</Visibility>
-      <!-- Title bar: vault name, what seals it, the session state. -->
+      <!-- The Copy button's shortcut chip: only where the button has room for it. -->
+      <Visibility x:Key="CoreChipVisibility">Visible</Visibility>
+      <!-- Title bar: vault name, the session state. -->
       <DockPanel x:Key="VaultTitleBarContent"
                  x:Shared="False"
                  LastChildFill="False">
@@ -63,16 +65,6 @@
                        Foreground="{DynamicResource MutedForegroundBrush}"
                        VerticalAlignment="Center"
                        Text="{Binding VaultName, Mode=OneWay}"/>
-            <Rectangle Width="1"
-                       Height="16"
-                       Margin="12,0"
-                       Fill="{DynamicResource BorderBrush}"/>
-            <TextBlock FontSize="13"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource MutedForegroundBrush}">
-               <Run Text="{loc:Loc Msg_SealedBy}"/>
-               <Run Foreground="{DynamicResource ForegroundBrush}" Text="{Binding SealText, Mode=OneWay}"/>
-            </TextBlock>
             <Button Style="{StaticResource SmallButton}"
                     Margin="12,0,0,0"
                     MinHeight="28"
@@ -178,7 +170,8 @@
                        Command="{Binding GeneratePasswordCommand}">
                   <StackPanel Orientation="Horizontal">
                      <TextBlock VerticalAlignment="Center" Text="{loc:Loc Label_Generator}"/>
-                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Ctrl P"/>
+                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Ctrl P"
+                                     Visibility="{DynamicResource CoreChipVisibility}"/>
                   </StackPanel>
                </Button>
                <Button Style="{StaticResource GhostButton}"
@@ -186,7 +179,8 @@
                        Command="{Binding ShowActivitiesCommand}">
                   <StackPanel Orientation="Horizontal">
                      <TextBlock VerticalAlignment="Center" Text="{loc:Loc Label_Activity}"/>
-                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Ctrl Shift A"/>
+                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Ctrl Shift A"
+                                     Visibility="{DynamicResource CoreChipVisibility}"/>
                   </StackPanel>
                </Button>
             </StackPanel>
@@ -313,7 +307,6 @@
                 Tag="{DynamicResource BackgroundBrush}">
          <GroupBox.Header>
             <StackPanel Orientation="Horizontal">
-               <TextBlock Style="{StaticResource LayerNumber}" Text="0"/>
                <TextBlock Style="{StaticResource LayerName}"
                           Text="{Binding [Label_LayerVault], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
                <Button Style="{StaticResource NotchIconButton}"
@@ -351,6 +344,7 @@
                   <ColumnDefinition Width="190"/>
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="Auto"/>
@@ -399,20 +393,28 @@
                          FontSize="13"
                          Content="{loc:Loc Label_UnsavedOnly}"
                          IsChecked="{Binding ChangedItemsOnly, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-               <Button Grid.Column="9"
+               <CheckBox Grid.Column="9"
+                         Margin="8,0,4,0"
+                         FontSize="13"
+                         Content="{loc:Loc Label_AttentionOnly}"
+                         ToolTip="{loc:Loc Tooltip_AttentionOnly}"
+                         IsChecked="{Binding AttentionOnly, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+               <Button Grid.Column="10"
                        Style="{StaticResource SmallGhostButton}"
                        Margin="4,0,0,0"
                        ToolTip="{loc:Loc Tooltip_ClearFilters}"
                        Command="{Binding ClearFiltersCommand}">
                   <StackPanel Orientation="Horizontal">
                      <TextBlock VerticalAlignment="Center" Text="{loc:Loc Label_Clear}"/>
-                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Shift F3"/>
+                     <ContentControl Style="{StaticResource KeyChip}" Margin="8,0,0,0" Content="Shift F3"
+                                     Visibility="{DynamicResource CoreChipVisibility}"/>
                   </StackPanel>
                </Button>
-               <ContentControl Grid.Column="10"
+               <ContentControl Grid.Column="11"
                                Style="{StaticResource KeyChip}"
                                Margin="8,0,0,0"
-                               Content="Ctrl F"/>
+                               Content="Ctrl F"
+                               Visibility="{DynamicResource CoreChipVisibility}"/>
             </Grid>
 
             <Rectangle Grid.Row="1"

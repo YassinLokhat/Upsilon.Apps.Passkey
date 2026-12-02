@@ -181,20 +181,20 @@
     <value>_Vault</value>
   </data>
   <data name="Label_Username" xml:space="preserve">
-    <value>Username :</value>
+    <value>Username:</value>
   </data>
   <data name="Label_Password" xml:space="preserve">
-    <value>Password :</value>
+    <value>Password:</value>
   </data>
   <data name="Label_DefaultDatabaseDirectory" xml:space="preserve">
-    <value>Default database directory :</value>
+    <value>Default database directory:</value>
   </data>
   <data name="Label_Language" xml:space="preserve">
-    <value>Language :</value>
+    <value>Language:</value>
   </data>
   <data name="Label_UseAppLanguage" xml:space="preserve"><value>Use application language</value></data>
   <data name="Label_Theme" xml:space="preserve">
-    <value>Theme :</value>
+    <value>Theme:</value>
   </data>
   <data name="Label_UseAppTheme" xml:space="preserve"><value>Use application theme</value></data>
   <data name="Label_Browse" xml:space="preserve">
@@ -213,37 +213,37 @@
     <value>Filters</value>
   </data>
   <data name="Label_FiltersColon" xml:space="preserve">
-    <value>Filters : </value>
+    <value>Filters:</value>
   </data>
   <data name="Label_Service" xml:space="preserve">
-    <value>Service :</value>
+    <value>Service:</value>
   </data>
   <data name="Label_Identifier" xml:space="preserve">
-    <value>Indentifier :</value>
+    <value>Identifier:</value>
   </data>
   <data name="Label_Text" xml:space="preserve">
-    <value>Text :</value>
+    <value>Text:</value>
   </data>
   <data name="Label_UnsavedItemsOnly" xml:space="preserve">
     <value>Unsaved items only</value>
   </data>
   <data name="Label_From" xml:space="preserve">
-    <value>From :</value>
+    <value>From:</value>
   </data>
   <data name="Label_To" xml:space="preserve">
-    <value>To :</value>
+    <value>To:</value>
   </data>
   <data name="Label_EventType" xml:space="preserve">
-    <value>Event type :</value>
+    <value>Event type:</value>
   </data>
   <data name="Label_Message" xml:space="preserve">
-    <value>Message :</value>
+    <value>Message:</value>
   </data>
   <data name="Label_NeedsReviewOnly" xml:space="preserve">
     <value>Needs review only</value>
   </data>
   <data name="Label_SortBy" xml:space="preserve">
-    <value>Sort by :</value>
+    <value>Sort by:</value>
   </data>
   <data name="ActivitySort_NewestFirst" xml:space="preserve">
     <value>Newest first</value>
@@ -279,7 +279,7 @@
     <value>Copy</value>
   </data>
   <data name="Label_AlertType" xml:space="preserve">
-    <value>Alert type :</value>
+    <value>Alert type:</value>
   </data>
   <data name="Label_AlertTypeColumn" xml:space="preserve">
     <value>Alert type</value>
@@ -297,16 +297,16 @@
     <value>Go</value>
   </data>
   <data name="Label_ServiceName" xml:space="preserve">
-    <value>Service name : </value>
+    <value>Service name:</value>
   </data>
   <data name="Label_Url" xml:space="preserve">
-    <value>Url : </value>
+    <value>Url:</value>
   </data>
   <data name="Label_Notes" xml:space="preserve">
-    <value>Notes : </value>
+    <value>Notes:</value>
   </data>
   <data name="Label_Label" xml:space="preserve">
-    <value>Label : </value>
+    <value>Label:</value>
   </data>
   <data name="Label_Identifiers" xml:space="preserve">
     <value>Identifiers</value>
@@ -402,7 +402,7 @@
     <value>Check if leaked</value>
   </data>
   <data name="Label_Length" xml:space="preserve">
-    <value>Length :</value>
+    <value>Length:</value>
   </data>
   <data name="Label_Numerics" xml:space="preserve">
     <value>Numerics</value>
@@ -549,7 +549,7 @@
     <value>No database loaded.</value>
   </data>
   <data name="Msg_DatabaseLabel" xml:space="preserve">
-    <value>Database : {0}</value>
+    <value>Database: {0}</value>
   </data>
   <data name="Msg_UsernameEmpty" xml:space="preserve">
     <value>Username cannot be empty.</value>
@@ -572,7 +572,7 @@ Please confirm to proceed the deletion.</value>
     <value>'{0}' user database deleted successfully</value>
   </data>
   <data name="Msg_UseDefaultLocation" xml:space="preserve">
-    <value>Use default database location :
+    <value>Use default database location:
 {0}</value>
   </data>
   <data name="Msg_CredentialsUpdated" xml:space="preserve">
@@ -795,22 +795,22 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>Open User Settings to review these options?</value>
   </data>
   <data name="Msg_UserId" xml:space="preserve">
-    <value>User Id : {0}</value>
+    <value>User Id: {0}</value>
   </data>
   <data name="Msg_ServiceId" xml:space="preserve">
-    <value>Service Id : {0}</value>
+    <value>Service Id: {0}</value>
   </data>
   <data name="Msg_AccountId" xml:space="preserve">
-    <value>Account Id : {0}</value>
+    <value>Account Id: {0}</value>
   </data>
   <data name="Msg_SessionLeftTime" xml:space="preserve">
-    <value> - Left session time : {0:D2}:{1:D2}</value>
+    <value> - Left session time: {0:D2}:{1:D2}</value>
   </data>
   <data name="Msg_SessionUnlimitedTime" xml:space="preserve">
     <value> - Unlimited session time</value>
   </data>
   <data name="Msg_FiltersHeader" xml:space="preserve">
-    <value>Filters : {0} activities found over {1}</value>
+    <value>Filters: {0} activities found over {1}</value>
   </data>
   <data name="Msg_DuplicatedPasswordAccounts" xml:space="preserve">
     <value>{0} accounts with same passwords</value>
@@ -969,7 +969,7 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>User '{0}' logged out without saving</value>
   </data>
   <data name="Activity_ImportingDataStarted" xml:space="preserve">
-    <value>Importing data from file : '{0}'</value>
+    <value>Importing data from file: '{0}'</value>
   </data>
   <data name="Activity_ImportingDataSucceeded" xml:space="preserve">
     <value>Import completed successfully</value>
@@ -978,7 +978,7 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>Import failed because {0}</value>
   </data>
   <data name="Activity_ExportingDataStarted" xml:space="preserve">
-    <value>Exporting data to file : '{0}'</value>
+    <value>Exporting data to file: '{0}'</value>
   </data>
   <data name="Activity_ExportingDataSucceeded" xml:space="preserve">
     <value>Export completed successfully</value>
@@ -1496,21 +1496,6 @@ This affects all vault users. Disabling the option alone does not delete the fil
   <data name="Tooltip_Restore" xml:space="preserve">
     <value>Restore</value>
   </data>
-  <data name="Msg_SealedBy" xml:space="preserve">
-    <value>Sealed by</value>
-  </data>
-  <data name="Msg_SealUsernameOnly" xml:space="preserve">
-    <value>username only</value>
-  </data>
-  <data name="Msg_SealOnePasskey" xml:space="preserve">
-    <value>username + 1 passkey</value>
-  </data>
-  <data name="Msg_SealPasskeys" xml:space="preserve">
-    <value>username + {0} passkeys</value>
-  </data>
-  <data name="Msg_SealAtLeastPasskeys" xml:space="preserve">
-    <value>username + {0}+ passkeys</value>
-  </data>
   <data name="Label_AddSecondPasskey" xml:space="preserve">
     <value>Add a 2nd passkey</value>
   </data>
@@ -1777,5 +1762,11 @@ This affects all vault users. Disabling the option alone does not delete the fil
   </data>
   <data name="Msg_AlertPasskeySubOne" xml:space="preserve">
     <value>{0} passkey issue</value>
+  </data>
+  <data name="Label_AttentionOnly" xml:space="preserve">
+    <value>Needs attention</value>
+  </data>
+  <data name="Tooltip_AttentionOnly" xml:space="preserve">
+    <value>Show only the services with an account that needs attention: a leaked, weak, reused (also as a passkey) or old password</value>
   </data>
 </root>

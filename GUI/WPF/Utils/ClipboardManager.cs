@@ -74,6 +74,33 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
             SecretCopied?.Invoke(this, new ClipboardSecretCopiedEventArgs(text));
             _scheduleAutoClear(text, delay);
          }
+         else
+         {
+            _forgetPendingClear();
+         }
+      }
+
+      /// <summary>
+      /// A copy without auto-clear replaced what was waiting to be cleared: the
+      /// earlier secret is already gone from the clipboard, so the countdown strip
+      /// stops instead of promising a clear that would do nothing.
+      /// </summary>
+      private void _forgetPendingClear()
+      {
+         bool wasPending;
+         lock (_autoClearLock)
+         {
+            wasPending = _pendingClearUtc is not null;
+            _trackedContent = null;
+            _autoClearTimer?.Dispose();
+            _autoClearTimer = null;
+            _pendingClearUtc = null;
+         }
+
+         if (wasPending)
+         {
+            _raisePendingClearChanged();
+         }
       }
 
       public void SetText(string text, int autoClearAfter)

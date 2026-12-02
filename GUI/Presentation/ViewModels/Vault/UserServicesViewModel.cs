@@ -1,4 +1,4 @@
-using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
+﻿using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -172,16 +172,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          set => SetProperty(ref field, value);
       }
 
-      /// <summary>
-      /// What seals the vault ("username + 1 passkey"). The passkey count comes from
-      /// the insufficient-passkeys alert payload, never from the passkeys themselves.
-      /// </summary>
-      public string SealText
-      {
-         get;
-         set => SetProperty(ref field, value);
-      } = Strings.Format(nameof(Strings.Msg_SealAtLeastPasskeys), AlertKinds.RecommendedPasskeyCount);
-
       /// <summary>True when fewer passkeys than recommended protect the vault.</summary>
       public bool ShowAddPasskey
       {
@@ -191,34 +181,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       /// <summary>
       /// Applies the notified alerts to what the vault shows besides the Alerts menu:
-      /// the seal in the title bar and the per-service "needs attention" dots.
+      /// the "add a passkey" offer in the title bar and the per-service "needs
+      /// attention" dots.
       /// </summary>
       public void ApplyAlerts(IReadOnlyCollection<IAlert> notified)
       {
          ArgumentNullException.ThrowIfNull(notified);
 
-         (SealText, ShowAddPasskey) = SealFor(AppServices.Session.Alerts
+         ShowAddPasskey = OfferAddPasskey(AppServices.Session.Alerts
             .GetAllAlerts(AlertKinds.InsufficientPasskeys)
             .OfType<IInsufficientPasskeysAlert>()
             .FirstOrDefault());
 
          IAccount[] flagged = [.. notified.OfType<IAccountsAlert>().SelectMany(static x => x.Accounts)];
+         bool changed = false;
          foreach (ServiceViewModel service in _serviceViewModelsById.Values)
          {
-            service.NeedsAttention = flagged.Any(service.Holds);
+            bool needsAttention = flagged.Any(service.Holds);
+            changed |= service.NeedsAttention != needsAttention;
+            service.NeedsAttention = needsAttention;
+         }
+
+         // The "needs attention" filter follows the alerts as they change.
+         if (changed && AttentionOnly)
+         {
+            _scheduleRefresh();
          }
       }
 
-      /// <summary>Title-bar seal: how many passkeys protect the vault, and whether to offer another.</summary>
-      internal static (string Text, bool OfferAnother) SealFor(IInsufficientPasskeysAlert? insufficient)
-         => insufficient is null
-            ? (Strings.Format(nameof(Strings.Msg_SealAtLeastPasskeys), AlertKinds.RecommendedPasskeyCount), false)
-            : (insufficient.Count switch
-            {
-               0 => Strings.Msg_SealUsernameOnly,
-               1 => Strings.Msg_SealOnePasskey,
-               _ => Strings.Format(nameof(Strings.Msg_SealPasskeys), insufficient.Count),
-            }, true);
+      /// <summary>
+      /// Whether the title bar offers to add a passkey: only while fewer passkeys
+      /// than recommended protect the vault (known from the alert, never from the
+      /// passkeys themselves).
+      /// </summary>
+      internal static bool OfferAddPasskey(IInsufficientPasskeysAlert? insufficient) => insufficient is not null;
 
       /// <summary>
       /// Subtitle for an account alert row: the services concerned, up to four,
@@ -231,7 +227,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          [
             .. _serviceViewModelsById.Values
                .Where(service => accounts.Any(service.Holds))
-               .Select(static service => service.ServiceName)
+               .Select(static service => service.KnownName)
                .Distinct(StringComparer.CurrentCulture),
          ];
 
@@ -316,6 +312,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       } = string.Empty;
 
       public bool ChangedItemsOnly
+      {
+         get;
+         set
+         {
+            if (SetProperty(ref field, value))
+            {
+               _scheduleRefresh();
+            }
+         }
+      }
+
+      /// <summary>
+      /// Shows only the services holding an account that needs attention (a
+      /// notified leaked, weak, reused or old password).
+      /// </summary>
+      public bool AttentionOnly
       {
          get;
          set
@@ -716,6 +728,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          ServiceFilter = TextFilter = IdentifierFilter = string.Empty;
          Type = IdentifierViewModel.AllIdentifierType;
          ChangedItemsOnly = false;
+         AttentionOnly = false;
       }
 
       public void RefreshFilters()
@@ -733,6 +746,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          ServiceViewModel[] visible = [.. _serviceViewModelsById.Values
             .Where(x => x.Service.MeetsFilterConditions(ServiceFilter, IdentifierFilter, TextFilter, ChangedItemsOnly, Type))
+            // The service being fixed stays shown until another is chosen: it
+            // does not vanish from under the user the moment its alert clears.
+            .Where(x => !AttentionOnly || x.NeedsAttention || x.Service.ItemId == SelectedService?.Service.ItemId)
             .OrderBy(x => x.Service.ServiceName)];
 
          foreach (ServiceViewModel serviceViewModel in visible)

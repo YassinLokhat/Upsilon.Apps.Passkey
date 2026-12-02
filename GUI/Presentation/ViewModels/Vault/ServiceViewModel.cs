@@ -1,4 +1,4 @@
-using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+﻿using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -69,14 +69,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public ICommand MoveAccountDownCommand { get; }
 
       public FieldVisualState ServiceNameState => FieldVisualStateHelper.FromChanged(Service.HasChanged(nameof(ServiceName)));
+      /// <summary>
+      /// The name as last read or written for the user. Alert subtitles use it, so
+      /// rebuilding them after a background scan reads nothing from the vault and
+      /// does not count as activity (which would hold off auto-logout).
+      /// </summary>
+      internal string KnownName { get; private set; }
+
       public string ServiceName
       {
-         get => Service.ServiceName;
+         get => KnownName = Service.ServiceName;
          set
          {
             if (Service.ServiceName != value)
             {
                Service.ServiceName = value;
+               KnownName = value;
                _notify(nameof(ServiceName));
             }
          }
@@ -152,6 +160,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public ServiceViewModel(IService service)
       {
          Service = service;
+         KnownName = service.ServiceName;
          _syncAccountViewModels();
 
          AddAccountCommand = new AsyncRelayCommand(_addAccountAsync);
@@ -188,6 +197,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// </summary>
       public void SyncFromModel()
       {
+         KnownName = Service.ServiceName;
          _syncAccountViewModels();
 
          foreach (AccountViewModel account in _accountViewModelsById.Values)

@@ -584,6 +584,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _setToken("CoreCaptionGap", compact ? new Thickness(0, 8, 0, 4) : new Thickness(0, 18, 0, 6));
          _setToken("CoreButtonHeight", compact ? 34d : 38d);
          _setToken("RightChipVisibility", width >= 1500 ? Visibility.Visible : Visibility.Collapsed);
+         _setToken("CoreChipVisibility", width >= 1400 ? Visibility.Visible : Visibility.Collapsed);
       }
 
       private void _setToken(string key, object value)

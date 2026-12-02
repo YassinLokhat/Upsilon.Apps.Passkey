@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Resources;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
@@ -168,6 +168,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_SeverityWarning => Get(nameof(Label_SeverityWarning));
       public static string Label_SignInWith => Get(nameof(Label_SignInWith));
       public static string Label_StatusAttention => Get(nameof(Label_StatusAttention));
+      public static string Label_AttentionOnly => Get(nameof(Label_AttentionOnly));
       public static string Label_StatusUnsaved => Get(nameof(Label_StatusUnsaved));
       public static string Label_StoredLocally => Get(nameof(Label_StoredLocally));
       public static string Label_TypeShortAll => Get(nameof(Label_TypeShortAll));
@@ -339,11 +340,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Msg_OfflineLeakUpdateComplete => Get(nameof(Msg_OfflineLeakUpdateComplete));
       public static string Msg_OfflineLeakUpdateExitPrompt => Get(nameof(Msg_OfflineLeakUpdateExitPrompt));
       public static string Msg_OfflineLeakUpdateProgress => Get(nameof(Msg_OfflineLeakUpdateProgress));
-      public static string Msg_SealAtLeastPasskeys => Get(nameof(Msg_SealAtLeastPasskeys));
-      public static string Msg_SealedBy => Get(nameof(Msg_SealedBy));
-      public static string Msg_SealOnePasskey => Get(nameof(Msg_SealOnePasskey));
-      public static string Msg_SealPasskeys => Get(nameof(Msg_SealPasskeys));
-      public static string Msg_SealUsernameOnly => Get(nameof(Msg_SealUsernameOnly));
       public static string Msg_SessionLeft => Get(nameof(Msg_SessionLeft));
       public static string Msg_SessionNoLimit => Get(nameof(Msg_SessionNoLimit));
       public static string Msg_UpdateOfflineLeakDatabase => Get(nameof(Msg_UpdateOfflineLeakDatabase));
@@ -487,6 +483,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string EnumValue_ImportExportError_BlankService => Get(nameof(EnumValue_ImportExportError_BlankService));
       public static string EnumValue_ImportExportError_ExportFileAlreadyExists => Get(nameof(EnumValue_ImportExportError_ExportFileAlreadyExists));
       public static string EnumValue_ImportExportError_SecurityTimeoutsDisabled => Get(nameof(EnumValue_ImportExportError_SecurityTimeoutsDisabled));
+      public static string Tooltip_AttentionOnly => Get(nameof(Tooltip_AttentionOnly));
       public static string Tooltip_Close => Get(nameof(Tooltip_Close));
       public static string Tooltip_CopyItemId => Get(nameof(Tooltip_CopyItemId));
       public static string Tooltip_GeneratePassword => Get(nameof(Tooltip_GeneratePassword));

@@ -31,7 +31,6 @@
              Tag="{DynamicResource Layer1Brush}">
       <GroupBox.Header>
          <StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource LayerNumber}" Text="2"/>
             <TextBlock Style="{StaticResource LayerName}"
                        Text="{Binding [Label_LayerAccount], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
             <Button Style="{StaticResource NotchIconButton}"
@@ -124,20 +123,26 @@
                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
                            ItemContainerStyle="{StaticResource PlainListBoxItem}"
                            SelectedItem="{Binding SelectedIdentifier, Mode=TwoWay}"
+                           Grid.IsSharedSizeScope="True"
                            PreviewGotKeyboardFocus="_identifiers_LB_PreviewGotKeyboardFocus">
                      <ListBox.ItemTemplate>
                         <DataTemplate>
                            <DockPanel LastChildFill="True">
-                              <ComboBox DockPanel.Dock="Left"
-                                        helper:Motion.TransitionTier="1"
-                                        MinWidth="64"
-                                        Margin="0,0,4,0"
-                                        VerticalAlignment="Center"
-                                        ItemsSource="{Binding TypeChoices}"
-                                        SelectedValue="{Binding Type, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                        SelectedValuePath="Type"
-                                        DisplayMemberPath="ShortLabel"
-                                        ToolTip="{Binding TypeLabel}"/>
+                              <!-- One width for every row's type box (the widest type), so
+                                   all the values start at the same place. -->
+                              <Grid DockPanel.Dock="Left" Margin="0,0,4,0">
+                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="IdentifierType"/>
+                                 </Grid.ColumnDefinitions>
+                                 <ComboBox helper:Motion.TransitionTier="1"
+                                           MinWidth="64"
+                                           VerticalAlignment="Center"
+                                           ItemsSource="{Binding TypeChoices}"
+                                           SelectedValue="{Binding Type, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                           SelectedValuePath="Type"
+                                           DisplayMemberPath="ShortLabel"
+                                           ToolTip="{Binding TypeLabel}"/>
+                              </Grid>
                               <Button DockPanel.Dock="Right"
                                       Style="{StaticResource SmallIconButton}"
                                       Margin="2,0,0,0"
@@ -205,20 +210,23 @@
                         <CheckBox Margin="0,2,6,2" FontSize="13"
                                   IsChecked="{Binding RemindPasswordUpdate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                   Content="{loc:Loc Label_WatchRemind}"/>
-                        <TextBox Width="44"
-                                 helper:Motion.TransitionTier="1"
-                                 Margin="0,2,6,2"
-                                 MinHeight="26"
-                                 Style="{StaticResource MonoTextBox}"
-                                 HorizontalContentAlignment="Center"
-                                 TextChanged="_value_TextBox_TextChanged"
-                                 PreviewTextInput="_value_TextBox_PreviewTextInput"
-                                 DataObject.Pasting="_value_TextBox_Pasting"
-                                 Text="{Binding RemindPasswordUpdateDelay, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="13"
-                                   Foreground="{DynamicResource SoftForegroundBrush}"
-                                   Text="{loc:Loc Label_MonthsShort}"/>
+                        <!-- The box and its unit wrap together, never "months" alone. -->
+                        <StackPanel Orientation="Horizontal">
+                           <TextBox Width="44"
+                                    helper:Motion.TransitionTier="1"
+                                    Margin="0,2,6,2"
+                                    MinHeight="26"
+                                    Style="{StaticResource MonoTextBox}"
+                                    HorizontalContentAlignment="Center"
+                                    TextChanged="_value_TextBox_TextChanged"
+                                    PreviewTextInput="_value_TextBox_PreviewTextInput"
+                                    DataObject.Pasting="_value_TextBox_Pasting"
+                                    Text="{Binding RemindPasswordUpdateDelay, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                           <TextBlock VerticalAlignment="Center"
+                                      FontSize="13"
+                                      Foreground="{DynamicResource SoftForegroundBrush}"
+                                      Text="{loc:Loc Label_MonthsShort}"/>
+                        </StackPanel>
                      </WrapPanel>
                   </StackPanel>
 
@@ -261,9 +269,6 @@
                       Tag="{DynamicResource Layer2Brush}">
                <GroupBox.Header>
                   <StackPanel Orientation="Horizontal">
-                     <TextBlock Style="{StaticResource LayerNumber}"
-                                Foreground="{DynamicResource AccentBrush}"
-                                Text="3"/>
                      <TextBlock Style="{StaticResource LayerName}"
                                 Text="{Binding [Label_PasswordGroup], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
                   </StackPanel>
@@ -308,6 +313,7 @@
                                               Opacity="0.7"
                                               BorderBrush="{DynamicResource AccentForegroundBrush}"
                                               Foreground="{DynamicResource AccentForegroundBrush}"
+                                              Visibility="{DynamicResource CoreChipVisibility}"
                                               Content="Ctrl Shift P"/>
                            </StackPanel>
                         </Button>
@@ -373,6 +379,7 @@
                      </TextBlock>
                      <helper:PooledListBox Grid.Row="4"
                               x:Name="_passwords_LB"
+                              Grid.IsSharedSizeScope="True"
                               helper:Motion.TransitionTier="2"
                               VerticalAlignment="Top"
                               AlternationCount="100000"
@@ -388,10 +395,13 @@
                                       BorderBrush="{DynamicResource Divider2Brush}"
                                       BorderThickness="0,1,0,1">
                                  <Grid>
+                                    <!-- Same column widths on every row (the "current" tag keeps
+                                         its place even where hidden), so the fields and
+                                         buttons line up. -->
                                     <Grid.ColumnDefinitions>
-                                       <ColumnDefinition Width="Auto"/>
+                                       <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryDate"/>
                                        <ColumnDefinition Width="*"/>
-                                       <ColumnDefinition Width="Auto"/>
+                                       <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryTag"/>
                                        <ColumnDefinition Width="Auto"/>
                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
@@ -414,7 +424,7 @@
                                                FontFamily="{StaticResource MonoFontFamily}"
                                                FontSize="11"
                                                Foreground="{DynamicResource AccentBrush}"
-                                               Visibility="Collapsed"
+                                               Visibility="Hidden"
                                                Text="{loc:Loc Label_Current}"/>
                                     <Button Grid.Column="3"
                                             Style="{StaticResource SmallGhostButton}"

@@ -1496,21 +1496,6 @@ Cela concerne tous les utilisateurs du coffre. Désactiver l'option ne supprime 
   <data name="Tooltip_Restore" xml:space="preserve">
     <value>Restaurer</value>
   </data>
-  <data name="Msg_SealedBy" xml:space="preserve">
-    <value>Scellé par</value>
-  </data>
-  <data name="Msg_SealUsernameOnly" xml:space="preserve">
-    <value>nom d'utilisateur seul</value>
-  </data>
-  <data name="Msg_SealOnePasskey" xml:space="preserve">
-    <value>nom d'utilisateur + 1 passkey</value>
-  </data>
-  <data name="Msg_SealPasskeys" xml:space="preserve">
-    <value>nom d'utilisateur + {0} passkeys</value>
-  </data>
-  <data name="Msg_SealAtLeastPasskeys" xml:space="preserve">
-    <value>nom d'utilisateur + {0}+ passkeys</value>
-  </data>
   <data name="Label_AddSecondPasskey" xml:space="preserve">
     <value>Ajouter une 2e passkey</value>
   </data>
@@ -1777,5 +1762,11 @@ Cela concerne tous les utilisateurs du coffre. Désactiver l'option ne supprime 
   </data>
   <data name="Msg_AlertPasskeySubOne" xml:space="preserve">
     <value>{0} problème de passkey</value>
+  </data>
+  <data name="Label_AttentionOnly" xml:space="preserve">
+    <value>À vérifier</value>
+  </data>
+  <data name="Tooltip_AttentionOnly" xml:space="preserve">
+    <value>Afficher uniquement les services dont un compte demande votre attention : mot de passe ayant fuité, faible, réutilisé (y compris comme passkey) ou ancien</value>
   </data>
 </root>
