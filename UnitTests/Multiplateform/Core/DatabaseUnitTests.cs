@@ -126,9 +126,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       public void Case03_DatabaseOpenButAlreadyOpened()
       {
          // Given
-         string username = UnitTestsHelper.GetUsername();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
-         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
 
          UnitTestsHelper.ClearTestEnvironment();
          IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
@@ -254,7 +252,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          database.User.Settings.LogoutTimeout = 1;
          database.Save();
-         DateTime start = DateTime.Now;
 
          // When
          for (int i = 0; !closedDueToTimeout && i < 300; i++)
@@ -481,7 +478,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          // Then
          _ = user.Should().NotBeNull();
-         _ = user.Username.Should().Be(username);
+         _ = user!.Username.Should().Be(username);
          _ = user.Settings.NumberOfOldPasswordToKeep.Should().Be(7);
 
          // Finally
@@ -552,63 +549,37 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          const int editorCount = 3;
          const int editsPerEditor = 40;
          using Barrier start = new(editorCount + 1);
-         Exception? failure = null;
 
-         Thread[] editors = [.. Enumerable.Range(0, editorCount).Select(editorIndex => new Thread(() =>
+         // When: each worker gets its own thread (LongRunning) so the barrier cannot
+         // starve the pool; a failure in any of them surfaces through WaitAll.
+         Task[] editors = [.. Enumerable.Range(0, editorCount).Select(editorIndex => Task.Factory.StartNew(() =>
          {
-            try
-            {
-               start.SignalAndWait();
+            start.SignalAndWait();
 
-               for (int n = 0; n < editsPerEditor; n++)
-               {
-                  account.Notes = $"notes-{editorIndex}-{n}";
-                  account.Label = $"label-{editorIndex}-{n}";
-               }
-            }
-            catch (Exception ex)
+            for (int n = 0; n < editsPerEditor; n++)
             {
-               _ = Interlocked.CompareExchange(ref failure, ex, null);
+               account.Notes = $"notes-{editorIndex}-{n}";
+               account.Label = $"label-{editorIndex}-{n}";
             }
-         }))];
+         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))];
 
-         Thread flusher = new(() =>
+         Task flusher = Task.Factory.StartNew(() =>
          {
-            try
+            start.SignalAndWait();
+
+            for (int n = 0; n < editsPerEditor; n++)
             {
-               start.SignalAndWait();
-
-               for (int n = 0; n < editsPerEditor; n++)
-               {
-                  databaseCore.AutoSave.Flush();
-                  databaseCore.ActivityCenter.Flush();
-                  _ = database.HasChanged(string.Empty);
-                  _ = database.Activities;
-               }
+               databaseCore.AutoSave.Flush();
+               databaseCore.ActivityCenter.Flush();
+               _ = database.HasChanged(string.Empty);
+               _ = database.Activities;
             }
-            catch (Exception ex)
-            {
-               _ = Interlocked.CompareExchange(ref failure, ex, null);
-            }
-         });
+         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-         // When
-         foreach (Thread editor in editors)
-         {
-            editor.Start();
-         }
-
-         flusher.Start();
-
-         foreach (Thread editor in editors)
-         {
-            editor.Join();
-         }
-
-         flusher.Join();
+         Action waitAll = () => Task.WaitAll([.. editors, flusher]);
 
          // Then � no torn-enumeration / collection-modified exceptions
-         _ = failure.Should().BeNull(failure?.ToString());
+         _ = waitAll.Should().NotThrow();
          _ = database.HasChanged(string.Empty).Should().BeTrue();
 
          databaseCore.AutoSave.Flush();

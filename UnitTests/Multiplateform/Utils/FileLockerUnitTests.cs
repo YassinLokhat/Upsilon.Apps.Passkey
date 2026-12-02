@@ -361,9 +361,13 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             {
                Directory.Delete(directory, recursive: true);
             }
-            catch
+            catch (IOException)
             {
                // Best-effort: Windows may briefly keep a handle after dispose.
+            }
+            catch (UnauthorizedAccessException)
+            {
+               // Same: a file still being released can refuse deletion for a moment.
             }
          }
       }

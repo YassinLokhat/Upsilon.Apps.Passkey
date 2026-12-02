@@ -164,7 +164,9 @@ namespace UnitTests.Presentation
       [TestMethod]
       public async Task Case05_SaveAsync_DoesNothingWithoutSessionOrAfterDispose()
       {
-         UserServicesViewModel vm = new("Test");
+         using UserServicesViewModel vm = new("Test");
+
+         // Dispose is idempotent: a second call must be harmless.
          vm.Dispose();
          vm.Dispose();
 
