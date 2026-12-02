@@ -2,10 +2,9 @@
 using System.Windows.Controls;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels.Controls;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using InsertIdentifierViewModel = Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools.InsertIdentifierViewModel;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 {
@@ -39,6 +38,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          Loaded += (s, e) => this.PostLoadSetup();
       }
 
+public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
+      {
+         IIdentifier? identifier = InsertIdentifierDialog(
+            AccountViewModel.IdentifierAutoCompleteList ?? [],
+            viewModel.ToIdentifier());
+
+         if (identifier is null
+            || string.IsNullOrEmpty(identifier.Value))
+         {
+            return;
+         }
+
+         viewModel.Type = identifier.Type;
+         viewModel.Identifier = identifier.Value;
+      }
+
       internal static IIdentifier? InsertIdentifierDialog(IEnumerable<IIdentifier> identifiers, IIdentifier? identifier = null)
       {
          InsertIdentifierView insertIdentifierView = new(identifiers, identifier);
@@ -59,12 +74,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
          else if (e.Key == System.Windows.Input.Key.Enter)
          {
-            if (_viewModel.Identifiers.Any()
+            if (_viewModel.Identifiers.Count != 0
                && _identifiers_LB.SelectedIndex == -1)
             {
                _identifiers_LB.SelectedIndex = 0;
             }
-            else if (!_viewModel.Identifiers.Any())
+            else if (_viewModel.Identifiers.Count == 0)
             {
                _selectedIdentifier = _viewModel.ToIdentifier();
                DialogResult = true;

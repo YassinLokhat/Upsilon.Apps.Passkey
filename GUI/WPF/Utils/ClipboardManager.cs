@@ -1,9 +1,9 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Threading;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
-using Upsilon.Apps.Passkey.GUI.WPF.Services;
-using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Windows.ApplicationModel.DataTransfer;
 using Clipboard = System.Windows.Clipboard;
 
@@ -12,11 +12,46 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
    /// <summary>
    /// Windows clipboard: writes with history/cloud/monitor exclusion formats,
    /// auto-clears only while the text is still ours, and scrubs WinRT clipboard
-   /// history asynchronously.
+   /// history asynchronously. Clipboard access is marshalled to the UI (STA)
+   /// thread, so every member is callable from any thread.
    /// </summary>
-   internal sealed class ClipboardManager : IClipboardManager
+   internal sealed class ClipboardManager : IClipboardService, IDisposable
    {
-      #region IClipboardManager
+      // Win32 clipboard formats that keep a secret out of history, cloud
+      // clipboard, and clipboard-monitoring apps.
+      private const string EXCLUDE_FORMAT = "ExcludeClipboardContentFromMonitorProcessing";
+      private const string HISTORY_FORMAT = "CanIncludeInClipboardHistory";
+      private const string CLOUD_FORMAT = "CanUploadToCloudClipboard";
+
+      private readonly Lock _autoClearLock = new();
+      private Timer? _autoClearTimer;
+      private string? _trackedContent;
+      private bool _disposed;
+
+      public event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;
+
+      /// <summary>
+      /// When the pending auto-clear is due (UTC), or <see langword="null"/> when
+      /// nothing copied is waiting to be cleared. Drives the "Clears in N s" strip.
+      /// </summary>
+      public DateTime? PendingClearUtc
+      {
+         get
+         {
+            lock (_autoClearLock)
+            {
+               return _pendingClearUtc;
+            }
+         }
+      }
+
+      /// <summary>Raised on the UI thread when <see cref="PendingClearUtc"/> changes.</summary>
+      public event EventHandler? PendingClearChanged;
+
+      private DateTime? _pendingClearUtc;
+
+      internal static int AutoClearAfter
+         => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
 
       public void SetText(string text, TimeSpan? autoClearAfter = null)
       {
@@ -25,21 +60,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
             return;
          }
 
-         DataObject data = new();
-         data.SetText(text);
-         data.SetData(EXCLUDE_FORMAT, true);
-         data.SetData(HISTORY_FORMAT, false);
-         data.SetData(CLOUD_FORMAT, false);
-
-         try
+         bool written = false;
+         UiThread.Send(() => written = _write(text));
+         if (!written)
          {
-            Clipboard.SetDataObject(data, copy: true);
-         }
-         catch (Exception ex)
-            when (ex is ArgumentNullException
-            or ExternalException)
-         {
-            Log.Error(ex, "Failed to write to clipboard");
             return;
          }
 
@@ -47,22 +71,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
          {
             // Session scrub tracks only values we auto-clear (passwords /
             // identifiers), not ad-hoc copies without a timeout.
-            AppServices.Session.User?.RememberClipboardSecret(text);
+            SecretCopied?.Invoke(this, new ClipboardSecretCopiedEventArgs(text));
             _scheduleAutoClear(text, delay);
          }
       }
 
       public void SetText(string text, int autoClearAfter)
-      {
-         TimeSpan? autoClear = null;
-
-         if (autoClearAfter > 0)
-         {
-            autoClear = TimeSpan.FromSeconds(autoClearAfter);
-         }
-
-         SetText(text, autoClear);
-      }
+         => SetText(text, autoClearAfter > 0 ? TimeSpan.FromSeconds(autoClearAfter) : null);
 
       public async Task<int> RemoveAllOccurrenceAsync(IEnumerable<string> removeList, CancellationToken cancellationToken = default)
       {
@@ -71,138 +86,154 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
          HashSet<string> toRemove = removeList as HashSet<string> ?? [.. removeList];
          int cleanedPasswordCount = 0;
 
-         try
-         {
-            ClipboardHistoryItemsResult historyResult = await Windows.ApplicationModel.DataTransfer.Clipboard
-               .GetHistoryItemsAsync()
-               .AsTask(cancellationToken)
-               .ConfigureAwait(false);
+         ClipboardHistoryItemsResult historyResult = await Windows.ApplicationModel.DataTransfer.Clipboard
+            .GetHistoryItemsAsync()
+            .AsTask(cancellationToken)
+            .ConfigureAwait(false);
 
-            foreach (ClipboardHistoryItem item in historyResult.Items)
+         foreach (ClipboardHistoryItem item in historyResult.Items)
+         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            DataPackageView content = item.Content;
+            if (!content.Contains(StandardDataFormats.Text))
             {
-               cancellationToken.ThrowIfCancellationRequested();
-
-               DataPackageView content = item.Content;
-               if (!content.Contains(StandardDataFormats.Text))
-               {
-                  continue;
-               }
-
-               string text = await content.GetTextAsync().AsTask(cancellationToken).ConfigureAwait(false);
-
-               if (toRemove.Contains(text)
-                   && Windows.ApplicationModel.DataTransfer.Clipboard.DeleteItemFromHistory(item))
-               {
-                  cleanedPasswordCount++;
-               }
+               continue;
             }
-         }
-         catch (Exception ex)
-            when (ex is OperationCanceledException
-            or ThreadStateException)
-         {
-            throw;
+
+            string text = await content.GetTextAsync().AsTask(cancellationToken).ConfigureAwait(false);
+
+            if (toRemove.Contains(text)
+                && Windows.ApplicationModel.DataTransfer.Clipboard.DeleteItemFromHistory(item))
+            {
+               cleanedPasswordCount++;
+            }
          }
 
          return cleanedPasswordCount;
       }
 
-      #endregion
-
-      // Windows clipboard data formats that keep a secret out of history, cloud
-      // clipboard, and clipboard-monitoring apps (undocumented but widely used).
-      private const string EXCLUDE_FORMAT = "ExcludeClipboardContentFromMonitoring";
-      private const string HISTORY_FORMAT = "CanIncludeInClipboardHistory";
-      private const string CLOUD_FORMAT = "CanUploadToCloudClipboard";
-
-      private static readonly Lock _autoClearLock = new();
-      private static DispatcherTimer? _autoClearTimer;
-      private static string? _trackedContent;
-
-      internal static int AutoClearAfter
-         => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
-
-      /// <summary>
-      /// When the pending auto-clear will run (UTC), or null when nothing we copied
-      /// is waiting to be cleared. Drives the password core's clipboard strip.
-      /// </summary>
-      internal static DateTime? PendingClearUtc { get; private set; }
-
-      /// <summary>Raised (on the UI thread) when <see cref="PendingClearUtc"/> changes.</summary>
-      internal static event EventHandler? PendingClearChanged;
-
       /// <summary>
       /// Clears the clipboard if (and only if) its current text content still
-      /// matches the value previously written through <see cref="SetText"/>.
+      /// matches the value previously written through <see cref="SetText(string, TimeSpan?)"/>.
       /// </summary>
-      internal static void ClearIfStillOwned()
+      public void ClearIfStillOwned()
       {
+         string? tracked;
+         bool wasPending;
          lock (_autoClearLock)
          {
-            string? tracked = _trackedContent;
+            tracked = _trackedContent;
             _trackedContent = null;
-            _autoClearTimer?.Stop();
+            _autoClearTimer?.Dispose();
             _autoClearTimer = null;
-
-            bool wasPending = PendingClearUtc is not null;
-            PendingClearUtc = null;
-
-            try
-            {
-               if (tracked is not null && Clipboard.ContainsText() && Clipboard.GetText() == tracked)
-               {
-                  Clipboard.Clear();
-               }
-            }
-            catch (Exception ex)
-               when (ex is ArgumentNullException
-               or ExternalException)
-            {
-               Log.Error(ex, "Failed to clear sensitive clipboard content");
-            }
-            finally
-            {
-               // Listeners (the countdown strip) hear about it only after the
-               // clear, and none of them can stop it.
-               if (wasPending)
-               {
-                  _raisePendingClearChanged();
-               }
-            }
+            wasPending = _pendingClearUtc is not null;
+            _pendingClearUtc = null;
          }
-      }
 
-      private static void _raisePendingClearChanged()
-      {
-         try
+         if (tracked is not null)
          {
-            PendingClearChanged?.Invoke(null, EventArgs.Empty);
+            UiThread.Send(() => _clearIfMatches(tracked));
          }
-         catch (Exception ex)
-            when (ex is InvalidOperationException or ArgumentException or NullReferenceException)
+
+         // Listeners (the countdown strip) hear about it only after the clear,
+         // and none of them can stop it.
+         if (wasPending)
          {
-            Log.Error(ex, "A clipboard status listener failed");
-         }
-      }
-
-      private static void _scheduleAutoClear(string text, TimeSpan delay)
-      {
-         lock (_autoClearLock)
-         {
-            _trackedContent = text;
-            _autoClearTimer?.Stop();
-
-            _autoClearTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-               Interval = delay,
-            };
-            _autoClearTimer.Tick += (_, _) => ClearIfStillOwned();
-            _autoClearTimer.Start();
-
-            PendingClearUtc = DateTime.UtcNow + delay;
             _raisePendingClearChanged();
          }
       }
 
+      public void Dispose()
+      {
+         if (_disposed)
+         {
+            return;
+         }
+
+         _disposed = true;
+         lock (_autoClearLock)
+         {
+            _autoClearTimer?.Dispose();
+            _autoClearTimer = null;
+            _trackedContent = null;
+            _pendingClearUtc = null;
+         }
+
+         SecretCopied = null;
+         PendingClearChanged = null;
+      }
+
+      private static bool _write(string text)
+      {
+         // WPF writes streams as raw bytes but serializes a bool behind a header,
+         // which Windows would read as a non-zero DWORD ("allowed").
+         using MemoryStream exclude = new(new byte[sizeof(int)]);
+         using MemoryStream history = new(new byte[sizeof(int)]);
+         using MemoryStream cloud = new(new byte[sizeof(int)]);
+         DataObject data = new();
+         data.SetText(text);
+         data.SetData(EXCLUDE_FORMAT, exclude);
+         data.SetData(HISTORY_FORMAT, history);
+         data.SetData(CLOUD_FORMAT, cloud);
+
+         try
+         {
+            Clipboard.SetDataObject(data, copy: true);
+            return true;
+         }
+         catch (Exception ex)
+            when (ex is ArgumentNullException
+            or ExternalException)
+         {
+            Log.Error(ex, "Failed to write to clipboard");
+            return false;
+         }
+      }
+
+      private static void _clearIfMatches(string tracked)
+      {
+         try
+         {
+            if (Clipboard.ContainsText() && Clipboard.GetText() == tracked)
+            {
+               Clipboard.Clear();
+            }
+         }
+         catch (Exception ex)
+            when (ex is ArgumentNullException
+            or ExternalException
+            or ThreadStateException)
+         {
+            Log.Error(ex, "Failed to clear sensitive clipboard content");
+         }
+      }
+
+      private void _scheduleAutoClear(string text, TimeSpan delay)
+      {
+         lock (_autoClearLock)
+         {
+            _trackedContent = text;
+            _autoClearTimer?.Dispose();
+            _autoClearTimer = new Timer(_ => ClearIfStillOwned(), null, delay, Timeout.InfiniteTimeSpan);
+            _pendingClearUtc = DateTime.UtcNow + delay;
+         }
+
+         _raisePendingClearChanged();
+      }
+
+      private void _raisePendingClearChanged()
+         => UiThread.Send(() =>
+         {
+            try
+            {
+               PendingClearChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+               when (ex is InvalidOperationException or ArgumentException or NullReferenceException)
+            {
+               Log.Error(ex, "A clipboard status listener failed");
+            }
+         });
    }
 }

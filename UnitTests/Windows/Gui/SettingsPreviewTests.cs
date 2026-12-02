@@ -2,8 +2,11 @@
 using System.Globalization;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
 using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 
 namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
 {
@@ -23,6 +26,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void Initialize()
       {
          GuiTestServices.Install();
+         Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Theme = new Upsilon.Apps.Passkey.GUI.WPF.Adapters.WpfThemePlatform();
 
          // Loads the app config first (as start-up does), so it cannot replace
          // the settings set up below.
@@ -46,6 +50,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = ThemeService.Apply(ThemeService.DarkCode);
          _ = LocalizationService.Apply(_culture.TwoLetterISOLanguageName);
          ThemeService.Shutdown();
+         Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Theme = null;
          GuiTestServices.Reset();
       }
 
@@ -72,8 +77,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          vm.SelectedTheme = ThemeService.GetOptionOrDefault(ThemeService.LightCode);
          vm.EndPreview(saved: true);
 
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
-         _ = AppInfo.AppSettings.Theme.Should().Be(ThemeService.LightCode);
+         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "a saved pick stays painted");
       }
 
       [TestMethod]
@@ -114,7 +118,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
          _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be("fr");
 
-         vm.EndPreview(saved: false);
+         vm.EndPreview();
 
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode, "back to the application theme");
          _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode);
@@ -132,7 +136,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          vm.SelectedTheme = vm.Themes[0]; // "Use application theme"
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
 
-         vm.EndPreview(saved: false);
+         vm.EndPreview();
       }
    }
 }

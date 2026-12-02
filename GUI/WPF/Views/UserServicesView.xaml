@@ -1,4 +1,4 @@
-<Window xmlns:Controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
+﻿<Window xmlns:Controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
         x:Class="Upsilon.Apps.Passkey.GUI.WPF.Views.UserServicesView"
         Style="{StaticResource StrataWindow}"
         x:ClassModifier="internal"
@@ -7,8 +7,9 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views"
-        xmlns:viewmodels="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.ViewModels"
+        xmlns:viewmodels="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
         xmlns:loc="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Localization"
+             xmlns:ploc="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.Localization;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
         xmlns:helper="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Helper"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         d:DataContext="{d:DesignInstance Type=viewmodels:UserServicesViewModel}"
@@ -314,7 +315,7 @@
             <StackPanel Orientation="Horizontal">
                <TextBlock Style="{StaticResource LayerNumber}" Text="0"/>
                <TextBlock Style="{StaticResource LayerName}"
-                          Text="{Binding [Label_LayerVault], Source={x:Static loc:TranslationSource.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
+                          Text="{Binding [Label_LayerVault], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
                <Button Style="{StaticResource NotchIconButton}"
                        Content="i"
                        AutomationProperties.Name="{loc:Loc Tooltip_CopyItemId}"
@@ -454,7 +455,7 @@
                      </StackPanel>
                      <TextBlock Style="{StaticResource Caption}">
                         <Run Text="{Binding Services.Count, Mode=OneWay}"/>
-                        <Run Text="{Binding [Label_ServicesCaption], Source={x:Static loc:TranslationSource.Instance}, Converter={StaticResource UpperCaseConverter}, Mode=OneWay}"/>
+                        <Run Text="{Binding [Label_ServicesCaption], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}, Mode=OneWay}"/>
                      </TextBlock>
                   </DockPanel>
                   <helper:PooledListBox Grid.Row="1"

@@ -8,15 +8,15 @@ Related: [[Vault Format]], [[Threat Model]], [[Alerts and Activity]].
 
 Each component is versioned **independently**. Security fixes apply to the latest released version of each component only.
 
-<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core`, `Upsilon.Apps.Passkey.Utils` and `Upsilon.Apps.Passkey.Interfaces` are on **2.0.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
+<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.Utils` is on **2.0.x**; `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core` and `Upsilon.Apps.Passkey.Interfaces` are on **2.1.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
 
 <!-- BEGIN:versions-supported-table -->
 | Component (assembly) | Supported version | Supported |
 | -------------------- | ----------------- | --------- |
-| `Upsilon.Apps.Passkey.GUI.WPF` | 2.0.x | Yes |
-| `Upsilon.Apps.Passkey.Core` | 2.0.x | Yes |
+| `Upsilon.Apps.Passkey.GUI.WPF` | 2.1.x | Yes |
+| `Upsilon.Apps.Passkey.Core` | 2.1.x | Yes |
 | `Upsilon.Apps.Passkey.Utils` | 2.0.x | Yes |
-| `Upsilon.Apps.Passkey.Interfaces` | 2.0.x | Yes |
+| `Upsilon.Apps.Passkey.Interfaces` | 2.1.x | Yes |
 <!-- END:versions-supported-table -->
 
 Any version older than the latest release of a given component is not supported. Source of truth: [`versions.json`](https://github.com/YassinLokhat/Upsilon.Apps.Passkey/blob/master/versions.json).
@@ -40,7 +40,7 @@ Non-security bugs: public [GitHub issues](https://github.com/YassinLokhat/Upsilo
 
 ## Supply chain
 
-All cryptography is implemented in `Utils/CryptographyCenter.cs` on the .NET BCL. **Core, Utils, Interfaces, and the WPF GUI refuse any third-party NuGet package at build time.** GitHub CodeQL scans a Release build of production projects (tests excluded) on every push (any branch) and weekly. CodeQL is not a NuGet dependency of those libraries.
+All cryptography is implemented in `Utils/CryptographyCenter.cs` on the .NET BCL. **Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time.** GitHub CodeQL scans a Release build of production projects (tests excluded) on every push (any branch) and weekly. CodeQL is not a NuGet dependency of those libraries.
 
 All security-relevant randomness uses `System.Security.Cryptography.RandomNumberGenerator` (keys, salts, nonces, generated passwords via `GetInt32`). `System.Random` is never used for secrets.
 
@@ -58,7 +58,7 @@ The session key never leaves RAM and dies with the process; a dump of the wrappe
 
 Session **Undo/Redo** (`IEditHistory`) keeps a capped in-memory stack of autosave-shaped JSON deltas (may include password/account blobs as plaintext strings) until `Close` / auto-logout. It is never written to the `.pku`. Username and master passkeys are excluded. UI/activity must not surface Old/New values.
 
-`IDatabase.Login` takes a plain `string` passkey (no `SecureString` overload on Core). The WPF GUI zeroes the BSTR around that call — [[WPF Client]].
+`IDatabase.Login` takes a plain `string` passkey (no `SecureString` overload on Core). The WPF GUI copies it out of `SecurePassword` and zeroes the BSTR before `LoginAsync` runs on the managed copy — [[WPF Client]].
 
 Owned sensitive buffers are wiped with `CryptographicOperations.ZeroMemory` after use: derived AES keys, per-layer UTF-8 HKDF IKM bytes, PBKDF2 buffers in `GetSlowHash`, abandoned onion interlayer plaintext, encrypt-side ciphertext scratch buffers, and `ProtectedSecret` unwrap buffers. Final decrypted UTF-8 strings and other managed password strings are not wiped (see Known limitations).
 
@@ -66,19 +66,19 @@ Owned sensitive buffers are wiped with `CryptographicOperations.ZeroMemory` afte
 
 Logging in is **progressive**: each `Login` appends one stretched passkey and attempts decryption. There is **no rollback**. A mistype permanently poisons the current open session until `Close` + `Open`.
 
-Combined with the expensive PBKDF2 stretch on every attempt, an interactive guessing loop becomes high-friction: each wrong guess costs a full slow-hash **and** forces a full reopen (and a fresh stretch of every passkey entered so far) before the attacker can try again. The legitimate user who mistypes must restart the sequence. The GUI cancels with Escape for that reason.
+Combined with the expensive PBKDF2 stretch on every attempt, an interactive guessing loop becomes high-friction: each wrong guess costs a full slow-hash **and** forces a full reopen (and a fresh stretch of every passkey entered so far) before the attacker can try again. The legitimate user who mistypes must restart the sequence. For that reason the dialog cancels with Escape.
 
 ## Session protection
 
-* **Auto-logout** after `ISettings.LogoutTimeout` minutes of inactivity; the file handle is released.
-* **Clipboard cleaning** after `CleaningClipboardTimeout` seconds, including OS clipboard history via `IClipboardManager`. History scrub targets only secrets registered through `IUser.RememberClipboardSecret` (WPF records auto-cleared copies); it does not reveal every stored password on each tick. Paste hotkeys use the same clipboard path.
+* **Auto-logout** after `ISettings.LogoutTimeout` minutes of inactivity; the file handle is released. Core counts against a wall-clock deadline, so time spent with the process suspended still counts.
+* **Clipboard cleaning** after `CleaningClipboardTimeout` seconds, including OS clipboard history via `IClipboardManager`. History scrub targets only secrets registered through `IUser.RememberClipboardSecret` (the shared session service records auto-cleared copies); it does not reveal every stored password on each tick. The WPF client's copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P) use the same clipboard path and never paste.
 * **Service URL storage (Core)**: absolute URIs that are not `http`/`https` are refused (`ServiceUrlHelper`). Relative values may still be stored while typing; shell open re-validates.
-* **Credential confirmation (WPF)**: create vault, or save a username/passkey change, asks the user to re-type credentials (`CredentialsConfirmationView`). Updates that change credentials require **old then new**. Vault **Delete** and opening **User Settings** require **old** credentials. **Export** does **not** re-prompt for credentials (they were already confirmed to open User Settings) but shows an explicit **plaintext warning** before writing JSON/CSV. Progressive entry **without rollback**, deliberately matching login: a mistype **intentionally poisons** the in-dialog sequence until Escape (not a dialog bug). Closing the dialog cancels the action. Passkey input uses `SecurePassword` / `UseAsString` like login. Host-side intentionality / anti-mistype — not a crypto step-up; Core still allows writing `IUser.Username` / `IUser.Passkeys` without it. Details: [[WPF Client]].
+* **Credential confirmation**: create vault, or save a username/passkey change, asks the user to re-type credentials (shared `CredentialsConfirmationViewModel`, which keeps the expected factors only as HMAC-SHA256 digests). Updates that change credentials require **old then new**. Vault **Delete** and opening **User Settings** require **old** credentials. **Export** does **not** re-prompt for credentials (they were already confirmed to open User Settings) but shows an explicit **plaintext warning** before writing JSON/CSV. Progressive entry **without rollback**, deliberately matching login: a mistype **intentionally poisons** the in-dialog sequence until Escape (not a dialog bug). Closing the dialog cancels the action. WPF passkey input uses `SecurePassword` through `PasswordBoxSecretInput` like login. Host-side intentionality / anti-mistype — not a crypto step-up; Core still allows writing `IUser.Username` / `IUser.Passkeys` without it. Details: [[WPF Client]].
 
 ## Password hygiene
 
 * Strong generation: CSPRNG over a configurable alphabet. Leak-checked generation retries at most **five** candidates, then returns empty.
-* Leak detection: two free, no-account **k-anonymity** providers (HIBP then XposedOrNot), then an optional machine-local HIBP Bloom filter (`.pkbf`). Only hash prefixes leave the device for the remote calls. Timeouts of a few seconds. Process-local cache of successful answers only. Order: HIBP → XposedOrNot → Bloom (if enabled and present) → fail-open. Filter path is **hardcoded** to `<exe>/pwned-ntlm.pkbf` in the WPF host (not in `config.json`); sidecar `<filter>.pkbf.ranges` for incremental updates. A Bloom **miss** is definitive "not leaked"; a **hit** is treated as leaked (false positives at the build-time quality target; default Balanced ~1 %, no false negatives). Quality preset (`LocalLeakDatabaseQuality` / `LeakFilterConfig.FalsePositiveRate`: Balanced / Strict / Paranoid) applies only on full build or rebuild; updates keep on-disk sizing. Enabling/disabling never deletes the file; only an explicit delete removes it (and the sidecar). Build / update / enable / delete from WPF **App Settings** (`Ctrl+,`) or `HibpBloomBuilder.RunAsync`. Auto-update interval is `LeakFilterConfig.AutoUpdateFrequency` days (WPF: `LocalLeakDatabaseAutoUpdateFrequency`, default **7**; **0** = off): when offline use is enabled and an existing `.pkbf` + `.ranges` sidecar are present and older than that interval (by header `BuiltUtc`), the WPF host refreshes in the background at startup; it never starts a first full build, a missing sidecar skips the refresh while keeping the filter, and a corrupt `.pkbf` throws `HibpBloomCorruptException` (auto-update logs and skips — only an explicit Rebuild replaces it). If the UI continues a mid-close refresh in the background, the vault session (and owned clipboard) is ended first. Implementation: `Utils/LeakFilter/`. UX when closing mid-job: [[WPF Client]].
+* Leak detection: two free, no-account **k-anonymity** providers (HIBP then XposedOrNot), then an optional machine-local HIBP Bloom filter (`.pkbf`). Only hash prefixes leave the device for the remote calls. Timeouts of a few seconds. Process-local cache of successful answers only. Order: HIBP → XposedOrNot → Bloom (if enabled and present) → fail-open. Filter path is **fixed by the host** (not in `config.json`): `pwned-ntlm.pkbf` next to the executable when that folder is writable, otherwise in the per-user app data folder (WPF); sidecar `<filter>.pkbf.ranges` for incremental updates. A Bloom **miss** is definitive "not leaked"; a **hit** is treated as leaked (false positives at the build-time quality target; default Balanced ~1 %, no false negatives). Quality preset (`LocalLeakDatabaseQuality` / `LeakFilterConfig.FalsePositiveRate`: Balanced / Strict / Paranoid) applies only on full build or rebuild; updates keep on-disk sizing. Enabling/disabling never deletes the file; only an explicit delete removes it (and the sidecar). Build / update / enable / delete from **App Settings** (`Ctrl+,`) in WPF, or `HibpBloomBuilder.RunAsync`. Auto-update interval is `LeakFilterConfig.AutoUpdateFrequency` days (app setting `LocalLeakDatabaseAutoUpdateFrequency`, default **7**; **0** = off): when offline use is enabled and an existing `.pkbf` + `.ranges` sidecar are present and older than that interval (by header `BuiltUtc`), the Windows clients refresh in the background at startup; it never starts a first full build, a missing sidecar skips the refresh while keeping the filter, and a corrupt `.pkbf` throws `HibpBloomCorruptException` (auto-update logs and skips — only an explicit Rebuild replaces it). If the UI continues a mid-close refresh in the background, the vault session (and owned clipboard) is ended first. Implementation: `Utils/LeakFilter/`. UX when closing mid-job: [[WPF Client]].
 * Duplicate-password and password-update reminder alerts are local.
 
 These leak-check HTTP calls are the **only** outbound network the application makes. The feature is opt-in per account. The offline filter is **application-scoped** (shared by all vaults; not stored in the `.pku`).
@@ -89,7 +89,7 @@ These are conscious trade-offs:
 
 * **Secrets in managed memory.** `Reveal()` still returns a .NET `string`, which is immutable and cannot be reliably zeroed before GC. An attacker who can read process memory or the OS swap file while the database is unlocked — especially during display, clipboard copy, QR encoding, or a save — may recover secrets. Consistent with "compromised host" out of scope.
 * **On-screen QR codes.** The secret is on the display until the window closes or `ShowPasswordDelay` elapses.
-* **PBKDF2 rather than Argon2id.** Argon2 is not in the BCL; Core, Utils, Interfaces, and WPF stay zero-dependency. Compensation: PBKDF2-HMAC-SHA-512 with 1,000,000 iterations. The sticky KDF header keeps the door open to a memory-hard KDF later if the policy is ever relaxed.
+* **PBKDF2 rather than Argon2id.** Argon2 is not in the BCL; Core, Utils, Interfaces, Presentation, and WPF stay zero-dependency. Compensation: PBKDF2-HMAC-SHA-512 with 1,000,000 iterations. The sticky KDF header keeps the door open to a memory-hard KDF later if the policy is ever relaxed.
 * **Import/export files** are plaintext by design for interoperability. JSON import **refuses** settings that would set `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0` (`ImportExportError.SecurityTimeoutsDisabled`); those controls may still be disabled deliberately in the UI.
 * **Leak check fails open** when both remotes are unreachable **and** no offline Bloom filter is attached (absent or disabled via `LeakFilterConfig`). Residual risk without a local filter: a prolonged outage of *both* providers while a breached password stays unmarked. The two remote corpora are not identical, so a password known only to the provider that is down may be missed. When a filter *is* attached, Bloom hits may include false positives at the build-time quality target (default ~1 %).
 * **Leak API response authenticity.** Successful HTTP 200 bodies are not authenticated beyond TLS. Empty HIBP ranges are not cached (fall through); a full Bloom build with zero hashes is refused. Residual MITM risk for forged non-empty "clean" answers remains (documented in repository `SECURITY.md`).

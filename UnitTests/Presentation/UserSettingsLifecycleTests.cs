@@ -1,0 +1,306 @@
+using FluentAssertions;
+using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
+using Upsilon.Apps.Passkey.Interfaces.Enums;
+using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+
+namespace UnitTests.Presentation
+{
+   /// <summary>
+   /// User settings on an open vault: plain save, credential change with rename,
+   /// delete, and import / export through real files (<see cref="PathFileExchange"/>).
+   /// </summary>
+   [TestClass]
+   [DoNotParallelize]
+   public sealed class UserSettingsLifecycleTests
+   {
+      private const string TestUsername = nameof(UserSettingsLifecycleTests);
+      private const string RenamedUsername = TestUsername + "Renamed";
+
+      private IDatabase? _database;
+      private string _exchangeDirectory = string.Empty;
+
+      private static FakeDialogService _dialogs => ViewModelTestServices.Dialogs;
+
+      [TestInitialize]
+      public void Initialize()
+      {
+         ViewModelTestServices.Install();
+         AppServices.PasswordFactory = UnitTestsHelper.FastPasswordFactory;
+         AppServices.VaultSources = new PathVaultSourceFactory();
+         AppServices.Files = new PathFileExchange(ViewModelTestServices.Dialogs);
+
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+         UnitTestsHelper.ClearTestEnvironment(RenamedUsername);
+         _exchangeDirectory = Path.GetFullPath(Path.Join(UnitTestsHelper.ComputeTestDirectory(TestUsername), "exchange"));
+         _database = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), TestUsername);
+         _ = Directory.CreateDirectory(_exchangeDirectory);
+         AppServices.Session.StartSession(_database);
+      }
+
+      [TestCleanup]
+      public void Cleanup()
+      {
+         _database = null;
+         ViewModelTestServices.Reset();
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+         UnitTestsHelper.ClearTestEnvironment(RenamedUsername);
+      }
+
+      [TestMethod]
+      /*
+       * The editor loads the vault settings; the "enabled" switches map to
+       * default values, and every notify switch feeds the alert list.
+      */
+      public async Task Case01_Editor_LoadsSettingsAndBuildsAlertList()
+      {
+         using UserSettingsViewModel vm = new();
+         _ = vm.IsNewUser.Should().BeFalse();
+         _ = vm.Username.Should().Be(TestUsername);
+         _ = vm.Title.Should().NotBeNullOrEmpty();
+
+         vm.LogoutTimeoutChecked = false;
+         _ = vm.LogoutTimeout.Should().Be(0);
+         vm.LogoutTimeoutChecked = true;
+         _ = vm.LogoutTimeout.Should().Be(5);
+         vm.CleaningClipboardTimeoutChecked = false;
+         vm.CleaningClipboardTimeoutChecked = true;
+         _ = vm.CleaningClipboardTimeout.Should().Be(30);
+         vm.ShowPasswordDelayChecked = false;
+         vm.ShowPasswordDelayChecked = true;
+         _ = vm.ShowPasswordDelay.Should().Be(500);
+         vm.NumberOfOldPasswordToKeepChecked = false;
+         _ = vm.NumberOfOldPasswordToKeep.Should().Be(0);
+         vm.NumberOfOldPasswordToKeepChecked = true;
+         _ = vm.NumberOfOldPasswordToKeep.Should().Be(10);
+         vm.NumberOfMonthActivitiesToKeepChecked = false;
+         _ = vm.NumberOfMonthActivitiesToKeep.Should().Be(0);
+         vm.NumberOfMonthActivitiesToKeepChecked = true;
+         _ = vm.NumberOfMonthActivitiesToKeep.Should().Be(12);
+         vm.LogoutTimeoutChecked = true;
+         vm.NumberOfMonthActivitiesToKeepChecked = true;
+
+         vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = true;
+         vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = true;
+         vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = true;
+         _ = vm.BuildAlertsToNotify().Count.Should().Be(11);
+
+         vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
+         vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
+         vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
+         _ = vm.BuildAlertsToNotify().Count.Should().Be(0);
+
+         vm.SelectedLanguage = vm.Languages[^1];
+         vm.SelectedTheme = vm.Themes[^1];
+         vm.OnLanguageChanged();
+         _ = vm.SelectedLanguage.Code.Should().Be(vm.Languages[^1].Code);
+         _ = vm.SelectedTheme.Code.Should().Be(vm.Themes[^1].Code);
+         vm.OnThemeChanged();
+
+         await ((AsyncRelayCommand)vm.ViewActivitiesCommand).ExecuteAsync(null);
+         _ = _dialogs.ShownRequests.OfType<ActivitiesRequest>().Single().SearchCriteria.Should().Be(_database!.User!.ItemId);
+
+         vm.Dispose();
+         vm.Dispose();
+      }
+
+      [TestMethod]
+      /*
+       * A plain save writes the settings, warns when no alert is selected and
+       * closes the editor; an empty username is refused.
+      */
+      public async Task Case02_PlainSave_WritesSettingsAndCloses()
+      {
+         using UserSettingsViewModel vm = new();
+         int closed = 0;
+         vm.CloseRequested += (_, _) => closed++;
+
+         vm.Username = "   ";
+         await vm.SaveAsync();
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_UsernameEmpty);
+         _ = closed.Should().Be(0);
+
+         vm.Username = TestUsername;
+         vm.LogoutTimeout = 7;
+         vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
+         vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
+         vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
+         await ((AsyncRelayCommand)vm.SaveCommand).ExecuteAsync(null);
+
+         _ = _dialogs.Warnings.Should().ContainSingle().Which.Should().Be(Strings.Msg_NoAlertsToNotify);
+         _ = _dialogs.Infos.Should().ContainSingle();
+         _ = closed.Should().Be(1);
+         _ = _database!.User!.Settings.LogoutTimeout.Should().Be(7);
+         _ = _database.User.Settings.AlertsToNotify.Count.Should().Be(0);
+         _ = AppServices.Session.Database.Should().BeSameAs(_database, "a plain save keeps the session");
+      }
+
+      [TestMethod]
+      /*
+       * Changing the username needs the old then the new credentials; declining
+       * changes nothing, confirming saves, ends the session and renames the file.
+      */
+      public async Task Case03_UsernameChange_ConfirmsThenRenamesTheVault()
+      {
+         string oldFile = Path.GetFullPath(_database!.DatabaseFile);
+         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+
+         await vm.SaveAsync();
+         _ = _database.User!.Username.Should().Be(TestUsername, "the stored credentials were not confirmed");
+         _ = AppServices.Session.Database.Should().NotBeNull();
+
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         int closed = 0;
+         vm.CloseRequested += (_, _) => closed++;
+         await vm.SaveAsync();
+
+         _ = closed.Should().Be(1);
+         _ = AppServices.Session.Database.Should().BeNull();
+         string renamed = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
+         _ = SpinWait.SpinUntil(() => File.Exists(renamed), TimeSpan.FromSeconds(10)).Should().BeTrue();
+         _ = File.Exists(oldFile).Should().BeFalse();
+         _ = _dialogs.ShownRequests.OfType<ConfirmCredentialsRequest>().Select(r => r.IsNew).Should().Equal(false, false, true);
+      }
+
+      [TestMethod]
+      /*
+       * A rename onto an existing vault file is refused before anything is saved.
+      */
+      public async Task Case04_UsernameChange_RefusesAnExistingTarget()
+      {
+         string target = Path.Join(Path.GetDirectoryName(Path.GetFullPath(_database!.DatabaseFile)), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
+         File.WriteAllText(target, "occupied");
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+
+         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         await vm.SaveAsync();
+
+         _ = _dialogs.LastError.Should().Contain(Path.GetFileName(target));
+         _ = _database.User!.Username.Should().Be(TestUsername);
+         _ = AppServices.Session.Database.Should().BeSameAs(_database);
+      }
+
+      [TestMethod]
+      /*
+       * Deleting asks twice and re-checks the credentials; any refusal keeps
+       * the vault, the full confirmation deletes it and ends the session.
+      */
+      public async Task Case05_Delete_AsksTwiceThenDeletes()
+      {
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         using UserSettingsViewModel vm = new();
+
+         _dialogs.ConfirmAnswer = DialogResult.No;
+         await ((AsyncRelayCommand)vm.DeleteCommand).ExecuteAsync(null);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         await vm.DeleteAsync();
+         _ = File.Exists(file).Should().BeTrue("the credentials were not confirmed");
+
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         int closed = 0;
+         vm.CloseRequested += (_, _) => closed++;
+         await vm.DeleteAsync();
+
+         _ = closed.Should().Be(1);
+         _ = _dialogs.Infos.Should().ContainSingle().Which.Should().Contain(TestUsername);
+         _ = AppServices.Session.Database.Should().BeNull();
+         _ = SpinWait.SpinUntil(() => !File.Exists(file), TimeSpan.FromSeconds(10)).Should().BeTrue();
+
+         // Nothing left to delete, import or export.
+         await vm.DeleteAsync();
+         await vm.ImportAsync();
+         await vm.ExportAsync(json: true);
+         _ = (await UserSettingsViewModel.ConfirmStoredCredentialsAsync()).Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * Export then import through real files: unsaved changes are saved first
+       * (or the action is dropped), a cancelled pick does nothing, and an import
+       * of an unrelated file reports the reason.
+      */
+      public async Task Case06_ExportImport_GoThroughPickedFiles()
+      {
+         using UserSettingsViewModel vm = new();
+         _ = _database!.User!.AddService("Exported service");
+
+         // Unsaved change, declined save: nothing is exported.
+         _dialogs.ConfirmAnswer = DialogResult.Cancel;
+         await ((AsyncRelayCommand)vm.ExportJsonCommand).ExecuteAsync(null);
+         _ = _dialogs.ConfirmCount.Should().Be(1);
+
+         // Saved first, then the plaintext warning, then a cancelled pick.
+         _dialogs.ConfirmAnswer = DialogResult.OK;
+         await vm.ExportAsync(json: true);
+         _ = _database.User.HasChanged().Should().BeFalse();
+
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         string json = Path.Join(_exchangeDirectory, "export.json");
+         _dialogs.SaveFileAnswer = json;
+         await vm.ExportAsync(json: true);
+         _ = File.ReadAllText(json).Should().Contain("Exported service");
+
+         string csv = Path.Join(_exchangeDirectory, "export.csv");
+         _dialogs.SaveFileAnswer = csv;
+         await ((AsyncRelayCommand)vm.ExportCsvCommand).ExecuteAsync(null);
+         _ = File.Exists(csv).Should().BeTrue();
+         _ = _dialogs.Infos.Should().HaveCount(2);
+
+         // Import: cancelled pick, then a file that is not a vault export.
+         await ((AsyncRelayCommand)vm.ImportCommand).ExecuteAsync(null);
+         string junk = Path.Join(_exchangeDirectory, "junk.json");
+         File.WriteAllText(junk, "not json at all");
+         _dialogs.OpenFileAnswer = junk;
+         await vm.ImportAsync();
+         _ = _dialogs.LastError.Should().StartWith(Strings.Msg_ImportFailed);
+
+         // Re-importing our own export is refused because the service exists.
+         _dialogs.OpenFileAnswer = json;
+         await vm.ImportAsync();
+         _ = _dialogs.LastError.Should().StartWith(Strings.Msg_ImportFailed);
+      }
+
+      [TestMethod]
+      /*
+       * The file exchange maps extensions to dialog filters, refuses unknown
+       * ones and returns null on a cancelled pick.
+      */
+      public async Task Case07_PathFileExchange_OpensPickedFiles()
+      {
+         PathFileExchange files = new(_dialogs);
+         Action noDialogs = () => _ = new PathFileExchange(null!);
+         _ = noDialogs.Should().Throw<ArgumentNullException>();
+
+         _ = (await files.OpenReadAsync("t", [".json", ".csv", ".pku"])).Should().BeNull();
+         _ = (await files.OpenWriteAsync("t", "f.csv", ".csv")).Should().BeNull();
+         Func<Task> unknown = () => files.OpenReadAsync("t", [".txt"]);
+         _ = await unknown.Should().ThrowAsync<ArgumentOutOfRangeException>();
+         Func<Task> nullExtensions = () => files.OpenReadAsync("t", null!);
+         _ = await nullExtensions.Should().ThrowAsync<ArgumentNullException>();
+
+         string path = Path.Join(_exchangeDirectory, "data.json");
+         _dialogs.SaveFileAnswer = path;
+         ExchangeFile written = (await files.OpenWriteAsync("t", "data.json", ".json"))!;
+         await using (written.ConfigureAwait(false))
+         {
+            _ = written.Extension.Should().Be(".json");
+            _ = written.DisplayName.Should().Be("data.json");
+            written.Stream.WriteByte(42);
+         }
+
+         _dialogs.OpenFileAnswer = path;
+         using ExchangeFile read = (await files.OpenReadAsync("t", [".json"]))!;
+         _ = read.Stream.ReadByte().Should().Be(42);
+
+         _dialogs.OpenFileAnswer = Path.Join(_exchangeDirectory, "missing", "nope.json");
+         Func<Task> missing = () => files.OpenReadAsync("t", [".json"]);
+         _ = await missing.Should().ThrowAsync<IOException>();
+      }
+   }
+}

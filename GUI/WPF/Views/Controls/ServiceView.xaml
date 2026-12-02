@@ -5,8 +5,9 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
-             xmlns:controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.ViewModels.Controls"
+             xmlns:controls="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
              xmlns:loc="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Localization"
+             xmlns:ploc="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.Localization;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
              d:DataContext="{d:DesignInstance Type=controls:ServiceViewModel}"
              mc:Ignorable="d">
    <UserControl.Resources>
@@ -21,7 +22,7 @@
          <StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource LayerNumber}" Text="1"/>
             <TextBlock Style="{StaticResource LayerName}"
-                       Text="{Binding [Label_LayerService], Source={x:Static loc:TranslationSource.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
+                       Text="{Binding [Label_LayerService], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
             <Button Style="{StaticResource NotchIconButton}"
                     Content="i"
                     AutomationProperties.Name="{loc:Loc Tooltip_CopyItemId}"
@@ -70,7 +71,7 @@
                      Margin="0"
                      FontWeight="SemiBold"
                      Text="{Binding ServiceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     Background="{Binding ServiceNameBackground}"/>
+                     Background="{Binding ServiceNameState, Converter={StaticResource FieldStateBrush}}"/>
             <TextBlock Grid.Row="0"
                        Grid.Column="2"
                        Style="{StaticResource FieldLabel}"
@@ -82,7 +83,7 @@
                      Margin="0"
                      Style="{StaticResource MonoTextBox}"
                      Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     Background="{Binding UrlBackground}"/>
+                     Background="{Binding UrlState, Converter={StaticResource FieldStateBrush}}"/>
             <Button Grid.Row="0"
                     Grid.Column="4"
                     Margin="8,0,0,0"
@@ -116,7 +117,7 @@
                      Grid.ColumnSpan="5"
                      Margin="0,8,0,0"
                      Text="{Binding Notes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     Background="{Binding NotesBackground}"
+                     Background="{Binding NotesState, Converter={StaticResource FieldStateBrush}}"
                      MaxHeight="75"
                      VerticalScrollBarVisibility="Auto"
                      AcceptsReturn="True"
@@ -165,7 +166,7 @@
                   </Button>
                   <TextBlock Style="{StaticResource Caption}">
                      <Run Text="{Binding AccountCount, Mode=OneWay}"/>
-                     <Run Text="{Binding [Label_AccountsCaption], Source={x:Static loc:TranslationSource.Instance}, Converter={StaticResource UpperCaseConverter}, Mode=OneWay}"/>
+                     <Run Text="{Binding [Label_AccountsCaption], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}, Mode=OneWay}"/>
                   </TextBlock>
                </DockPanel>
                <helper:PooledListBox Grid.Row="1"

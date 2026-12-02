@@ -19,7 +19,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       [TestMethod]
       public void Case02_NoFalseNegatives_AndRoundTrip()
       {
-         string path = Path.Combine(Path.GetTempPath(), $"pkbf-{Guid.NewGuid():N}.pkbf");
+         string path = Path.Join(Path.GetTempPath(), $"pkbf-{Guid.NewGuid():N}.pkbf");
          try
          {
             const ulong capacity = 1_000;
