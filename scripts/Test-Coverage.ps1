@@ -8,6 +8,9 @@
   gate must not read a single report: a line counts as covered when any report
   covers it. Branch coverage is merged the same way (best covered count per line).
 
+  The threshold applies to every measured assembly (Cobertura package) on its
+  own, so a well-tested assembly cannot hide a poorly tested one.
+
   Writes a summary to $env:GITHUB_STEP_SUMMARY when it is set.
 
 .PARAMETER ResultsDir
@@ -42,53 +45,73 @@ if ($reports.Count -eq 0) {
    exit 1
 }
 
-# Key: "<file>|<line>" -> hit flag / best covered conditions.
-$lineHits = @{}
-$branchTotals = @{}
-$branchCovered = @{}
+# Per package, keyed by "<file>|<line>": hit flag / best covered conditions.
+$packages = @{}
 
 foreach ($report in $reports) {
    [xml]$coverage = Get-Content -LiteralPath $report.FullName -Raw
-   foreach ($class in $coverage.SelectNodes("//classes/class")) {
-      $file = [string]$class.filename
-      foreach ($line in $class.SelectNodes("lines/line")) {
-         $key = "$file|$($line.number)"
-         $hit = [long]$line.hits -gt 0
-         $lineHits[$key] = ($lineHits.ContainsKey($key) -and $lineHits[$key]) -or $hit
+   foreach ($package in $coverage.SelectNodes("//packages/package")) {
+      $name = [string]$package.name
+      if (-not $packages.ContainsKey($name)) {
+         $packages[$name] = @{ Lines = @{}; BranchTotals = @{}; BranchCovered = @{} }
+      }
+      $stats = $packages[$name]
 
-         $condition = $line.GetAttribute("condition-coverage")
-         if ($condition -match '\((\d+)/(\d+)\)') {
-            $covered = [int]$Matches[1]
-            $total = [int]$Matches[2]
-            $branchTotals[$key] = [Math]::Max($(if ($branchTotals.ContainsKey($key)) { $branchTotals[$key] } else { 0 }), $total)
-            $branchCovered[$key] = [Math]::Max($(if ($branchCovered.ContainsKey($key)) { $branchCovered[$key] } else { 0 }), $covered)
+      foreach ($class in $package.SelectNodes("classes/class")) {
+         $file = [string]$class.filename
+         foreach ($line in $class.SelectNodes("lines/line")) {
+            $key = "$file|$($line.number)"
+            $hit = [long]$line.hits -gt 0
+            $stats.Lines[$key] = ($stats.Lines.ContainsKey($key) -and $stats.Lines[$key]) -or $hit
+
+            $condition = $line.GetAttribute("condition-coverage")
+            if ($condition -match '\((\d+)/(\d+)\)') {
+               $covered = [int]$Matches[1]
+               $total = [int]$Matches[2]
+               $stats.BranchTotals[$key] = [Math]::Max($(if ($stats.BranchTotals.ContainsKey($key)) { $stats.BranchTotals[$key] } else { 0 }), $total)
+               $stats.BranchCovered[$key] = [Math]::Max($(if ($stats.BranchCovered.ContainsKey($key)) { $stats.BranchCovered[$key] } else { 0 }), $covered)
+            }
          }
       }
    }
 }
 
-if ($lineHits.Count -eq 0) {
+$measured = @($packages.Keys | Where-Object { $packages[$_].Lines.Count -gt 0 } | Sort-Object)
+if ($measured.Count -eq 0) {
    Write-Summary "The coverage reports hold no measured lines."
    Write-Error "The coverage reports hold no measured lines; cannot enforce the coverage threshold."
    exit 1
 }
 
-$coveredLines = @($lineHits.Values | Where-Object { $_ }).Count
-$lineRate = $coveredLines / $lineHits.Count
-$totalBranches = ($branchTotals.Values | Measure-Object -Sum).Sum
-$branchRate = if ($totalBranches -gt 0) { ($branchCovered.Values | Measure-Object -Sum).Sum / $totalBranches } else { 1 }
-
 $inv = [Globalization.CultureInfo]::InvariantCulture
 Write-Summary "## Code coverage"
 Write-Summary ""
 Write-Summary ("- Reports merged: {0}" -f $reports.Count)
-Write-Summary ([string]::Format($inv, "- Line coverage: {0:P2} ({1}/{2})", $lineRate, $coveredLines, $lineHits.Count))
-Write-Summary ([string]::Format($inv, "- Branch coverage: {0:P2}", $branchRate))
-Write-Summary ([string]::Format($inv, "- Required line coverage: {0:P2}", $MinimumLineCoverage))
+Write-Summary ([string]::Format($inv, "- Required line coverage (per assembly): {0:P2}", $MinimumLineCoverage))
+Write-Summary ""
+Write-Summary "| Assembly | Line coverage | Lines | Branch coverage | Result |"
+Write-Summary "| --- | ---: | ---: | ---: | --- |"
 
-if ($lineRate -lt $MinimumLineCoverage) {
+$failed = @()
+foreach ($name in $measured) {
+   $stats = $packages[$name]
+   $coveredLines = @($stats.Lines.Values | Where-Object { $_ }).Count
+   $lineRate = $coveredLines / $stats.Lines.Count
+   $totalBranches = ($stats.BranchTotals.Values | Measure-Object -Sum).Sum
+   $branchRate = if ($totalBranches -gt 0) { ($stats.BranchCovered.Values | Measure-Object -Sum).Sum / $totalBranches } else { 1 }
+   $passed = $lineRate -ge $MinimumLineCoverage
+   if (-not $passed) {
+      $failed += [string]::Format($inv, "{0} ({1:P2})", $name, $lineRate)
+   }
+
+   Write-Summary ([string]::Format($inv, "| {0} | {1:P2} | {2}/{3} | {4:P2} | {5} |",
+         $name, $lineRate, $coveredLines, $stats.Lines.Count, $branchRate, $(if ($passed) { "passed" } else { "FAILED" })))
+}
+
+Write-Summary ""
+if ($failed.Count -gt 0) {
    Write-Summary "- Result: FAILED (line coverage below the required threshold)"
-   Write-Error ([string]::Format($inv, "Line coverage {0:P2} is below the required {1:P2}.", $lineRate, $MinimumLineCoverage))
+   Write-Error ([string]::Format($inv, "Line coverage below the required {0:P2}: {1}.", $MinimumLineCoverage, ($failed -join ", ")))
    exit 1
 }
 

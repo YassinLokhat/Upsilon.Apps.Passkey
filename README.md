@@ -907,9 +907,10 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     confirmation dialogs (`ThemedMessageBoxView` via `DialogService`), and
     `CredentialsConfirmationView` stay out of the automated suite. ViewModel
     coverage for the confirmation sequence is in `CredentialsConfirmationViewModelTests`.
-*   **Coverage**: `coverage.runsettings` measures **Core only** (Utils is a
-    separate assembly and is not in that gate). Windows and Linux CI fail the
-    build if line coverage drops below **90%**. `run_code_coverage.bat` and
+*   **Coverage**: `coverage.runsettings` measures **Core** and
+    **Presentation** (Utils is a separate assembly and is not in that gate).
+    Windows and Linux CI fail the build if the line coverage of either assembly
+    drops below **90%** (`scripts/Test-Coverage.ps1` checks each one). `run_code_coverage.bat` and
     Windows CI write reports under `_testResult/` (gitignored).
 
 ```bash

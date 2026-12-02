@@ -34,9 +34,21 @@ namespace UnitTests.Presentation.Fakes
          return Task.FromResult(ConfirmAnswer);
       }
 
-      public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default) => Task.CompletedTask;
+      public List<string> Infos { get; } = [];
 
-      public Task WarnAsync(string text, string title, CancellationToken cancellationToken = default) => Task.CompletedTask;
+      public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default)
+      {
+         Infos.Add(text);
+         return Task.CompletedTask;
+      }
+
+      public List<string> Warnings { get; } = [];
+
+      public Task WarnAsync(string text, string title, CancellationToken cancellationToken = default)
+      {
+         Warnings.Add(text);
+         return Task.CompletedTask;
+      }
 
       public string? LastError { get; private set; }
 
@@ -46,13 +58,17 @@ namespace UnitTests.Presentation.Fakes
          return Task.CompletedTask;
       }
 
-      public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+      public string? BrowseFolderAnswer { get; set; }
+
+      public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default) => Task.FromResult(BrowseFolderAnswer);
 
       public string? OpenFileAnswer { get; set; }
 
       public Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default) => Task.FromResult(OpenFileAnswer);
 
-      public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+      public string? SaveFileAnswer { get; set; }
+
+      public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default) => Task.FromResult(SaveFileAnswer);
 
       public List<object> ShownRequests { get; } = [];
 
@@ -88,7 +104,14 @@ namespace UnitTests.Presentation.Fakes
    {
       public FakeTimer? Last { get; private set; }
 
-      public IUiTimer Create() => Last = new FakeTimer();
+      public List<FakeTimer> Created { get; } = [];
+
+      public IUiTimer Create()
+      {
+         Last = new FakeTimer();
+         Created.Add(Last);
+         return Last;
+      }
    }
 
    internal sealed class FakeAppPaths(string defaultDatabaseDirectory) : IAppPaths

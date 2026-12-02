@@ -31,11 +31,11 @@ dotnet test Upsilon.Apps.Passkey.Windows.slnx --filter "FullyQualifiedName~UnitT
 
 ### Coverage
 
-`coverage.runsettings` measures **Core only** (the vault assembly). Utils (crypto, password factory) is a separate assembly and is not in that gate. The WPF assembly is excluded. Windows and Linux CI fail the build if line coverage of `Upsilon.Apps.Passkey.Core` drops below **90%**. Each test project writes its own Cobertura report, so the gate (`scripts/Test-Coverage.ps1`) merges them: a Core line counts as covered when any test project covers it. Do not lower that gate without an explicit discussion in the pull request.
+`coverage.runsettings` measures **Core** (the vault assembly) and **Presentation** (the host-agnostic ViewModels shared by the clients). Utils (crypto, password factory) is a separate assembly and is not in that gate. The WPF assembly is excluded. Windows and Linux CI fail the build if line coverage of `Upsilon.Apps.Passkey.Core` **or** of `Upsilon.Apps.Passkey.GUI.Presentation` drops below **90%**: the threshold applies to each assembly on its own, so one cannot hide the other. Each test project writes its own Cobertura report, so the gate (`scripts/Test-Coverage.ps1`) merges them: a line counts as covered when any test project covers it. Do not lower that gate without an explicit discussion in the pull request.
 
 Locally, `run_code_coverage.bat` (and Windows CI) write TRX / Cobertura output under `_testResult/` (gitignored). The same path is set in `coverage.runsettings` (`<ResultsDirectory>`). All three test projects set `RunSettingsFilePath` to that file so Visual Studio Test Explorer and a plain `dotnet test` pick it up without a manual menu selection.
 
-Linux CI builds Interfaces + Utils + Core + Presentation, runs the Multiplateform and Presentation tests on `Upsilon.Apps.Passkey.Linux.slnx`, and enforces the same **90%** Core coverage gate.
+Linux CI builds Interfaces + Utils + Core + Presentation, runs the Multiplateform and Presentation tests on `Upsilon.Apps.Passkey.Linux.slnx`, and enforces the same **90%** Core and Presentation coverage gates.
 
 ## GitHub Actions
 
@@ -43,8 +43,8 @@ Windows and Linux build workflows run on push to `master` and on pull requests. 
 
 | Workflow | What it does |
 | -------- | ------------ |
-| `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core line-coverage gate** |
-| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Multiplateform + Presentation tests); `dotnet test` with the **90% Core line-coverage gate** |
+| `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core + Presentation line-coverage gates** |
+| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Multiplateform + Presentation tests); `dotnet test` with the **90% Core + Presentation line-coverage gates** |
 | `.github/workflows/release.yml` | On `interfaces-v*`, `utils-v*`, `core-v*` and `wpf-v*` tags: checks the tag against `versions.json`, versions check, Release build + tests of `Upsilon.Apps.Passkey.Windows.slnx`, `Sync-Versions.ps1 -PublishOnly` for that component, then `gh release create` with the assets and their `.sha256` |
 | `.github/workflows/codeql.yml` | CodeQL on a Release build of production projects (test projects removed from the solution for the trace); weekly scan; SARIF filtered for `bin`/`obj`/`*.g.cs` |
 | `.github/workflows/publish-wiki.yml` | On `Wiki/**` changes to `master`: publish the `Wiki/` folder to the GitHub Wiki |
