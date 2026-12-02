@@ -61,7 +61,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          }
       }
 
-      private static bool _ownsCapture(ListBox list) => list.SelectionMode == SelectionMode.Single && Mouse.Captured == list;
+      private static bool _ownsCapture(ListBox list) => list.SelectionMode == SelectionMode.Single && ReferenceEquals(Mouse.Captured, list);
 
       // The only time a single-selection list holds the capture now is inside its
       // own press handling: keep its drag-select and auto-scroll out of it.

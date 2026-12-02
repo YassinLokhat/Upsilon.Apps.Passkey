@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -228,10 +228,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
                   && x.EndLineCap == y.EndLineCap
                   && x.LineJoin == y.LineJoin
                   && _same(x.Brush, y.Brush)
-                  && (ReferenceEquals(x.DashStyle, y.DashStyle)
-                     || (x.DashStyle is not null && y.DashStyle is not null
-                        && x.DashStyle.Offset.Equals(y.DashStyle.Offset)
-                        && x.DashStyle.Dashes.SequenceEqual(y.DashStyle.Dashes))));
+                  && _same(x.DashStyle, y.DashStyle));
+
+         private static bool _same(DashStyle? x, DashStyle? y)
+            => ReferenceEquals(x, y)
+               || (x is not null && y is not null
+                  && x.Offset.Equals(y.Offset)
+                  && x.Dashes.SequenceEqual(y.Dashes));
 
          private static bool _same(Geometry? x, Geometry? y)
          {

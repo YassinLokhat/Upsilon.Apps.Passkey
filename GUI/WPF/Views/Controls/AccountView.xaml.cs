@@ -179,7 +179,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
 
       private void _viewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
       {
-         if (e.PropertyName == nameof(AccountViewModel.PasswordState) && sender == _viewModel && _viewModel is not null)
+         if (e.PropertyName == nameof(AccountViewModel.PasswordState) && ReferenceEquals(sender, _viewModel) && _viewModel is not null)
          {
             _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
          }

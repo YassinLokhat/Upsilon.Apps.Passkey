@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -45,6 +45,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       private bool _repeating;
       private DateTime _lastKeyStep = DateTime.MinValue;
 
+      /// <summary>Follows held or rapid navigation keys on <paramref name="list"/>, filling the pane once they stop.</summary>
       /// <param name="list">The list the keys move through.</param>
       /// <param name="fill">
       /// Fills the pane for the list's current selection. Returns false when it

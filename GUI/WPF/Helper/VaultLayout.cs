@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 {
@@ -29,19 +29,20 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          accounts = Math.Round(accounts);
          accountColumn = Math.Round(accountColumn);
 
-         if (services != ServicesWidth)
+         // Whole pixels on both sides: a difference of half a pixel or more is a change.
+         if (Math.Abs(services - ServicesWidth) >= 0.5)
          {
             ServicesWidth = services;
             _changed(nameof(ServicesWidth));
          }
 
-         if (accounts != AccountsWidth)
+         if (Math.Abs(accounts - AccountsWidth) >= 0.5)
          {
             AccountsWidth = accounts;
             _changed(nameof(AccountsWidth));
          }
 
-         if (accountColumn != AccountColumnWidth)
+         if (Math.Abs(accountColumn - AccountColumnWidth) >= 0.5)
          {
             AccountColumnWidth = accountColumn;
             _changed(nameof(AccountColumnWidth));

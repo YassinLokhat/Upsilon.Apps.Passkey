@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
 
@@ -34,6 +34,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
    /// </summary>
    internal static class DrawingGhost
    {
+      /// <summary>Fades out a drawing of <paramref name="element"/> in its place, so it can be hidden at once.</summary>
       /// <param name="element">The part about to be hidden (still drawn).</param>
       /// <param name="size">Its size on screen.</param>
       public static void FadeOut(FrameworkElement element, Size size)

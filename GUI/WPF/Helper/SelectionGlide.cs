@@ -102,7 +102,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
       private void _list_ScrollChanged(object sender, ScrollChangedEventArgs e)
       {
-         if (e.VerticalChange != 0 || e.ViewportHeightChange != 0 || e.ExtentHeightChange != 0)
+         // Any vertical change at all (Abs > 0 rather than an equality test on doubles).
+         if (Math.Abs(e.VerticalChange) > 0 || Math.Abs(e.ViewportHeightChange) > 0 || Math.Abs(e.ExtentHeightChange) > 0)
          {
             _snapOnly = _glideQueued;
             _place(animate: false);

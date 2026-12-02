@@ -49,6 +49,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       // One transition at a time: a new selection finishes the running one at once.
       private static ContentTransition? _current;
 
+      /// <summary>The transition playing now (one at a time); written only here.</summary>
+      private static void _setCurrent(ContentTransition? transition) => _current = transition;
+
       // Selections closer together than this count as rapid navigation (no motion).
       private static readonly TimeSpan _rapidWindow = TimeSpan.FromMilliseconds(250);
       private static DateTime _lastRequest = DateTime.MinValue;
@@ -90,12 +93,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          }
 
          Dictionary<string, Snapshot> old = [];
-         foreach (Part part in _collect(root))
+         foreach ((Part part, Rect visible) in _collect(root)
+            .Select(part => (part, visible: _visibleBounds(part.Content, root)))
+            .Where(x => x.visible is not null)
+            .Select(x => (x.part, x.visible!.Value)))
          {
-            if (_visibleBounds(part.Content, root) is Rect visible)
-            {
-               old[part.Key] = new Snapshot(part, VectorSnapshot.Of(part.Content), part.Content.TransformToAncestor(root).TransformBounds(new Rect(part.Content.RenderSize)), visible);
-            }
+            old[part.Key] = new Snapshot(part, VectorSnapshot.Of(part.Content), part.Content.TransformToAncestor(root).TransformBounds(new Rect(part.Content.RenderSize)), visible);
          }
 
          return old.Count == 0 ? null : new ContentTransition(root, old);
@@ -108,7 +111,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       /// </summary>
       public void Play(int direction)
       {
-         _current = this;
+         _setCurrent(this);
 
          // Everything is decided before the next frame is drawn: an unchanged part
          // never gets an overlay, not even for one frame (an overlay over unchanged
@@ -237,9 +240,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          // Drop the drawings now rather than whenever this object is collected.
          _old.Clear();
          _adorners.Clear();
-         if (_current == this)
+         if (ReferenceEquals(_current, this))
          {
-            _current = null;
+            _setCurrent(null);
          }
       }
 

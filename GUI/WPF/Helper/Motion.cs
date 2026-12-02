@@ -265,7 +265,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          element.SetValue(_pendingCollapseProperty, storyboard);
          storyboard.Completed += (_, _) =>
          {
-            if (element.GetValue(_pendingCollapseProperty) == storyboard)
+            if (ReferenceEquals(element.GetValue(_pendingCollapseProperty), storyboard))
             {
                element.ClearValue(_pendingCollapseProperty);
                element.Visibility = Visibility.Collapsed;
