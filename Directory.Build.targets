@@ -1,7 +1,7 @@
 <Project>
 
   <!--
-    Zero-dependency gate for Core / Utils / Interfaces / WPF.
+    Zero-dependency gate for Core / Utils / Interfaces / WPF / Presentation.
     Opt in with <EnforceZeroExternalDependencies>true</EnforceZeroExternalDependencies>.
     See CONTRIBUTING.md.
   -->
