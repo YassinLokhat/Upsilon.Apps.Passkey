@@ -38,6 +38,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          AppServices.Session = new SessionService(() => WpfAppServices.OfflineLeakFilterUpdate.IsBusy);
          AppServices.Clipboard = new ClipboardManager();
 
+         // Publishes the WPF DialogService as the shared one. The WPF locator's type
+         // initializer does it, but only runs on first use of WpfAppServices.Dialogs;
+         // until then the login commands (Open, New user, App settings, Generate) and
+         // the autosave prompt find no dialog service and silently do nothing.
+         _ = WpfAppServices.Dialogs;
+
          _ = AppInfo.ConfigFile;
          LanguageAwareNotify.Install();
          _ = LocalizationService.Apply(AppInfo.AppSettings.Language);
