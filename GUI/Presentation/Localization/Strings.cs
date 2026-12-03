@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Resources;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
