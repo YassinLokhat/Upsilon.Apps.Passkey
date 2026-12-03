@@ -20,13 +20,14 @@
         <Configuration>
           <Format>Cobertura</Format>
           <CodeCoverage>
-            <!-- Coverage is scoped to the Core library. Utils, the WPF client,
-                 test assemblies and third-party frameworks are not measured: the
-                 quality gate is "how well is the vault logic tested?", not the
-                 UI chrome. -->
+            <!-- Coverage is scoped to the Core library (vault logic) and the
+                 Presentation library (host-agnostic ViewModels). Utils, the WPF
+                 client, test assemblies and third-party frameworks are not
+                 measured. scripts/Test-Coverage.ps1 gates each one separately. -->
             <ModulePaths>
               <Include>
                 <ModulePath>.*Upsilon\.Apps\.Passkey\.Core\.dll$</ModulePath>
+                <ModulePath>.*Upsilon\.Apps\.Passkey\.GUI\.Presentation\.dll$</ModulePath>
               </Include>
               <Exclude>
                 <ModulePath>.*Upsilon\.Apps\.Passkey\.GUI\.WPF\.dll$</ModulePath>

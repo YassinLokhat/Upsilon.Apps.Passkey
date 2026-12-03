@@ -126,9 +126,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       public void Case03_DatabaseOpenButAlreadyOpened()
       {
          // Given
-         string username = UnitTestsHelper.GetUsername();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
-         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
 
          UnitTestsHelper.ClearTestEnvironment();
          IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
@@ -254,7 +252,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          database.User.Settings.LogoutTimeout = 1;
          database.Save();
-         DateTime start = DateTime.Now;
 
          // When
          for (int i = 0; !closedDueToTimeout && i < 300; i++)
@@ -480,9 +477,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          }
 
          // Then
-         _ = user.Should().NotBeNull();
-         _ = user.Username.Should().Be(username);
-         _ = user.Settings.NumberOfOldPasswordToKeep.Should().Be(7);
+         _ = user!.Should().NotBeNull();
+         _ = user!.Username.Should().Be(username);
+         _ = user!.Settings.NumberOfOldPasswordToKeep.Should().Be(7);
 
          // Finally
          databaseLoaded.Close();
@@ -552,63 +549,37 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          const int editorCount = 3;
          const int editsPerEditor = 40;
          using Barrier start = new(editorCount + 1);
-         Exception? failure = null;
 
-         Thread[] editors = [.. Enumerable.Range(0, editorCount).Select(editorIndex => new Thread(() =>
+         // When: each worker gets its own thread (LongRunning) so the barrier cannot
+         // starve the pool; a failure in any of them surfaces through WaitAll.
+         Task[] editors = [.. Enumerable.Range(0, editorCount).Select(editorIndex => Task.Factory.StartNew(() =>
          {
-            try
-            {
-               start.SignalAndWait();
+            start.SignalAndWait();
 
-               for (int n = 0; n < editsPerEditor; n++)
-               {
-                  account.Notes = $"notes-{editorIndex}-{n}";
-                  account.Label = $"label-{editorIndex}-{n}";
-               }
-            }
-            catch (Exception ex)
+            for (int n = 0; n < editsPerEditor; n++)
             {
-               _ = Interlocked.CompareExchange(ref failure, ex, null);
+               account.Notes = $"notes-{editorIndex}-{n}";
+               account.Label = $"label-{editorIndex}-{n}";
             }
-         }))];
+         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))];
 
-         Thread flusher = new(() =>
+         Task flusher = Task.Factory.StartNew(() =>
          {
-            try
+            start.SignalAndWait();
+
+            for (int n = 0; n < editsPerEditor; n++)
             {
-               start.SignalAndWait();
-
-               for (int n = 0; n < editsPerEditor; n++)
-               {
-                  databaseCore.AutoSave.Flush();
-                  databaseCore.ActivityCenter.Flush();
-                  _ = database.HasChanged(string.Empty);
-                  _ = database.Activities;
-               }
+               databaseCore.AutoSave.Flush();
+               databaseCore.ActivityCenter.Flush();
+               _ = database.HasChanged(string.Empty);
+               _ = database.Activities;
             }
-            catch (Exception ex)
-            {
-               _ = Interlocked.CompareExchange(ref failure, ex, null);
-            }
-         });
+         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-         // When
-         foreach (Thread editor in editors)
-         {
-            editor.Start();
-         }
-
-         flusher.Start();
-
-         foreach (Thread editor in editors)
-         {
-            editor.Join();
-         }
-
-         flusher.Join();
+         Action waitAll = () => Task.WaitAll([.. editors, flusher]);
 
          // Then � no torn-enumeration / collection-modified exceptions
-         _ = failure.Should().BeNull(failure?.ToString());
+         _ = waitAll.Should().NotThrow();
          _ = database.HasChanged(string.Empty).Should().BeTrue();
 
          databaseCore.AutoSave.Flush();
@@ -868,6 +839,91 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             .Should().OnlyContain(x => !x.NeedsReview);
 
          reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * When the closing flush fails (here: the vault was rewritten externally),
+       * Close still surfaces the error but tears the session down: DatabaseClosed
+       * is raised and the file handle / sibling .lock are released, so the vault
+       * can be reopened without restarting the process.
+      */
+      public void Case20_CloseReleasesVaultWhenFlushFails()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         bool closedRaised = false;
+         database.DatabaseClosed += (_, _) => closedRaised = true;
+
+         File.SetLastWriteTimeUtc(databaseFile, File.GetLastWriteTimeUtc(databaseFile).AddMinutes(-5));
+
+         Action close = () => database.Close();
+         _ = close.Should().Throw<ExternalVaultReplacedException>();
+         _ = closedRaised.Should().BeTrue();
+         _ = database.User.Should().BeNull();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * SessionLeftTime is derived from a wall-clock deadline set by ResetTimer,
+       * so it tracks elapsed time (and expires after a background freeze)
+       * rather than counting timer ticks.
+      */
+      public void Case21_SessionLeftTimeFollowsWallClockDeadline()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+
+         database.User!.Settings.LogoutTimeout = 5;
+         DateTime start = DateTime.UtcNow;
+         ((User)database.User).ResetTimer();
+
+         Thread.Sleep(TimeSpan.FromMilliseconds(2500));
+         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+         while (database.SessionLeftTime == 5 * 60 && DateTime.UtcNow < deadline)
+         {
+            Thread.Sleep(100);
+         }
+
+         int elapsed = (int)Math.Floor((DateTime.UtcNow - start).TotalSeconds);
+         int? left = database.SessionLeftTime;
+         _ = left.Should().BeLessThan(5 * 60);
+         _ = left.Should().BeInRange((5 * 60) - elapsed - 1, (5 * 60) - 1);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A picked file that is not a vault (document pickers accept any type)
+       * fails as CorruptedSourceException, and the file and its sibling .lock
+       * are released so another file can be picked or this one deleted.
+      */
+      public void Case22_OpenNonVaultFile_ThrowsCorruptedSourceAndReleasesTheFile()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         _ = Directory.CreateDirectory(Path.GetDirectoryName(databaseFile)!);
+         File.WriteAllText(databaseFile, "not a zip archive");
+
+         Action open = () => UnitTestsHelper.OpenTestDatabase(UnitTestsHelper.GetRandomStringArray(), out _);
+         _ = open.Should().Throw<CorruptedSourceException>();
+
+         _ = File.Exists(databaseFile + ".lock").Should().BeFalse();
+         Action delete = () => File.Delete(databaseFile);
+         _ = delete.Should().NotThrow();
+
          UnitTestsHelper.ClearTestEnvironment();
       }
    }

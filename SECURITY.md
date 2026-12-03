@@ -11,17 +11,17 @@ protects data and how to report a problem.
 Each component is versioned **independently** and may evolve at its own pace.
 Security fixes are applied to the latest released version of each component only,
 so please always upgrade to the most recent release before reporting an issue.
-<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core`, `Upsilon.Apps.Passkey.Utils` and `Upsilon.Apps.Passkey.Interfaces` are on **2.0.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
+<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.Utils` is on **2.0.x**; `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core` and `Upsilon.Apps.Passkey.Interfaces` are on **2.1.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
 
 Versions and dependency ranges are maintained in [`versions.json`](versions.json).
 
 <!-- BEGIN:versions-supported-table -->
 | Component (assembly)                  | Supported version | Supported          |
 | ------------------------------------- | ----------------- | ------------------ |
-| `Upsilon.Apps.Passkey.GUI.WPF` (app)  | 2.0.x             | :white_check_mark: |
-| `Upsilon.Apps.Passkey.Core`           | 2.0.x             | :white_check_mark: |
+| `Upsilon.Apps.Passkey.GUI.WPF` (app)  | 2.1.x             | :white_check_mark: |
+| `Upsilon.Apps.Passkey.Core`           | 2.1.x             | :white_check_mark: |
 | `Upsilon.Apps.Passkey.Utils`          | 2.0.x             | :white_check_mark: |
-| `Upsilon.Apps.Passkey.Interfaces`     | 2.0.x             | :white_check_mark: |
+| `Upsilon.Apps.Passkey.Interfaces`     | 2.1.x             | :white_check_mark: |
 <!-- END:versions-supported-table -->
 
 Any version older than the latest release of a given component is not supported.
@@ -80,9 +80,9 @@ What to expect:
 
 All cryptography is implemented in `Utils/CryptographyCenter.cs` on top of
 `System.Security.Cryptography` (the .NET BCL). **The project has a strict
-zero-external-dependency policy for the `Core`, `Utils`, `Interfaces`, and
-WPF GUI projects**: no third-party cryptographic package is used, which keeps the
-security-critical supply-chain attack surface minimal.
+zero-external-dependency policy for the `Core`, `Utils`, `Interfaces`,
+`GUI/Presentation`, and WPF GUI projects**: no third-party cryptographic package
+is used, which keeps the security-critical supply-chain attack surface minimal.
 
 ### Master passkeys (multi-factor "onion")
 
@@ -263,11 +263,12 @@ login:
   username and passkeys are excluded from the stack. See also "Known Limitations".
 - `IDatabase.Login` takes a plain `string` passkey (there is no `SecureString`
   overload on the Core API). The WPF GUI keeps the typed secret in
-  `PasswordBox.SecurePassword` and bridges it through
-  `SecureStringExtensions.UseAsString`: the unmanaged BSTR is zeroed in a
-  `finally` block (`Marshal.ZeroFreeBSTR`) so it only lives for the duration of
-  the `Login` call. The short-lived managed `string` passed to Core remains
-  subject to the usual .NET GC limitations documented under "Known Limitations".
+  `PasswordBox.SecurePassword` and copies it out through the
+  `PasswordBoxSecretInput` adapter (shared `ISecretInput` port): the unmanaged
+  BSTR is zeroed in a `finally` block (`Marshal.ZeroFreeBSTR`) before
+  `LoginAsync` runs on the managed copy.
+  The short-lived managed `string` passed to Core remains subject to the usual
+  .NET GC limitations documented under "Known Limitations".
 - Owned sensitive buffers are wiped with `CryptographicOperations.ZeroMemory`
   after use: derived AES keys, per-layer UTF-8 password bytes used as HKDF IKM,
   PBKDF2 password/salt/output buffers in `GetSlowHash`, abandoned onion
@@ -299,26 +300,33 @@ login:
 - **Auto-logout**: after a configurable inactivity timeout
   (`ISettings.LogoutTimeout`), the session is closed automatically and the
   database file handle is released.
+- **Session timers**: auto-logout and the clipboard-history scrub use
+  **wall-clock deadlines** in Core (`User`), so a suspended process does
+  not freeze those countdowns: the first tick after resume ends an expired
+  session. The visible clipboard is cleared by the host clipboard service on its
+  own delay timer; ending the session clears an owned clip at once.
 - **Clipboard cleaning**: copied passwords are removed from the clipboard (and
   clipboard history, via the OS-specific `IClipboardManager`) after a
   configurable delay (`ISettings.CleaningClipboardTimeout`). History scrub
   targets only secrets registered through `IUser.RememberClipboardSecret`
-  (WPF records auto-cleared copies); it does not reveal every stored password
-  on each tick. The WPF paste hotkeys (Ctrl+Shift+L / Ctrl+Shift+P) go through
-  the same clipboard path
-  before synthesizing Ctrl+V.
+  (the shared session service records auto-cleared copies); it does not reveal
+  every stored password on each tick. The WPF client's Ctrl+Shift+L /
+  Ctrl+Shift+P shortcuts copy the selected identifier / password through the
+  same clipboard path; they do not paste (no synthetic Ctrl+V).
 - **Service URL storage (Core)**: `IService.Url` refuses absolute URIs that are
   not `http`/`https` (same allowlist as import/`ServiceUrlHelper`). Relative
   values may still be stored while typing; shell open re-validates.
-- **Service URL open (WPF host)**: opening a service URL uses the OS shell
-  (`UseShellExecute`). Only **absolute `http` and `https`** URIs are allowed
-  (`ServiceUrlHelper`). `https` opens directly; `http` requires an explicit
-  confirmation dialog. Local paths, UNC paths, and custom schemes are refused
+- **Service URL open**: the shared `ServiceViewModel` checks the
+  URL, then WPF opens it through the OS shell (`UseShellExecute`). Only **absolute `http` and
+  `https`** URIs are allowed (`ServiceUrlHelper`). `https` opens directly;
+  `http` requires an explicit confirmation dialog. Local paths, UNC paths, and custom schemes are refused
   so an imported or typed value cannot invoke an unexpected protocol handler.
   Import stores only the same allowlisted schemes (others become `null`).
-- **Credential confirmation (WPF host)**: before creating a vault, or before
-  saving a change to username / ordered master passkeys, the WPF client
-  prompts the user to re-type those credentials (`CredentialsConfirmationView`).
+- **Credential confirmation**: before creating a vault, or before
+  saving a change to username / ordered master passkeys, the client prompts
+  the user to re-type those credentials (shared
+  `CredentialsConfirmationViewModel`, which keeps the expected factors only as
+  HMAC-SHA256 digests under a random key).
   On an update that changes credentials, the flow is **old credentials first**,
   then **new credentials**. The same **old credentials** prompt also runs before
   vault **Delete** and before opening **User Settings** (where plaintext Export
@@ -327,10 +335,11 @@ login:
   writing JSON/CSV. Entry is progressive
   (username, then each passkey) **without rollback**, deliberately matching
   progressive login: a mistype **intentionally poisons** the in-dialog sequence
-  until Escape resets it (later correct factors cannot recover it — not a UX
-  defect). Closing the dialog cancels the action. Passkey fields use
-  `SecurePassword` / `UseAsString` (BSTR wiped) like login; typed factors are
-  not retained in the ViewModel. This is a
+  until Escape resets it (later correct
+  factors cannot recover it — not a UX defect). Closing the dialog cancels the
+  action. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
+  (BSTR wiped) like login. Typed factors are not
+  retained in the ViewModel. This is a
   **host-side intentionality / anti-mistype control**, not a cryptographic
   step-up: Core still exposes writable `IUser.Username` / `IUser.Passkeys`, and
   an already-unlocked session can reveal the current passkeys in User settings.
@@ -354,8 +363,10 @@ login:
   a **miss** means not leaked (no false negatives); a **hit** is treated as
   leaked (conservative — false positives possible at the filter's build-time
   target rate; default **Balanced** ~1 %). The filter file is
-  `<exe>/pwned-ntlm.pkbf` (fixed path in the WPF host — not stored in
-  `config.json`); a sidecar `<filter>.pkbf.ranges` holds per-range
+  `pwned-ntlm.pkbf` at a path fixed by the WPF client (next to the
+  executable when that folder is writable, otherwise in the per-user app data
+  folder; not stored in `config.json`); a sidecar
+  `<filter>.pkbf.ranges` holds per-range
   ETags for incremental updates. If no offline filter is attached, the check
   **fails open** (reports "not leaked") so a network problem never blocks the
   user. These remote calls are the **only** outbound network traffic; the
@@ -376,12 +387,12 @@ login:
   **application-scoped** (shared by all vaults on the machine): enabling or
   disabling it never deletes the `.pkbf`; only an explicit delete (App Settings
   or `LeakFilterConfig.TryDeleteFilterFile`) removes it, along with its
-  sidecar. Quality preset (`LeakFilterConfig.FalsePositiveRate`, WPF:
+  sidecar. Quality preset (`LeakFilterConfig.FalsePositiveRate`, app setting
   `LocalLeakDatabaseQuality` — `Balanced` / `Strict` / `Paranoid`) is applied
   only on a full build or rebuild; incremental updates keep the on-disk sizing.
-  `LeakFilterConfig.AutoUpdateFrequency` (WPF:
+  `LeakFilterConfig.AutoUpdateFrequency` (app setting
   `LocalLeakDatabaseAutoUpdateFrequency`, default **7** days; **0** = off)
-  tells the WPF host to refresh an **existing** `.pkbf` in the background at
+  tells the WPF client to refresh an **existing** `.pkbf` in the background at
   startup when offline use is also enabled, the `.ranges` sidecar is present,
   and the filter header `BuiltUtc` is older than that interval; a missing file
   never triggers an automatic first build, a missing sidecar skips the
@@ -417,12 +428,12 @@ These are conscious trade-offs, documented for transparency:
   a durable audit or recovery log.
 - **On-screen QR codes**: identifiers and passwords can be shown as a QR code
   (generated in-process, no network). That puts the secret on the display until
-  the window closes or the configured `ShowPasswordDelay` elapses. Anyone who
-  can see or photograph the screen can capture it.
+  the window closes or the configured `ShowPasswordDelay` elapses.
+  Anyone who can see or photograph the screen can capture it.
 - **Password stretching algorithm**: the project uses PBKDF2 rather than a
   memory-hard KDF such as Argon2id, because Argon2 is not part of the .NET base
   class library and the project maintains a zero-external-dependency policy for
-  Core, Utils, Interfaces, and the WPF GUI. To compensate, it uses PBKDF2-HMAC-SHA-512 (more hostile to
+  Core, Utils, Interfaces, Presentation, and the WPF GUI. To compensate, it uses PBKDF2-HMAC-SHA-512 (more hostile to
   GPU/ASIC parallelism than SHA-256) with 1,000,000 iterations. The sticky KDF
   header (see "Crypto-agility") keeps the door open to adopting a memory-hard
   KDF later, pluggably, should the policy ever be relaxed.
@@ -440,7 +451,7 @@ These are conscious trade-offs, documented for transparency:
 - **Leak check fails open**: if both Have I Been Pwned and XposedOrNot are
   unreachable (timeout, HTTP error, offline host) **and** no offline Bloom
   filter is attached (the `.pkbf` is absent, or disabled through
-  `LeakFilterConfig` in the WPF host's `config.json`),
+  `LeakFilterConfig` in the client's `config.json`),
   the check reports "not leaked" and the UI stays quiet. Failures are not
   cached, so a later successful reach of either API can still raise a leak
   alert. When an offline filter *is* attached, a Bloom **miss** is definitive
@@ -476,8 +487,8 @@ These are conscious trade-offs, documented for transparency:
   concurrently with `If-None-Match` against the ETags in the `.pkbf.ranges`
   sidecar (default parallelism 64) and only changed ranges are downloaded and
   folded in — so freshness costs minutes rather than another full build. A
-  non-zero `AutoUpdateFrequency` can run that incremental refresh at WPF
-  startup when a `.pkbf` and sidecar already exist and `BuiltUtc` is older than
+  non-zero `AutoUpdateFrequency` can run that incremental refresh when the
+  WPF client starts, if a `.pkbf` and sidecar already exist and `BuiltUtc` is older than
   the configured number of days; it never starts a first full build
   automatically, and a missing sidecar skips the refresh while keeping the
   filter. A corrupt / unusable `.pkbf` on Update throws
@@ -506,6 +517,8 @@ These are conscious trade-offs, documented for transparency:
   in edge cases, rough compressibility of the JSON. Absolute lengths are already
   visible for any AEAD ciphertext; this trade-off is accepted for the storage
   savings on structured data.
+- **Vault file names**: a vault file is named after the unsalted hash of its
+  username, so file listings and cloud metadata reveal that hash.
 
 ## Reporting Non-Security Bugs
 

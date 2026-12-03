@@ -31,6 +31,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
       public static ExpectedActivity UserLoggedIn(string username)
          => new(ActivityEventType.UserLoggedIn, false, Username: username);
 
+      /// <summary>Activity logged when <paramref name="username"/> logs out.</summary>
       /// <param name="withoutSaving">
       /// When true, Core sets NeedsReview and FieldValue "1"; when false, FieldValue is empty
       /// (null after round-trip). FieldName is always <c>needsReview</c>.

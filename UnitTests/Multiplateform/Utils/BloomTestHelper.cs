@@ -15,7 +15,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          => NtlmHash.Hash(password);
 
       public static string TempPkbfPath()
-         => Path.Combine(Path.GetTempPath(), $"pkbf-{Guid.NewGuid():N}.pkbf");
+         => Path.Join(Path.GetTempPath(), $"pkbf-{Guid.NewGuid():N}.pkbf");
 
       public static void WriteBloomContaining(string path, params string[] passwords)
       {

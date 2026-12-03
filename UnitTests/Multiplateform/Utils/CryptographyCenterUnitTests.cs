@@ -116,7 +116,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             {
                try
                {
-                  string decryptedSource = UnitTestsHelper.CryptographyCenter.DecryptSymmetrically(corruptedSource, passkeys);
+                  _ = UnitTestsHelper.CryptographyCenter.DecryptSymmetrically(corruptedSource, passkeys);
                }
                catch (CorruptedSourceException ex)
                {
@@ -152,7 +152,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             {
                try
                {
-                  string decryptedSource = UnitTestsHelper.CryptographyCenter.DecryptSymmetrically(encryptedSource, passkeys);
+                  _ = UnitTestsHelper.CryptographyCenter.DecryptSymmetrically(encryptedSource, passkeys);
                }
                catch (WrongPasswordException ex)
                {
@@ -212,7 +212,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             {
                try
                {
-                  string decryptedSource = UnitTestsHelper.CryptographyCenter.DecryptAsymmetrically(corruptedSource, privateKey);
+                  _ = UnitTestsHelper.CryptographyCenter.DecryptAsymmetrically(corruptedSource, privateKey);
                }
                catch (CorruptedSourceException ex)
                {
@@ -247,7 +247,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             {
                try
                {
-                  string decryptedSource = UnitTestsHelper.CryptographyCenter.DecryptAsymmetrically(encryptedSource, wrongPrivateKey);
+                  _ = UnitTestsHelper.CryptographyCenter.DecryptAsymmetrically(encryptedSource, wrongPrivateKey);
                }
                catch (WrongPasswordException ex)
                {

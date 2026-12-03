@@ -1,16 +1,20 @@
-﻿using System.ComponentModel;
-using System.Numerics;
+﻿using static Upsilon.Apps.Passkey.GUI.Presentation.Helper.IItemHelper;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Upsilon.Apps.Passkey.GUI.WPF.Alerts;
+using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Utils;
 using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
+
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+
+using AppServices = Upsilon.Apps.Passkey.GUI.WPF.Services.AppServices;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 {
@@ -20,6 +24,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed partial class UserServicesView : Window, IDisposable, ILanguageAware
    {
       private readonly UserServicesViewModel _viewModel;
+      private readonly HeldKeySelection _servicesHeldKeys;
       private readonly IDatabase _database;
       private bool _isClosing;
       private bool _forceClose;
@@ -31,7 +36,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private bool _alertsMenuDirty;
 
       private static ISessionService _session => AppServices.Session;
-      private static IDialogService _dialogs => AppServices.Dialogs;
+      private static IWindowDialogService _dialogs => AppServices.Dialogs;
       private static INavigationService _navigation => AppServices.Navigation;
 
       private UserServicesView()
@@ -44,6 +49,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _navigation.ItemRequested += _navigation_ItemRequested;
 
          DataContext = _viewModel = new($"{_session.User}");
+         _servicesHeldKeys = new HeldKeySelection(_services_LB, _showSelectedService);
          _viewModel.FiltersRefreshed += _viewModel_FiltersRefreshed;
          _viewModel.LanguageRefreshed += (_, _) => _refreshAlertsMenuFromSession();
          _viewModel.ThemeRefreshed += (_, _) => _refreshAlertsMenuFromSession();
@@ -67,6 +73,52 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _session.Alerts.NotifiedAlertsChanged += _alerts_NotifiedAlertsChanged;
          Loaded += _userServicesView_Loaded;
          Closing += _window_Closing;
+         SourceInitialized += (_, _) =>
+         {
+            if (PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
+            {
+               source.AddHook(_liveResizeHook);
+            }
+         };
+      }
+
+      private const int WM_ENTERSIZEMOVE = 0x0231;
+      private const int WM_EXITSIZEMOVE = 0x0232;
+
+      // True while the user drags a window edge (or moves the window).
+      private bool _liveResize;
+
+      private IntPtr _liveResizeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+      {
+         if (msg == WM_ENTERSIZEMOVE)
+         {
+            BeginLiveResize();
+         }
+         else if (msg == WM_EXITSIZEMOVE)
+         {
+            EndLiveResize();
+         }
+
+         return IntPtr.Zero;
+      }
+
+      /// <summary>
+      /// While a window edge is dragged, the side columns keep their width and only
+      /// the password core stretches: re-measuring every list row on each step is
+      /// what made resizing struggle. The columns take their proportional width once
+      /// the edge is released (<see cref="EndLiveResize"/>).
+      /// </summary>
+      internal void BeginLiveResize() => _liveResize = true;
+
+      internal void EndLiveResize()
+      {
+         if (!_liveResize)
+         {
+            return;
+         }
+
+         _liveResize = false;
+         _applyLayoutTokens(new Size(ActualWidth, ActualHeight));
       }
 
       private void _alerts_NotifiedAlertsChanged(object? sender, EventArgs e)
@@ -92,6 +144,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       private void _viewModel_FiltersRefreshed(object? sender, EventArgs e)
       {
+         _viewModel.ApplyAlerts(_notifiedAlerts());
          // Selection is owned by the VM; keep the service detail pane in sync.
          _service_SV.SetDataContext(_viewModel.SelectedService);
          if (_viewModel.SelectedService is not null)
@@ -287,7 +340,41 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
 
          _session.User?.Shake();
-         _service_SV.SetDataContext(_viewModel.SelectedService);
+
+         // A held arrow key: the list follows every step, the service is shown
+         // for the row the keys stop on.
+         if (_servicesHeldKeys.Defer())
+         {
+            return;
+         }
+
+         // The list's own selection (what was just clicked), not the view model's
+         // copy, which a binding may not have caught up with yet.
+         _service_SV.SetDataContext(_services_LB.SelectedItem as ServiceViewModel, ContentTransition.Direction(_services_LB, e));
+      }
+
+      private bool _showSelectedService()
+      {
+         if (_isClosing)
+         {
+            return true;
+         }
+
+         if (this.GetIsBusy())
+         {
+            return false;
+         }
+
+         ServiceViewModel? selected = _services_LB.SelectedItem as ServiceViewModel;
+         if (ReferenceEquals(_service_SV.DataContext, selected))
+         {
+            return true;
+         }
+
+         int from = _services_LB.Items.IndexOf(_service_SV.DataContext);
+         int to = _services_LB.Items.IndexOf(selected);
+         _service_SV.SetDataContext(selected, from < 0 || to < 0 ? 0 : Math.Sign(to - from));
+         return true;
       }
 
       private async void _save()
@@ -360,153 +447,164 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             return;
          }
 
-         IAlert[] activityKind = [.. alerts.Where(x => x.Kind == AlertKinds.ActivityReview)];
-         IAlert[] expiredKind = [.. alerts.Where(x => x.Kind == AlertKinds.PasswordUpdateReminder)];
-         IAlert[] duplicatedKind = [.. alerts.Where(x => x.Kind == AlertKinds.DuplicatedPasswords)];
-         IAlert[] leakedKind = [.. alerts.Where(x => x.Kind == AlertKinds.PasswordLeaked)];
-         IAlert[] weakKind = [.. alerts.Where(x => x.Kind == AlertKinds.WeakAccountPassword)];
-         IAlert[] securityKind =
-         [
-            .. alerts.Where(x => x.Kind is AlertKinds.VaultSecuritySettings
-               or AlertKinds.HostSecuritySettings),
-         ];
-         IAlert[] passkeyKind =
-         [
-            .. alerts.Where(x => x.Kind is AlertKinds.InsufficientPasskeys
-               or AlertKinds.WeakPasskey
-               or AlertKinds.PasskeyLeaked
-               or AlertKinds.PasskeyReusedAsAccountPassword),
-         ];
+         AlertSummary summary = AlertSummary.From(alerts);
+         _viewModel.ApplyAlertSummary(summary);
+         _viewModel.ApplyAlerts(alerts);
+         _viewModel.AlertCount = summary.TotalCount;
 
-         int activityAlerts = activityKind
-            .OfType<IActivityReviewAlert>()
-            .SelectMany(x => x.Activities)
-            .Count();
-         int expiredPasswordAlerts = expiredKind
-            .OfType<IAccountsAlert>()
-            .SelectMany(x => x.Accounts)
-            .Count();
-         int duplicatedPasswordAlerts = duplicatedKind.Length;
-         int leakedPasswordAlerts = leakedKind
-            .OfType<IAccountsAlert>()
-            .SelectMany(x => x.Accounts)
-            .Count();
-         int weakPasswordAlerts = weakKind
-            .OfType<IAccountsAlert>()
-            .SelectMany(x => x.Accounts)
-            .Count();
-         int securitySettingsAlerts = securityKind
-            .OfType<IVaultSecuritySettingsAlert>()
-            .Sum(x => BitOperations.PopCount((uint)x.Issues))
-            + securityKind
-            .OfType<IHostSecuritySettingsAlert>()
-            .Sum(x => BitOperations.PopCount((uint)x.Issues));
-         int passkeyQualityAlerts = _passkeyQualityCount(passkeyKind);
+         int Count(AlertGroup group) => summary[group].Count;
+         IAlert[] Kind(params string[] kinds) => [.. alerts.Where(x => kinds.Contains(x.Kind))];
 
-         int totalAlertCount = activityAlerts
-            + expiredPasswordAlerts
-            + duplicatedPasswordAlerts
-            + leakedPasswordAlerts
-            + weakPasswordAlerts
-            + securitySettingsAlerts
-            + passkeyQualityAlerts;
+         _alerts_MI.Visibility = summary.TotalCount != 0 ? Visibility.Visible : Visibility.Collapsed;
+         foreach (AlertGroupSummary group in summary.OrderedGroups)
+         {
+            _menuItemFor(group.Group).Visibility = group.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
+         }
 
-         AlertSeverity activitySeverity = AlertBroker.MaxSeverity(activityKind);
-         AlertSeverity expiredSeverity = AlertBroker.MaxSeverity(expiredKind);
-         AlertSeverity duplicatedSeverity = AlertBroker.MaxSeverity(duplicatedKind);
-         AlertSeverity leakedSeverity = AlertBroker.MaxSeverity(leakedKind);
-         AlertSeverity weakSeverity = AlertBroker.MaxSeverity(weakKind);
-         AlertSeverity securitySeverity = AlertBroker.MaxSeverity(securityKind);
-         AlertSeverity passkeySeverity = AlertBroker.MaxSeverity(passkeyKind);
+         // Plain-language subtitles, from the broker's own payloads.
+         _leakedPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.PasswordLeaked));
+         _weakPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.WeakAccountPassword));
+         _duplicatedPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.DuplicatedPasswords));
+         _expiredPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.PasswordUpdateReminder));
+         _activityAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertActivitySub), Count(AlertGroup.ActivityReview));
+         _securitySettingsAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertSettingsSub), Count(AlertGroup.SecuritySettings));
+         _passkeyQualityAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertPasskeySub), Count(AlertGroup.PasskeyQuality));
 
-         _viewModel.ShowAlerts = Strings.Format(nameof(Strings.Msg_ShowAlerts), totalAlertCount);
-         _viewModel.ShowAlertsColor = AlertBroker.BrushFor(alerts);
-         _viewModel.ShowActivityAlertsColor = AlertBroker.BrushFor(activitySeverity);
-         _viewModel.ShowExpiredPasswordAlertsColor = AlertBroker.BrushFor(expiredSeverity);
-         _viewModel.ShowDuplicatedPasswordAlertsColor = AlertBroker.BrushFor(duplicatedSeverity);
-         _viewModel.ShowLeakedPasswordAlertsColor = AlertBroker.BrushFor(leakedSeverity);
-         _viewModel.ShowWeakPasswordAlertsColor = AlertBroker.BrushFor(weakSeverity);
-         _viewModel.ShowSecuritySettingsAlertsColor = AlertBroker.BrushFor(securitySeverity);
-         _viewModel.ShowPasskeyQualityAlertsColor = AlertBroker.BrushFor(passkeySeverity);
-         _viewModel.ShowActivityAlerts = Strings.Format(nameof(Strings.Msg_ShowActivityAlerts), activityAlerts);
-         _viewModel.ShowExpiredPasswordAlerts = Strings.Format(nameof(Strings.Msg_ShowExpiredPasswordAlerts), expiredPasswordAlerts);
-         _viewModel.ShowDuplicatedPasswordAlerts = Strings.Format(nameof(Strings.Msg_ShowDuplicatedPasswordAlerts), duplicatedPasswordAlerts);
-         _viewModel.ShowLeakedPasswordAlerts = Strings.Format(nameof(Strings.Msg_ShowLeakedPasswordAlerts), leakedPasswordAlerts);
-         _viewModel.ShowWeakPasswordAlerts = Strings.Format(nameof(Strings.Msg_ShowWeakPasswordAlerts), weakPasswordAlerts);
-         _viewModel.ShowSecuritySettingsAlerts = Strings.Format(nameof(Strings.Msg_ShowSecuritySettingsAlerts), securitySettingsAlerts);
-         _viewModel.ShowPasskeyQualityAlerts = Strings.Format(nameof(Strings.Msg_ShowPasskeyQualityAlerts), passkeyQualityAlerts);
+         (MenuItem, AlertSeverity, int) Entry(AlertGroup group)
+            => (_menuItemFor(group), summary[group].Severity, summary[group].Count);
 
-         _alerts_MI.Visibility = totalAlertCount != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _activityAlerts_MI.Visibility = activityAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _expiredPasswordAlerts_MI.Visibility = expiredPasswordAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _duplicatedPasswordAlerts_MI.Visibility = duplicatedPasswordAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _leakedPasswordAlerts_MI.Visibility = leakedPasswordAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _weakPasswordAlerts_MI.Visibility = weakPasswordAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _securitySettingsAlerts_MI.Visibility = securitySettingsAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-         _passkeyQualityAlerts_MI.Visibility = passkeyQualityAlerts != 0 ? Visibility.Visible : Visibility.Collapsed;
-
-         _reorderAlertsMenu(
-         [
-            (_leakedPasswordAlerts_MI, leakedSeverity, leakedPasswordAlerts),
-            (_passkeyQualityAlerts_MI, passkeySeverity, passkeyQualityAlerts),
-            (_expiredPasswordAlerts_MI, expiredSeverity, expiredPasswordAlerts),
-            (_weakPasswordAlerts_MI, weakSeverity, weakPasswordAlerts),
-            (_activityAlerts_MI, activitySeverity, activityAlerts),
-            (_duplicatedPasswordAlerts_MI, duplicatedSeverity, duplicatedPasswordAlerts),
-            (_securitySettingsAlerts_MI, securitySeverity, securitySettingsAlerts),
-         ]);
+         _rebuildAlertsMenu(
+            summary.TotalCount,
+            [
+               (Strings.Label_AlertGroupVault,
+               [
+                  Entry(AlertGroup.PasskeyQuality),
+                  Entry(AlertGroup.SecuritySettings),
+               ]),
+               (Strings.Label_AlertGroupPasswords,
+               [
+                  Entry(AlertGroup.LeakedPasswords),
+                  Entry(AlertGroup.WeakPasswords),
+                  Entry(AlertGroup.DuplicatedPasswords),
+                  Entry(AlertGroup.ExpiredPasswords),
+               ]),
+               (Strings.Label_AlertGroupActivity,
+               [
+                  Entry(AlertGroup.ActivityReview),
+               ]),
+            ]);
       }
 
       /// <summary>
-      /// Critical first, then Warning, then Info. Hidden items stay at the end;
-      /// equal severity keeps the stable secondary order of <paramref name="entries"/>.
+      /// Rebuilds the alerts dropdown: a title row ("20 alerts" + legend), then one
+      /// group per area (vault protection, passwords, activity). Inside a group,
+      /// critical first, then warning, then info. Hidden kinds stay at the end.
       /// </summary>
-      private void _reorderAlertsMenu(
-         (MenuItem Item, AlertSeverity Severity, int Count)[] entries)
+      private void _rebuildAlertsMenu(
+         int total,
+         (string Group, (MenuItem Item, AlertSeverity Severity, int Count)[] Entries)[] groups)
       {
-         MenuItem[] ordered =
-         [
-            .. entries
+         _alerts_MI.Items.Clear();
+
+         _ = _alerts_MI.Items.Add(new MenuItem
+         {
+            Style = (Style)FindResource("AlertMenuTitle"),
+            Header = Strings.FormatCount(nameof(Strings.Msg_AlertTotal), total),
+         });
+
+         foreach ((string group, (MenuItem Item, AlertSeverity Severity, int Count)[] entries) in groups)
+         {
+            if (entries.Any(static e => e.Count > 0))
+            {
+               _ = _alerts_MI.Items.Add(new MenuItem
+               {
+                  Style = (Style)FindResource("AlertGroupHeader"),
+                  Header = group,
+               });
+            }
+
+            foreach (MenuItem item in entries
                .Where(static e => e.Count > 0)
                .OrderByDescending(static e => e.Severity)
-               .Select(static e => e.Item),
-            .. entries
-               .Where(static e => e.Count == 0)
-               .Select(static e => e.Item),
-         ];
+               .Select(static e => e.Item))
+            {
+               _ = _alerts_MI.Items.Add(item);
+            }
+         }
 
-         _alerts_MI.Items.Clear();
-         foreach (MenuItem item in ordered)
+         foreach (MenuItem item in groups
+            .SelectMany(static g => g.Entries)
+            .Where(static e => e.Count == 0)
+            .Select(static e => e.Item))
          {
             _ = _alerts_MI.Items.Add(item);
          }
       }
 
-      private static int _passkeyQualityCount(IEnumerable<IAlert> alerts)
-      {
-         int count = 0;
+      /// <summary>
+      /// Layout tokens follow the window: columns grow with the width (with min /
+      /// max), padding between layers tightens and the right-hand shortcut chips
+      /// drop on short or narrow windows.
+      /// </summary>
+      private void _window_SizeChanged(object sender, SizeChangedEventArgs e) => _applyLayoutTokens(e.NewSize);
 
-         foreach (IAlert alert in alerts)
+      private void _applyLayoutTokens(Size size)
+      {
+         const double coreMaxWidth = 900;
+         const double fixedChrome = 150;
+
+         double width = size.Width;
+         bool compact = width < 1400 || size.Height < 800;
+
+         double services = Math.Clamp(width * 0.142, 180, 280);
+         double accounts = Math.Clamp(width * 0.136, 170, 260);
+
+         // The account column grows with the window; past the point where the
+         // password core would exceed coreMaxWidth, it takes the extra width so
+         // the core never turns into a vast empty panel.
+         double accountColumn = Math.Max(
+            Math.Clamp(width * 0.236, 300, 460),
+            width - services - accounts - fixedChrome - coreMaxWidth);
+
+         // The widths change on every resize step: bound directly, they update only
+         // their own columns, and not at all while an edge is being dragged.
+         if (!_liveResize)
          {
-            switch (alert)
-            {
-               case IInsufficientPasskeysAlert:
-                  count++;
-                  break;
-               case IWeakPasskeyAlert:
-                  count++;
-                  break;
-               case IPasskeyLeakedAlert:
-                  count++;
-                  break;
-               case IPasskeyReuseAlert:
-                  count++;
-                  break;
-            }
+            VaultLayout.Current.Set(services, accounts, accountColumn);
          }
 
-         return count;
+         // Window resources make WPF walk the whole window to find their users, so
+         // these are written only when they change (at the compact threshold).
+         _setToken("BodyMargin", compact ? new Thickness(8, 12, 8, 8) : new Thickness(16, 20, 16, 12));
+         _setToken("LayerHeaderPadding", compact ? new Thickness(10, 14, 10, 6) : new Thickness(14, 20, 14, 12));
+         _setToken("LayerInset", compact ? new Thickness(8, 14, 8, 8) : new Thickness(14, 22, 14, 14));
+         _setToken("ColumnPadding", compact ? new Thickness(8, 8, 8, 8) : new Thickness(10, 12, 10, 12));
+         _setToken("CorePadding", compact ? new Thickness(14, 16, 14, 8) : new Thickness(20, 24, 20, 16));
+         _setToken("CoreGap", compact ? new Thickness(0, 8, 0, 0) : new Thickness(0, 18, 0, 0));
+         _setToken("CoreCaptionGap", compact ? new Thickness(0, 8, 0, 4) : new Thickness(0, 18, 0, 6));
+         _setToken("CoreButtonHeight", compact ? 34d : 38d);
+         _setToken("RightChipVisibility", width >= 1500 ? Visibility.Visible : Visibility.Collapsed);
+         _setToken("CoreChipVisibility", width >= 1400 ? Visibility.Visible : Visibility.Collapsed);
       }
+
+      private void _setToken(string key, object value)
+      {
+         if (!Equals(Resources[key], value))
+         {
+            Resources[key] = value;
+         }
+      }
+
+      private MenuItem _menuItemFor(AlertGroup group) => group switch
+      {
+         AlertGroup.LeakedPasswords => _leakedPasswordAlerts_MI,
+         AlertGroup.PasskeyQuality => _passkeyQualityAlerts_MI,
+         AlertGroup.ExpiredPasswords => _expiredPasswordAlerts_MI,
+         AlertGroup.WeakPasswords => _weakPasswordAlerts_MI,
+         AlertGroup.ActivityReview => _activityAlerts_MI,
+         AlertGroup.DuplicatedPasswords => _duplicatedPasswordAlerts_MI,
+         _ => _securitySettingsAlerts_MI,
+      };
 
       private void _clearFilter()
       {
@@ -535,8 +633,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _viewModel.RefreshFilters();
       }
 
-      private void _navigation_ItemRequested(object? sender, string itemId)
+      private void _navigation_ItemRequested(object? sender, ItemNavigationEventArgs e)
       {
+         string itemId = e.ItemId;
          if (_session.Database?.User is null)
          {
             return;
@@ -593,15 +692,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
-      private void _userServicesView_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+      /// <summary>
+      /// The vault layer's info button shows the user Id as a tooltip and copies
+      /// it on click (it used to be the frame header, copied on right-click).
+      /// </summary>
+      private void _copyUserId_Click(object sender, RoutedEventArgs e)
       {
-         string sourceText = (e.OriginalSource as TextBlock)?.Text ?? string.Empty;
-
-         if (sourceText != _userServices_GB.Header.ToString())
-         {
-            return;
-         }
-
          string? itemId = AppServices.Session.User?.ItemId;
 
          if (itemId is null)

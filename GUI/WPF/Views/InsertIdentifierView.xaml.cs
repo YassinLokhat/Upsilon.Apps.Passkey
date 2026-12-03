@@ -2,10 +2,9 @@
 using System.Windows.Controls;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels.Controls;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using InsertIdentifierViewModel = Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools.InsertIdentifierViewModel;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 {
@@ -29,8 +28,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             if (child is RadioButton button)
             {
                IdentifierType type = Enum.GetValues<IdentifierType>().FirstOrDefault(x => Enum.GetName(x) == $"{button.Tag}");
-               string glyph = $"{button.Tag}" != "All" ? IdentifierViewModel.TypeGlyphs[type] : IdentifierViewModel.AllTypeGlyph;
-               button.Content = $"{glyph} {button.Content}";
                button.IsChecked = $"{button.Tag}" == "All" || identifierType == type;
             }
          }
@@ -39,6 +36,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _ = _identifier_TB.Focus();
 
          Loaded += (s, e) => this.PostLoadSetup();
+      }
+
+public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
+      {
+         IIdentifier? identifier = InsertIdentifierDialog(
+            AccountViewModel.IdentifierAutoCompleteList ?? [],
+            viewModel.ToIdentifier());
+
+         if (identifier is null
+            || string.IsNullOrEmpty(identifier.Value))
+         {
+            return;
+         }
+
+         viewModel.Type = identifier.Type;
+         viewModel.Identifier = identifier.Value;
       }
 
       internal static IIdentifier? InsertIdentifierDialog(IEnumerable<IIdentifier> identifiers, IIdentifier? identifier = null)
