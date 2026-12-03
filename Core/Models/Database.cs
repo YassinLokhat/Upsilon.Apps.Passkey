@@ -18,6 +18,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public string DatabaseFile { get; set; }
 
       IUser? IDatabase.User => User;
+      IEditHistory IDatabase.EditHistory => EditHistory;
       int? IDatabase.SessionLeftTime => User?.SessionLeftTime;
 
       IEnumerable<IActivity>? IDatabase.Activities => Get(ActivityCenter.GetActivitiesOrdered());
@@ -27,6 +28,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public IPasswordFactory PasswordFactory { get; private set; }
       public IClipboardManager ClipboardManager { get; private set; }
       public ISecretMemoryProtector SecretMemoryProtector { get; private set; }
+      internal EditHistory EditHistory { get; private set; }
 
       public event EventHandler<AutoSaveDetectedEventArgs>? AutoSaveDetected;
       public event EventHandler? DatabaseSaved;
@@ -54,6 +56,17 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public void Save() => _save(logSaveEvent: true);
 
       public void RefreshAlerts() => _queueAlertScan();
+
+      public void FlushPendingChanges()
+      {
+         if (User is null)
+         {
+            return;
+         }
+
+         AutoSave.Flush();
+         ActivityCenter.FlushPending();
+      }
 
       // Progressive onion login: each call appends a stretched passkey and never
       // rolls back on failure. A wrong attempt poisons the stack until Close/Open,
@@ -190,17 +203,36 @@ namespace Upsilon.Apps.Passkey.Core.Models
             Host = this,
          };
 
-         FileLocker = new(cryptographicCenter, serializationCenter, databaseFile, fileMode);
+         EditHistory = new()
+         {
+            Host = this,
+         };
 
-         // New databases adopt the crypto center's current parameters; opened
-         // databases read the salt and work factor from the header entry.
-         _slowHashParameters = fileMode == FileMode.Create
-            ? CryptographyCenter.DefaultSlowHashParameters
-            : FileLocker.Open<KdfParameters>(HeaderFileEntry);
+         FileLocker = new(cryptographicCenter, serializationCenter, databaseFile, fileMode);
 
          try
          {
+            // New databases adopt the crypto center's current parameters; opened
+            // databases read the salt and work factor from the header entry.
+            _slowHashParameters = fileMode == FileMode.Create
+               ? CryptographyCenter.DefaultSlowHashParameters
+               : FileLocker.Open<KdfParameters>(HeaderFileEntry);
+
             CryptographyCenter.EnsureSufficientSlowHashParameters(_slowHashParameters);
+
+            Passkeys = [CryptographyCenter.GetHash(username)];
+
+            if (passkeys is not null)
+            {
+               Passkeys = [.. Passkeys, .. passkeys.Select(x => CryptographyCenter.GetSlowHash(x, _slowHashParameters))];
+            }
+
+            ActivityCenter = fileMode == FileMode.Create
+               ? new()
+               {
+                  PublicKey = publicKey,
+               }
+               : FileLocker.Open<ActivityCenter>(ActivityFileEntry);
          }
          catch
          {
@@ -209,20 +241,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
             FileLocker.Dispose();
             throw;
          }
-
-         Passkeys = [CryptographyCenter.GetHash(username)];
-
-         if (passkeys is not null)
-         {
-            Passkeys = [.. Passkeys, .. passkeys.Select(x => CryptographyCenter.GetSlowHash(x, _slowHashParameters))];
-         }
-
-         ActivityCenter = fileMode == FileMode.Create
-            ? new()
-            {
-               PublicKey = publicKey,
-            }
-            : FileLocker.Open<ActivityCenter>(ActivityFileEntry);
 
          ActivityCenter.Host = this;
       }

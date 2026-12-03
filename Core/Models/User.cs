@@ -99,7 +99,26 @@ namespace Upsilon.Apps.Passkey.Core.Models
          _ = Services.Remove(Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove));
       }
 
+      void IUser.RememberClipboardSecret(string text)
+         => RememberClipboardSecret(text);
+
       #endregion
+
+      /// <summary>
+      /// Tracks a value that was copied to the clipboard for a later history scrub.
+      /// </summary>
+      internal void RememberClipboardSecret(string text)
+      {
+         if (string.IsNullOrEmpty(text))
+         {
+            return;
+         }
+
+         lock (_recentClipboardSecretsGate)
+         {
+            _recentClipboardSecrets.Add(text);
+         }
+      }
 
       internal IUserHost Host
       {
@@ -141,7 +160,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
       };
 
       public int SessionLeftTime { get; set; }
-      private int _clipboardLeftTime;
+
+      // Wall-clock deadlines so background freeze (Android) or sleep still expires
+      // the session when the process resumes and the next tick runs.
+      private DateTime? _sessionDeadlineUtc;
+      private DateTime? _clipboardDeadlineUtc;
 
       // The timer fires on a ThreadPool thread, so a tick can run concurrently
       // with CloseOnSessionTimeout on the UI thread. This gate serializes both: a
@@ -155,6 +178,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // Clipboard history scrub is async (WinRT). Overlapping ticks must not start
       // a second scrub while one is still enumerating history.
       private int _clipboardScrubRunning;
+
+      private readonly List<string> _recentClipboardSecrets = [];
+      private readonly Lock _recentClipboardSecretsGate = new();
 
       public User()
       {
@@ -173,11 +199,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
                return;
             }
 
-            if (Settings.LogoutTimeout != 0)
-            {
-               SessionLeftTime--;
+            DateTime utcNow = DateTime.UtcNow;
 
-               if (SessionLeftTime == 0)
+            if (Settings.LogoutTimeout != 0
+               && _sessionDeadlineUtc is { } sessionDeadline)
+            {
+               int left = (int)Math.Ceiling((sessionDeadline - utcNow).TotalSeconds);
+               SessionLeftTime = Math.Max(0, left);
+
+               if (utcNow >= sessionDeadline)
                {
                   Host.AddActivity(itemId: ItemId,
                      Username,
@@ -197,27 +227,22 @@ namespace Upsilon.Apps.Passkey.Core.Models
                }
             }
 
-            if (Settings.CleaningClipboardTimeout != 0)
+            if (Settings.CleaningClipboardTimeout != 0
+               && _clipboardDeadlineUtc is { } clipboardDeadline
+               && utcNow >= clipboardDeadline)
             {
-               _clipboardLeftTime--;
-
-               if (_clipboardLeftTime == 0)
+               lock (_recentClipboardSecretsGate)
                {
-                  // Capture secrets and the clipboard manager inside the gate, then
-                  // scrub outside the lock so we never block the timer on WinRT I/O.
-                  clipboardScrubList =
-                  [
-                     .. Services
-                        .SelectMany(x => x.Accounts)
-                        .SelectMany(x => x.Passwords.Values.Select(y => y.Reveal())),
-                  ];
-                  clipboardManager = Host.ClipboardManager;
-                  _clipboardLeftTime = Settings.CleaningClipboardTimeout;
+                  clipboardScrubList = [.. _recentClipboardSecrets];
+                  _recentClipboardSecrets.Clear();
                }
+
+               clipboardManager = Host.ClipboardManager;
+               _clipboardDeadlineUtc = utcNow.AddSeconds(Settings.CleaningClipboardTimeout);
             }
          }
 
-         if (clipboardScrubList is not null && clipboardManager is not null)
+         if (clipboardScrubList is { Length: > 0 } && clipboardManager is not null)
          {
             _ = _scrubClipboardHistoryAsync(clipboardManager, clipboardScrubList);
          }
@@ -251,8 +276,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// </summary>
       public void ResetTimer()
       {
-         SessionLeftTime = Settings.LogoutTimeout * 60;
-         _clipboardLeftTime = Settings.CleaningClipboardTimeout;
+         DateTime utcNow = DateTime.UtcNow;
+         int logoutSeconds = Settings.LogoutTimeout * 60;
+         SessionLeftTime = logoutSeconds;
+         _sessionDeadlineUtc = Settings.LogoutTimeout == 0
+            ? null
+            : utcNow.AddSeconds(logoutSeconds);
+         _clipboardDeadlineUtc = Settings.CleaningClipboardTimeout == 0
+            ? null
+            : utcNow.AddSeconds(Settings.CleaningClipboardTimeout);
       }
 
       internal void StopTimer()
@@ -268,6 +300,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
             _timer.Stop();
             _timer.Elapsed -= _timer_Elapsed;
             _timer.Dispose();
+         }
+
+         lock (_recentClipboardSecretsGate)
+         {
+            _recentClipboardSecrets.Clear();
          }
       }
 
@@ -321,32 +358,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
                         service.User = this;
                      }
                      break;
-                  case nameof(Settings.LogoutTimeout):
-                     Settings.LogoutTimeout = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.CleaningClipboardTimeout):
-                     Settings.CleaningClipboardTimeout = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.ShowPasswordDelay):
-                     Settings.ShowPasswordDelay = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.NumberOfOldPasswordToKeep):
-                     Settings.NumberOfOldPasswordToKeep = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.NumberOfMonthActivitiesToKeep):
-                     Settings.NumberOfMonthActivitiesToKeep = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.AlertsToNotify):
-                     Settings.AlertsToNotify = change.NewValue.DeserializeTo<AlertKindList>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.Language):
-                     Settings.Language = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
-                     break;
-                  case nameof(Settings.Theme):
-                     Settings.Theme = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
-                     break;
                   default:
-                     throw new InvalidDataException("FieldName not valid");
+                     if (!Settings.TryApplyChange(change.FieldName, change.NewValue, Host.SerializationCenter))
+                     {
+                        throw new InvalidDataException("FieldName not valid");
+                     }
+                     break;
                }
                break;
             case ActivityEventType.ItemAdded:

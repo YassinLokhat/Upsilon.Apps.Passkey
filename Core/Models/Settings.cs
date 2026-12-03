@@ -1,4 +1,5 @@
-﻿using Upsilon.Apps.Passkey.Interfaces.Models;
+﻿using Upsilon.Apps.Passkey.Core.Utils;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.Core.Models
@@ -7,123 +8,72 @@ namespace Upsilon.Apps.Passkey.Core.Models
    /// Per-user timeouts and which warning kinds to surface.
    /// Stored on the user; edits go through autosave.
    /// </summary>
+   /// <remarks>
+   /// Every access to the owning <see cref="User"/> goes through the few private
+   /// helpers below, so the two types stay loosely coupled.
+   /// </remarks>
    internal sealed class Settings : ISettings
    {
       #region ISettings interface explicit Internal
 
       int ISettings.LogoutTimeout
       {
-         get => User.Host.Touch(LogoutTimeout);
-         set => LogoutTimeout = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(LogoutTimeout),
-            needsReview: false,
-            oldValue: LogoutTimeout,
-            newValue: value,
-            readableValue: $"{value}");
+         get => _read(LogoutTimeout);
+         set => LogoutTimeout = _write(nameof(LogoutTimeout), needsReview: false, LogoutTimeout, value, $"{value}");
       }
 
       int ISettings.CleaningClipboardTimeout
       {
-         get => User.Host.Touch(CleaningClipboardTimeout);
-         set => CleaningClipboardTimeout = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(CleaningClipboardTimeout),
-            needsReview: false,
-            oldValue: CleaningClipboardTimeout,
-            newValue: value,
-            readableValue: $"{value}");
+         get => _read(CleaningClipboardTimeout);
+         set => CleaningClipboardTimeout = _write(nameof(CleaningClipboardTimeout), needsReview: false, CleaningClipboardTimeout, value, $"{value}");
       }
 
       int ISettings.ShowPasswordDelay
       {
-         get => User.Host.Touch(ShowPasswordDelay);
-         set => ShowPasswordDelay = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(ShowPasswordDelay),
-            needsReview: false,
-            oldValue: ShowPasswordDelay,
-            newValue: value,
-            readableValue: $"{value}");
+         get => _read(ShowPasswordDelay);
+         set => ShowPasswordDelay = _write(nameof(ShowPasswordDelay), needsReview: false, ShowPasswordDelay, value, $"{value}");
       }
 
       int ISettings.NumberOfOldPasswordToKeep
       {
-         get => User.Host.Touch(NumberOfOldPasswordToKeep);
+         get => _read(NumberOfOldPasswordToKeep);
          set
          {
-            NumberOfOldPasswordToKeep = User.Host.AutoSave.UpdateValue(User.ItemId,
-               fieldName: nameof(NumberOfOldPasswordToKeep),
-               needsReview: true,
-               oldValue: NumberOfOldPasswordToKeep,
-               newValue: value,
-               readableValue: $"{value}");
+            NumberOfOldPasswordToKeep = _write(nameof(NumberOfOldPasswordToKeep), needsReview: true, NumberOfOldPasswordToKeep, value, $"{value}");
 
-            if (NumberOfOldPasswordToKeep == 0)
+            if (NumberOfOldPasswordToKeep != 0)
             {
-               return;
-            }
-
-            IEnumerable<Account> accounts = [.. User.Services.SelectMany(x => x.Accounts).Where(x => x.Passwords.Count > NumberOfOldPasswordToKeep)];
-
-            foreach (Account account in accounts)
-            {
-               IEnumerable<DateTime> datesToRemove = [.. account.Passwords.Keys
-                  .OrderBy(x => x)
-                  .Take(account.Passwords.Count - NumberOfOldPasswordToKeep)];
-
-               foreach (DateTime dateToRemove in datesToRemove)
-               {
-                  _ = account.Passwords.Remove(dateToRemove);
-               }
+               _trimOldPasswords();
             }
          }
       }
 
       int ISettings.NumberOfMonthActivitiesToKeep
       {
-         get => User.Host.Touch(NumberOfMonthActivitiesToKeep);
+         get => _read(NumberOfMonthActivitiesToKeep);
          set
          {
-            NumberOfMonthActivitiesToKeep = User.Host.AutoSave.UpdateValue(User.ItemId,
-               fieldName: nameof(NumberOfMonthActivitiesToKeep),
-               needsReview: true,
-               oldValue: NumberOfMonthActivitiesToKeep,
-               newValue: value,
-               readableValue: $"{value}");
-
-            User.Host.PersistActivityLog(rebuildStringActivities: true);
+            NumberOfMonthActivitiesToKeep = _write(nameof(NumberOfMonthActivitiesToKeep), needsReview: true, NumberOfMonthActivitiesToKeep, value, $"{value}");
+            _host.PersistActivityLog(rebuildStringActivities: true);
          }
       }
 
       AlertKindList ISettings.AlertsToNotify
       {
-         get => User.Host.Touch(AlertsToNotify);
-         set => AlertsToNotify = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(AlertsToNotify),
-            needsReview: true,
-            oldValue: AlertsToNotify,
-            newValue: value ?? AlertKindList.Default,
-            readableValue: (value ?? AlertKindList.Default).ToString());
+         get => _read(AlertsToNotify);
+         set => AlertsToNotify = _write(nameof(AlertsToNotify), needsReview: true, AlertsToNotify, value ?? AlertKindList.Default, (value ?? AlertKindList.Default).ToString());
       }
 
       string ISettings.Language
       {
-         get => User.Host.Touch(Language);
-         set => Language = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(Language),
-            needsReview: false,
-            oldValue: Language,
-            newValue: value ?? string.Empty,
-            readableValue: string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+         get => _read(Language);
+         set => Language = _write(nameof(Language), needsReview: false, Language, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
       }
 
       string ISettings.Theme
       {
-         get => User.Host.Touch(Theme);
-         set => Theme = User.Host.AutoSave.UpdateValue(User.ItemId,
-            fieldName: nameof(Theme),
-            needsReview: false,
-            oldValue: Theme,
-            newValue: value ?? string.Empty,
-            readableValue: string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+         get => _read(Theme);
+         set => Theme = _write(nameof(Theme), needsReview: false, Theme, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
       }
 
       #endregion
@@ -146,5 +96,74 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       /// <summary>Empty = use application <c>config.json</c> theme.</summary>
       public string Theme { get; set; } = string.Empty;
+
+      /// <summary>
+      /// Replays an autosaved settings change (merge on reopen). Returns
+      /// <see langword="false"/> when <paramref name="fieldName"/> is not a setting.
+      /// </summary>
+      internal bool TryApplyChange(string fieldName, string newValue, ISerializationCenter serializationCenter)
+      {
+         switch (fieldName)
+         {
+            case nameof(LogoutTimeout):
+               LogoutTimeout = newValue.DeserializeTo<int>(serializationCenter);
+               return true;
+            case nameof(CleaningClipboardTimeout):
+               CleaningClipboardTimeout = newValue.DeserializeTo<int>(serializationCenter);
+               return true;
+            case nameof(ShowPasswordDelay):
+               ShowPasswordDelay = newValue.DeserializeTo<int>(serializationCenter);
+               return true;
+            case nameof(NumberOfOldPasswordToKeep):
+               NumberOfOldPasswordToKeep = newValue.DeserializeTo<int>(serializationCenter);
+               return true;
+            case nameof(NumberOfMonthActivitiesToKeep):
+               NumberOfMonthActivitiesToKeep = newValue.DeserializeTo<int>(serializationCenter);
+               return true;
+            case nameof(AlertsToNotify):
+               AlertsToNotify = newValue.DeserializeTo<AlertKindList>(serializationCenter);
+               return true;
+            case nameof(Language):
+               Language = newValue.DeserializeTo<string>(serializationCenter);
+               return true;
+            case nameof(Theme):
+               Theme = newValue.DeserializeTo<string>(serializationCenter);
+               return true;
+            default:
+               return false;
+         }
+      }
+
+      private IUserHost _host => User.Host;
+
+      /// <summary>Marks vault activity and returns <paramref name="value"/>.</summary>
+      private T _read<T>(T value) => _host.Touch(value);
+
+      /// <summary>Records the change in autosave and returns the value to store.</summary>
+      private T _write<T>(string fieldName, bool needsReview, T oldValue, T newValue, string readableValue) where T : notnull
+         => _host.AutoSave.UpdateValue(User.ItemId,
+            fieldName: fieldName,
+            needsReview: needsReview,
+            oldValue: oldValue,
+            newValue: newValue,
+            readableValue: readableValue);
+
+      /// <summary>Drops the oldest passwords of every account beyond <see cref="NumberOfOldPasswordToKeep"/>.</summary>
+      private void _trimOldPasswords()
+      {
+         IEnumerable<Account> accounts = [.. User.Services.SelectMany(x => x.Accounts).Where(x => x.Passwords.Count > NumberOfOldPasswordToKeep)];
+
+         foreach (Account account in accounts)
+         {
+            IEnumerable<DateTime> datesToRemove = [.. account.Passwords.Keys
+               .OrderBy(x => x)
+               .Take(account.Passwords.Count - NumberOfOldPasswordToKeep)];
+
+            foreach (DateTime dateToRemove in datesToRemove)
+            {
+               _ = account.Passwords.Remove(dateToRemove);
+            }
+         }
+      }
    }
 }

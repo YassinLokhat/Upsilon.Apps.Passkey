@@ -1,9 +1,18 @@
 <Solution>
-  <Project Path="Interfaces/Upsilon.Apps.Passkey.Interfaces.csproj" />
-  <Project Path="Utils/Upsilon.Apps.Passkey.Utils.csproj" />
-  <Folder Name="/GUI/" />
+  <Folder Name="/Multiplateform/">
+    <Project Path="Interfaces/Upsilon.Apps.Passkey.Interfaces.csproj" />
+    <Project Path="Utils/Upsilon.Apps.Passkey.Utils.csproj" />
+    <Folder Name="/GUI/" />
   <Folder Name="/GUI/Avalonia/">
     <Project Path="GUI/Avalonia/Upsilon.Apps.Passkey.GUI.Avalonia.csproj" />
   </Folder>
   <Project Path="Core/Upsilon.Apps.Passkey.Core.csproj" />
+  </Folder>
+  <Folder Name="/GUI/">
+    <Project Path="GUI/Presentation/Upsilon.Apps.Passkey.GUI.Presentation.csproj" />
+  </Folder>
+  <Folder Name="/UnitTests/">
+    <Project Path="UnitTests/Multiplateform/UnitTests.Multiplateform.csproj" />
+    <Project Path="UnitTests/Presentation/UnitTests.Presentation.csproj" />
+  </Folder>
 </Solution>

@@ -6,7 +6,7 @@
 
 A local-only password manager written in C# on **.NET 10**. There is no server,
 no account, and no synchronization: every secret lives in a single encrypted
-`.pku` file on the user's device. Version <!-- BEGIN:versions-overview -->**2.0.0**<!-- END:versions-overview --> (each assembly is versioned
+`.pku` file on the user's device. Version <!-- BEGIN:versions-overview -->**2.1.0**<!-- END:versions-overview --> (each assembly is versioned
 independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.json)).
 
 **Features**
@@ -17,10 +17,11 @@ independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.jso
 *   **Activity log**: tamper-evident audit trail of vault events
 *   **Alerts**: activity review, password reminders / duplicates / leaks, vault & host security posture, passkey quality (count, strength, leak, reuse)
 *   **Autosave**: unsaved edits are kept in the `.pku` ZIP and merged on the next login
+*   **Undo / Redo**: session-scoped edit history (Ctrl+Shift+Z / Ctrl+Shift+Y in the vault window on Windows); cleared on logout
 *   **Password generation**: CSPRNG over a configurable alphabet
 *   **Leak detection**: opt-in Have I Been Pwned checks, then XposedOrNot failover, then an optional local HIBP Bloom filter (k-anonymity / offline; see [SECURITY.md](SECURITY.md))
 *   **Import / Export**: plaintext JSON (settings + services) or CSV (services only; import accepts comma- or tab-delimited)
-*   **WPF client** (Windows): System / Light / Dark theme, QR codes, global paste hotkeys, auto-logout, clipboard cleaning
+*   **WPF client** (Windows): System / Light / Dark theme, QR codes, copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P), auto-logout, clipboard cleaning
 
 **Architecture**
 ----------------
@@ -31,22 +32,23 @@ Four layers, two solution files:
 Interfaces/     Public contracts (IDatabase, IUser, crypto, clipboard, IProtectedSecret, ISecretMemoryProtector, …)
 Utils/          Default crypto, JSON, password factory, SecretMemoryProtector / ProtectedSecret, LeakFilter (.pkbf). Zero NuGet (BCL only).
 Core/           Vault implementation (Interfaces only — no ProjectReference to Utils). Zero NuGet packages (BCL only).
+GUI/Presentation/ Shared ViewModels/ports (net10.0, zero NuGet), host-agnostic.
 GUI/WPF/        Windows desktop client (MVVM + a small AppServices locator); composes Utils defaults.
-UnitTests/      Core/Utils tests + ViewModel tests (Windows TFM; references the WPF project).
+UnitTests/      Multiplateform (Core/Utils) + Presentation (shared ViewModels) + Windows (WPF host).
 ```
 
 | Solution | Projects |
 | -------- | -------- |
-| `Upsilon.Apps.Passkey.Windows.slnx` | Interfaces, Utils, Core, WPF GUI, UnitTests |
-| `Upsilon.Apps.Passkey.Linux.slnx` | Interfaces, Utils, and Core only (no WPF, no tests) |
+| `Upsilon.Apps.Passkey.Windows.slnx` | Interfaces, Utils, Core, Presentation, WPF GUI, tests |
+| `Upsilon.Apps.Passkey.Linux.slnx` | Interfaces, Utils, Core, Presentation, Multiplateform + Presentation tests |
 
 Core talks to the OS for clipboard only through an injected port
 (`IClipboardManager` must be OS-specific). In-memory secret wrapping goes through
 `ISecretMemoryProtector` (Utils ships `SecretMemoryProtector`). File I/O uses the BCL in Core.
 Opt-in HTTP leak checks and the optional offline HIBP Bloom filter live in Utils
-(`PasswordFactory`, `Utils/LeakFilter/`). The WPF app supplies
-the clipboard implementation, the secret protector, and hosts dialogs, session, and navigation behind
-`AppServices` so ViewModels stay testable without a window.
+(`PasswordFactory`, `Utils/LeakFilter/`). The client (WPF) supplies
+the clipboard implementation and its platform ports; dialogs, session, and navigation sit behind the
+shared Presentation `AppServices` locator so ViewModels stay testable without a window.
 
 **Security**
 ------------
@@ -54,7 +56,7 @@ the clipboard implementation, the secret protector, and hosts dialogs, session, 
 *   **At rest**: AES-256-GCM onion (HKDF-SHA256 per layer) over ordered passkeys; the activity log uses RSA-4096 hybrid encryption plus a login-time seal. See [SECURITY.md](SECURITY.md).
 *   **In memory**: account passwords, passkeys, and the RSA private key are held as `IProtectedSecret` via an injected `ISecretMemoryProtector` (default: Utils `ProtectedSecret`, process-wide AES-GCM) and only revealed just in time.
 *   **Session**: configurable auto-logout, clipboard auto-clear (including Windows clipboard history), and progressive login without rollback.
-*   **Supply chain**: Core, Utils, and Interfaces refuse any third-party NuGet package at build time. GitHub CodeQL scans production code on CI.
+*   **Supply chain**: Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time. GitHub CodeQL scans production code on CI.
 
 **Models**
 ----------
@@ -62,312 +64,550 @@ the clipboard implementation, the secret protector, and hosts dialogs, session, 
 ### Class diagram
 ```mermaid
 classDiagram
-    direction LR
-
-    %% Main Interfaces
-
-    namespace Upsilon.Apps.Passkey.Interfaces.Utils {
-        class ISerializationCenter {
-            <<interface>>
-            +Serialize(in toSerialize T) string
-            +Deserialize(in toDeserialize string) T
-        }
-
-        class IClipboardManager {
-            <<interface>>
-            +SetText(in text string, in autoClearAfter TimeSpan?) void
-            +SetText(in text string, in autoClearAfter int) void
-            +RemoveAllOccurrenceAsync(in removeList IEnumerable~string~, in cancellationToken CancellationToken) Task~int~
-        }
-
-        class IPasswordFactory {
-            <<interface>>
-            +string Alphabetic
-            +string Numeric
-            +string SpecialChars
-
-            +GeneratePassword(in length int, in alphabet string, in checkIfLeaked bool) string
-            +GeneratePasswordAsync(in length int, in alphabet string, in checkIfLeaked bool, in cancellationToken CancellationToken) Task~string~
-            +PasswordLeaked(in password string) bool
-            +PasswordLeakedAsync(in password string, in cancellationToken CancellationToken) Task~bool~
-        }
-
-        class ISecretMemoryProtector {
-            <<interface>>
-            +Protect(in secret string?) IProtectedSecret
-        }
-
-        class IProtectedSecret {
-            <<interface>>
-            +Reveal(void) string
-        }
-
-        class ICryptographyCenter {
-            <<interface>>
-            +int HashLength
-            +KdfParameters DefaultSlowHashParameters
-            +GetHash(in source string) string
-            +GetSlowHash(in source string, in parameters KdfParameters) string
-            +EnsureSufficientSlowHashParameters(in parameters KdfParameters) void
-            +EncryptSymmetrically(in source string, in passwords IEnumerable~string~) string
-            +DecryptSymmetrically(in source string, in passwords IEnumerable~string~) string
-            +GenerateRandomKeys(out publicKey string, out privateKey string) void
-            +EncryptAsymmetrically(in source string, in key string) string
-            +DecryptAsymmetrically(in source string, in key string) string
-            +GetPublicKey(in privateKey string) string
-            +Sign(in source string, in privateKey string) string
-            +Verify(in source string, in signature string, in publicKey string) bool
-        }
-
-        class KdfParameters {
-            +KdfAlgorithm Algorithm
-            +int Iterations
-            +int OutputLength
-            +string Salt
-        }
+  direction LR
+  class EventArgs
+  class IReadOnlyList
+  class JsonConverter
+  class IDisposable
+  class EventHandler
+  class IEquatable
+  class Exception
+  namespace Upsilon.Apps.Passkey.Interfaces.Enums {
+    class AccountOption {
+        <<Flags>>
+        None
+        WarnIfPasswordLeaked
+        WarnIfDuplicatedPassword
+        WarnIfWeakPassword
     }
-
-    namespace Upsilon.Apps.Passkey.Interfaces.Models {
-        class IItem {
-            <<interface>>
-            +string ItemId
-            +IDatabase Database
-            +HasChanged(void) bool
-        }
-
-        class IIdentifier {
-            <<interface>>
-            +IdentifierType Type
-            +string Value
-        }
-
-        class Identifier {
-            +IdentifierType Type
-            +string Value
-        }
-
-        class IAccount {
-            <<interface>>
-            +IService Service
-            +string Label
-            +string Notes
-            +IEnumerable~IIdentifier~ Identifiers
-            +string Password
-            +Dictionary~DateTime_string~ Passwords
-            +int PasswordUpdateReminderDelay
-            +AccountOption Options
-        }
-
-        class IService {
-            <<interface>>
-            +IUser User
-            +string ServiceName
-            +Uri? Url
-            +string Notes
-            +IEnumerable~IAccount~ Accounts
-            +AddAccount(in label string, in identifiers IEnumerable~IIdentifier~, in password string) IAccount
-            +AddAccount(in label string, in identifiers IEnumerable~IIdentifier~) IAccount
-            +AddAccount(in identifiers IEnumerable~IIdentifier~, in password string) IAccount
-            +AddAccount(in identifiers IEnumerable~IIdentifier~) IAccount
-            +DeleteAccount(in account IAccount) void
-        }
-
-        class IUser {
-            <<interface>>
-            +string Username
-            +IEnumerable~string~ Passkeys
-            +ISettings Settings
-            +IEnumerable~IService~ Services
-            +AddService(in serviceName string) IService
-            +DeleteService(in service IService) void
-        }
-
-        class ISettings {
-            <<interface>>
-            +int LogoutTimeout
-            +int CleaningClipboardTimeout
-            +int ShowPasswordDelay
-            +int NumberOfOldPasswordToKeep
-            +int NumberOfMonthActivitiesToKeep
-            +AlertKindList AlertsToNotify
-            +string Language
-            +string Theme
-        }
-
-        class IDatabase {
-            <<interface>>
-            +string DatabaseFile
-            +IUser? User
-            +int? SessionLeftTime
-            +IEnumerable~IActivity~ Activities
-            +IReadOnlyDictionary CoreAlerts
-            +ISerializationCenter SerializationCenter
-            +ICryptographyCenter CryptographyCenter
-            +IPasswordFactory PasswordFactory
-            +IClipboardManager ClipboardManager
-            +ISecretMemoryProtector SecretMemoryProtector
-            +EventHandler CoreAlertsScanCompleted
-            +EventHandler~AutoSaveDetectedEventArgs~ AutoSaveDetected
-            +EventHandler DatabaseSaved
-            +EventHandler~LogoutEventArgs~ DatabaseClosed
-            +Login(in passkey string) IUser?
-            +LoginAsync(in passkey string, in cancellationToken CancellationToken) Task~IUser~
-            +Save(void) void
-            +SaveAsync(in cancellationToken CancellationToken) Task
-            +RefreshAlerts(void) void
-            +Delete(void) void
-            +Close(void) void
-            +HasChanged(in itemId string) bool
-            +HasChanged(in itemId string, in fieldName string) bool
-            +ImportFromFile(in filePath string) ImportExportError
-            +ImportFromFileAsync(in filePath string, in cancellationToken CancellationToken) Task~ImportExportError~
-            +ExportToFile(in filePath string) ImportExportError
-            +ExportToFileAsync(in filePath string, in cancellationToken CancellationToken) Task~ImportExportError~
-        }
-
-        class IActivity {
-            <<interface>>
-            +DateTime DateTime
-            +string ItemId
-            +string? Username
-            +string? ServiceName
-            +string? AccountName
-            +string? FieldName
-            +string? FieldValue
-            +string? ParentName
-            +ActivityEventType EventType
-            +bool NeedsReview
-        }
-
-        class IAlert {
-            <<interface>>
-            +string Source
-            +string Kind
-            +AlertSeverity Severity
-        }
+    class ActivityEventType {
+        None
+        MergeAndSaveThenRemoveAutoSaveFile
+        MergeWithoutSavingAndKeepAutoSaveFile
+        DontMergeAndRemoveAutoSaveFile
+        DontMergeAndKeepAutoSaveFile
+        DatabaseCreated
+        DatabaseOpened
+        DatabaseSaved
+        DatabaseClosed
+        LoginSessionTimeoutReached
+        LoginFailed
+        UserLoggedIn
+        UserLoggedOut
+        ImportingDataStarted
+        ImportingDataSucceeded
+        ImportingDataFailed
+        ExportingDataStarted
+        ExportingDataSucceeded
+        ExportingDataFailed
+        ItemUpdated
+        ItemAdded
+        ItemDeleted
+        ActivityLogTampered
     }
-    
-    %% Enums
-    namespace Upsilon.Apps.Passkey.Interfaces.Enums {
-        class IdentifierType {
-            <<enumeration>>
-            Username
-            Email
-            PhoneNumber
-            Passkey
-            AuthenticatorApp
-        }
-
-        class AccountOption {
-            <<enumeration>>
-            <<flags>>
-            None
-            WarnIfPasswordLeaked
-            WarnIfDuplicatedPassword
-        }
-        
-        class AlertSeverity {
-            <<enumeration>>
-            Info
-            Warning
-            Critical
-        }
-        
-        class AutoSaveMergeBehavior {
-            <<enumeration>>
-            Undefined
-            MergeAndSaveThenRemoveAutoSaveFile
-            MergeWithoutSavingAndKeepAutoSaveFile
-            DontMergeAndRemoveAutoSaveFile
-            DontMergeAndKeepAutoSaveFile
-        }
-
-        class KdfAlgorithm {
-            <<enumeration>>
-            Pbkdf2HmacSha256
-            Pbkdf2HmacSha512
-        }
-
-        class ActivityEventType {
-            <<enumeration>>
-            None
-            MergeAndSaveThenRemoveAutoSaveFile
-            MergeWithoutSavingAndKeepAutoSaveFile
-            DontMergeAndRemoveAutoSaveFile
-            DontMergeAndKeepAutoSaveFile
-            DatabaseCreated
-            DatabaseOpened
-            DatabaseSaved
-            DatabaseClosed
-            LoginSessionTimeoutReached
-            LoginFailed
-            UserLoggedIn
-            UserLoggedOut
-            ImportingDataStarted
-            ImportingDataSucceeded
-            ImportingDataFailed
-            ExportingDataStarted
-            ExportingDataSucceeded
-            ExportingDataFailed
-            ItemUpdated
-            ItemAdded
-            ItemDeleted
-            ActivityLogTampered
-        }
+    class AlertSeverity {
+        Info
+        Warning
+        Critical
     }
-    
-    %% Event Args Classes
-    namespace Upsilon.Apps.Passkey.Interfaces.Events {
-        class AutoSaveDetectedEventArgs {
-            +AutoSaveMergeBehavior MergeBehavior
-        }
-        
-        class AlertsChangedEventArgs {
-            +string Kind
-            +IReadOnlyList~IAlert~ Alerts
-        }
-        
-        class LogoutEventArgs {
-            +bool LoginTimeoutReached
-        }
+    class AutoSaveMergeBehavior {
+        Undefined
+        MergeAndSaveThenRemoveAutoSaveFile
+        MergeWithoutSavingAndKeepAutoSaveFile
+        DontMergeAndRemoveAutoSaveFile
+        DontMergeAndKeepAutoSaveFile
     }
+    class HostSecurityIssue {
+        <<Flags>>
+        None
+        IdleLoginDisabled
+        OfflineLeakFilterUnavailable
+    }
+    class IdentifierType {
+        Username
+        Email
+        PhoneNumber
+        Passkey
+        AuthenticatorApp
+    }
+    class ImportExportError {
+        None
+        ImportFileNotAccessible
+        ImportFileTooLarge
+        ExtensionFileNotSupported
+        CSVHeadersDontMatch
+        IncorrectCSVFormat
+        NoDataToImport
+        ImportFileDeserializationFailed
+        ServiceAlreadyExists
+        BlankService
+        ExportFileAlreadyExists
+        SecurityTimeoutsDisabled
+    }
+    class KdfAlgorithm {
+        Pbkdf2HmacSha256
+        Pbkdf2HmacSha512
+    }
+    class SecretQualityIssue {
+        <<Flags>>
+        None
+        TooShort
+        LowDiversity
+        MatchesUsername
+        TrivialPattern
+    }
+    class SecuritySettingsIssue {
+        <<Flags>>
+        None
+        AutoLogoutDisabled
+        ClipboardCleaningDisabled
+        QrAutoCloseDisabled
+        NoAccountLeakCheck
+        NoAccountDuplicateCheck
+        NoAccountUpdateReminder
+        NoAccountWeakPasswordCheck
+    }
+  }
+  namespace Upsilon.Apps.Passkey.Interfaces.Events {
+    class AlertsChangedEventArgs {
+        + Kind : string
+        + Alerts : IReadOnlyList~IAlert~
+    }
+    class AutoSaveDetectedEventArgs {
+        + MergeBehavior : AutoSaveMergeBehavior
+    }
+    class LogoutEventArgs {
+        + LoginTimeoutReached : bool
+    }
+  }
+  namespace Upsilon.Apps.Passkey.Interfaces.Models {
+    class AlertKindList {
+        + Default : AlertKindList$
+        + Count : int
+        + this int : string
+        + GetEnumerator() IEnumerator~string~
+        + ToArray() string[]
+        + Contains(kind : string) bool
+        + ToString() string
+    }
+    class AlertKindListJsonConverter {
+        + Read(reader : Utf8JsonReader, typeToConvert : Type, options : JsonSerializerOptions) AlertKindList
+        + Write(writer : Utf8JsonWriter, value : AlertKindList, options : JsonSerializerOptions) void
+    }
+    class AlertKinds {
+        + SourceCore : string
+        + SourceHost : string
+        + ActivityReview : string
+        + PasswordUpdateReminder : string
+        + DuplicatedPasswords : string
+        + PasswordLeaked : string
+        + VaultSecuritySettings : string
+        + InsufficientPasskeys : string
+        + WeakPasskey : string
+        + PasskeyLeaked : string
+        + WeakAccountPassword : string
+        + PasskeyReusedAsAccountPassword : string
+        + HostSecuritySettings : string
+        + RecommendedPasskeyCount : int
+        + AllCore : string[]$
+        + AllHost : string[]$
+        + DefaultNotify : string[]$
+    }
+    class IAccount {
+        + Service : IService
+        + Label : string
+        + Notes : string
+        + Identifiers : IEnumerable~IIdentifier~
+        + Password : string
+        + Passwords : Dictionary~DateTime, string~
+        + PasswordUpdateReminderDelay : int
+        + Options : AccountOption
+    }
+    class IAccountsAlert {
+        + Accounts : IEnumerable~IAccount~
+    }
+    class IPasswordUpdateReminderAlert
+    class IDuplicatedPasswordsAlert
+    class IPasswordLeakedAlert
+    class IWeakAccountPasswordAlert
+    class IPasskeyReuseAlert
+    class IActivity {
+        + DateTime : DateTime
+        + ItemId : string
+        + Username : string?
+        + ServiceName : string?
+        + AccountName : string?
+        + FieldName : string?
+        + FieldValue : string?
+        + ParentName : string?
+        + EventType : ActivityEventType
+        + NeedsReview : bool
+    }
+    class IActivityReviewAlert {
+        + Activities : IEnumerable~IActivity~
+    }
+    class IAlert {
+        + Source : string
+        + Kind : string
+        + Severity : AlertSeverity
+    }
+    class IDatabase {
+        + DatabaseFile : string
+        + User : IUser?
+        + EditHistory : IEditHistory
+        + SessionLeftTime : int?
+        + Activities : IEnumerable~IActivity~?
+        + SerializationCenter : ISerializationCenter
+        + CryptographyCenter : ICryptographyCenter
+        + PasswordFactory : IPasswordFactory
+        + ClipboardManager : IClipboardManager
+        + SecretMemoryProtector : ISecretMemoryProtector
+        + CoreAlerts : IReadOnlyDictionary~string, IReadOnlyList~IAlert~~
+        + CoreAlertsChanged : EventHandler~AlertsChangedEventArgs~?
+        + CoreAlertsScanCompleted : EventHandler?
+        + AutoSaveDetected : EventHandler~AutoSaveDetectedEventArgs~?
+        + DatabaseSaved : EventHandler?
+        + DatabaseClosed : EventHandler~LogoutEventArgs~?
+        + Login(passkey : string)* IUser?
+        + LoginAsync(passkey : string, cancellationToken : CancellationToken)* Task~IUser?~
+        + Save()* void
+        + SaveAsync(cancellationToken : CancellationToken)* Task
+        + RefreshAlerts()* void
+        + FlushPendingChanges()* void
+        + Delete()* void
+        + Close()* void
+        + HasChanged(itemId : string)* bool
+        + HasChanged(itemId : string, fieldName : string)* bool
+        + ImportFromFile(filePath : string)* ImportExportError
+        + ImportFromFileAsync(filePath : string, cancellationToken : CancellationToken)* Task~ImportExportError~
+        + ExportToFile(filePath : string)* ImportExportError
+        + ExportToFileAsync(filePath : string, cancellationToken : CancellationToken)* Task~ImportExportError~
+    }
+    class IEditHistory {
+        + CanUndo : bool
+        + CanRedo : bool
+        + HistoryChanged : EventHandler?
+        + Undo()* void
+        + Redo()* void
+        + Clear()* void
+    }
+    class IHostSecuritySettingsAlert {
+        + Issues : HostSecurityIssue
+    }
+    class IIdentifier {
+        + Type : IdentifierType
+        + Value : string
+    }
+    class IItem {
+        + ItemId : string
+        + Database : IDatabase
+        + HasChanged()* bool
+    }
+    class IInsufficientPasskeysAlert {
+        + Count : int
+        + RecommendedMinimum : int
+    }
+    class IWeakPasskeyAlert {
+        + PasskeyIndexes : IReadOnlyList~int~
+        + Issues : SecretQualityIssue
+    }
+    class IPasskeyLeakedAlert {
+        + PasskeyIndexes : IReadOnlyList~int~
+    }
+    class IService {
+        + User : IUser
+        + ServiceName : string
+        + Url : Uri?
+        + Notes : string
+        + Accounts : IEnumerable~IAccount~
+        + AddAccount(label : string, identifiers : IEnumerable~IIdentifier~, password : string)* IAccount
+        + AddAccount(label : string, identifiers : IEnumerable~IIdentifier~)* IAccount
+        + AddAccount(identifiers : IEnumerable~IIdentifier~, password : string)* IAccount
+        + AddAccount(identifiers : IEnumerable~IIdentifier~)* IAccount
+        + DeleteAccount(account : IAccount)* void
+    }
+    class ISettings {
+        + LogoutTimeout : int
+        + CleaningClipboardTimeout : int
+        + ShowPasswordDelay : int
+        + NumberOfOldPasswordToKeep : int
+        + NumberOfMonthActivitiesToKeep : int
+        + AlertsToNotify : AlertKindList
+        + FollowAppCode string$
+        + Language : string
+        + Theme : string
+    }
+    class IUser {
+        + Username : string
+        + Passkeys : IEnumerable~string~
+        + Settings : ISettings
+        + Services : IEnumerable~IService~
+        + AddService(serviceName : string)* IService
+        + DeleteService(service : IService)* void
+        + RememberClipboardSecret(text : string)* void
+    }
+    class IVaultSecuritySettingsAlert {
+        + Issues : SecuritySettingsIssue
+    }
+    class Identifier {
+        + Type : IdentifierType
+        + Value : string
+        + Equals(other : Identifier?) bool
+        + Equals(obj : object?) bool
+        + GetHashCode() int
+        + ToString() string
+    }
+  }
+  namespace Upsilon.Apps.Passkey.Interfaces.Utils {
+    class CorruptedSourceException
+    class InsufficientKdfParametersException
+    class IncompleteOnionException
+    class WrongPasswordException {
+        + PasswordLevel : int
+    }
+    class NullValueException {
+        + Name : string
+    }
+    class IClipboardManager {
+        + SetText(text : string, autoClearAfter : TimeSpan?)* void
+        + SetText(text : string, autoClearAfter : int)* void
+        + RemoveAllOccurrenceAsync(removeList : IEnumerable~string~, cancellationToken : CancellationToken)* Task~int~
+    }
+    class ICryptographyCenter {
+        + DefaultSlowHashParameters : KdfParameters
+        + HashLength : int
+        + GetHash(source : string)* string
+        + GetSlowHash(source : string, parameters : KdfParameters)* string
+        + EnsureSufficientSlowHashParameters(parameters : KdfParameters)* void
+        + EncryptSymmetrically(source : string, passwords : IEnumerable~string~)* string
+        + DecryptSymmetrically(source : string, passwords : IEnumerable~string~)* string
+        + GenerateRandomKeys(out publicKey string, out privateKey string)* void
+        + EncryptAsymmetrically(source : string, key : string)* string
+        + DecryptAsymmetrically(source : string, key : string)* string
+        + GetPublicKey(privateKey : string)* string
+        + Sign(source : string, privateKey : string)* string
+        + Verify(source : string, signature : string, publicKey : string)* bool
+    }
+    class IPasswordFactory {
+        + HasLocalFilter : bool
+        + UpperAlphabetic : string
+        + LowerAlphabetic : string
+        + Numeric : string
+        + SpecialChars : string
+        + GeneratePassword(length : int, alphabet : string, checkIfLeaked : bool)* string
+        + GeneratePasswordAsync(length : int, alphabet : string, checkIfLeaked : bool, cancellationToken : CancellationToken)* Task~string~
+        + PasswordLeaked(password : string)* bool
+        + PasswordLeakedAsync(password : string, cancellationToken : CancellationToken)* Task~bool~
+    }
+    class IProtectedSecret {
+        + Reveal()* string
+    }
+    class ISecretMemoryProtector {
+        + Protect(secret : string?)* IProtectedSecret
+    }
+    class ISerializationCenter {
+        + Serialize(toSerialize : T)* string
+        + Deserialize(toDeserialize : string)* T
+    }
+    class IdentifierTypeDetector {
+        <<static>>
+        + Detect(value : string?)$ IdentifierType
+    }
+    class ItemExtensions {
+        <<static>>
+        + HasChanged(item : IItem, fieldName : string)$ bool
+    }
+    class KdfParameters {
+        + Algorithm : KdfAlgorithm
+        + Iterations : int
+        + OutputLength : int
+        + Salt : string
+    }
+    class PlaintextSecret {
+        + Wrap(secret : string?)$ IProtectedSecret
+        + Reveal() string
+        + ToString() string
+    }
+    class SecretQuality {
+        <<static>>
+        + MinimumLength : int$
+        + MinimumCharacterClasses : int$
+        + Evaluate(secret : string, username : string?)$ SecretQualityIssue
+        + IsWeak(secret : string, username : string?)$ bool
+    }
+  }
+  <<enumeration>> AccountOption
+  <<enumeration>> ActivityEventType
+  <<enumeration>> AlertSeverity
+  <<enumeration>> AutoSaveMergeBehavior
+  <<enumeration>> HostSecurityIssue
+  <<enumeration>> IdentifierType
+  <<enumeration>> ImportExportError
+  <<enumeration>> KdfAlgorithm
+  <<enumeration>> SecretQualityIssue
+  <<enumeration>> SecuritySettingsIssue
+  <<interface>> IAccount
+  <<interface>> IAccountsAlert
+  <<interface>> IPasswordUpdateReminderAlert
+  <<interface>> IDuplicatedPasswordsAlert
+  <<interface>> IPasswordLeakedAlert
+  <<interface>> IWeakAccountPasswordAlert
+  <<interface>> IPasskeyReuseAlert
+  <<interface>> IActivity
+  <<interface>> IActivityReviewAlert
+  <<interface>> IAlert
+  <<interface>> IDatabase
+  <<interface>> IEditHistory
+  <<interface>> IHostSecuritySettingsAlert
+  <<interface>> IIdentifier
+  <<interface>> IItem
+  <<interface>> IInsufficientPasskeysAlert
+  <<interface>> IWeakPasskeyAlert
+  <<interface>> IPasskeyLeakedAlert
+  <<interface>> IService
+  <<interface>> ISettings
+  <<interface>> IUser
+  <<interface>> IVaultSecuritySettingsAlert
+  <<interface>> IClipboardManager
+  <<interface>> ICryptographyCenter
+  <<interface>> IPasswordFactory
+  <<interface>> IProtectedSecret
+  <<interface>> ISecretMemoryProtector
+  <<interface>> ISerializationCenter
+  <<external>> EventArgs
+  <<external>> IReadOnlyList
+  <<external>> JsonConverter
+  <<external>> IDisposable
+  <<external>> EventHandler
+  <<external>> IEquatable
+  <<external>> Exception
 
-    %% Inheritance Relations
-    IUser --|> IItem
-    IService --|> IItem
-    IAccount --|> IItem
-    Identifier ..|> IIdentifier
-    IDatabase ..|> IDisposable
-    
-    %% Link Relations
-    IItem --> IDatabase : Database
-    IAccount --> IService : Service
-    IAccount "0" --> "*" IIdentifier : Identifiers
-    IIdentifier --> IdentifierType : Type
-    IAccount --> AccountOption : Options
-    IActivity --> ActivityEventType : EventType
-    ICryptographyCenter --> KdfParameters : DefaultSlowHashParameters
-    KdfParameters --> KdfAlgorithm : Algorithm
-    IService "0" --> "*" IAccount : Accounts
-    IService --> IUser : User
-    IUser "0" --> "*" IService : Services
-    IUser --> ISettings : Settings
-    ISettings --> AlertKindList : AlertsToNotify
-    IDatabase --> ISerializationCenter : SerializationCenter
-    IDatabase --> ICryptographyCenter : CryptographyCenter
-    IDatabase --> IPasswordFactory : PasswordFactory
-    IDatabase --> IClipboardManager : ClipboardManager
-    IDatabase --> ISecretMemoryProtector : SecretMemoryProtector
-    IDatabase --> IUser : User
-    ISecretMemoryProtector --> IProtectedSecret : Protect
-    IDatabase "0" --> "*" IAlert : CoreAlerts
-    IDatabase "0" --> "*" IActivity : Activities
-    IDatabase --> AlertsChangedEventArgs : CoreAlertsChanged
-    IDatabase --> AutoSaveDetectedEventArgs : AutoSaveDetected
-    IDatabase --> LogoutEventArgs : DatabaseClosed
-    IAlert --> AlertSeverity : Severity
-    AutoSaveDetectedEventArgs --> AutoSaveMergeBehavior : MergeBehavior
-    AlertsChangedEventArgs "0" --> "*" IAlert : Alerts
+  style AccountOption fill:#2563eb1f,stroke:#2563eb80
+  style ActivityEventType fill:#2563eb1f,stroke:#2563eb80
+  style AlertSeverity fill:#2563eb1f,stroke:#2563eb80
+  style AutoSaveMergeBehavior fill:#2563eb1f,stroke:#2563eb80
+  style HostSecurityIssue fill:#2563eb1f,stroke:#2563eb80
+  style IdentifierType fill:#2563eb1f,stroke:#2563eb80
+  style ImportExportError fill:#2563eb1f,stroke:#2563eb80
+  style KdfAlgorithm fill:#2563eb1f,stroke:#2563eb80
+  style SecretQualityIssue fill:#2563eb1f,stroke:#2563eb80
+  style SecuritySettingsIssue fill:#2563eb1f,stroke:#2563eb80
+  style AlertsChangedEventArgs fill:#16a34a1f,stroke:#16a34a80
+  style AutoSaveDetectedEventArgs fill:#16a34a1f,stroke:#16a34a80
+  style LogoutEventArgs fill:#16a34a1f,stroke:#16a34a80
+  style AlertKindList fill:#d977061f,stroke:#d9770680
+  style AlertKindListJsonConverter fill:#d977061f,stroke:#d9770680
+  style AlertKinds fill:#d977061f,stroke:#d9770680
+  style IAccount fill:#d977061f,stroke:#d9770680
+  style IAccountsAlert fill:#d977061f,stroke:#d9770680
+  style IPasswordUpdateReminderAlert fill:#d977061f,stroke:#d9770680
+  style IDuplicatedPasswordsAlert fill:#d977061f,stroke:#d9770680
+  style IPasswordLeakedAlert fill:#d977061f,stroke:#d9770680
+  style IWeakAccountPasswordAlert fill:#d977061f,stroke:#d9770680
+  style IPasskeyReuseAlert fill:#d977061f,stroke:#d9770680
+  style IActivity fill:#d977061f,stroke:#d9770680
+  style IActivityReviewAlert fill:#d977061f,stroke:#d9770680
+  style IAlert fill:#d977061f,stroke:#d9770680
+  style IDatabase fill:#d977061f,stroke:#d9770680
+  style IEditHistory fill:#d977061f,stroke:#d9770680
+  style IHostSecuritySettingsAlert fill:#d977061f,stroke:#d9770680
+  style IIdentifier fill:#d977061f,stroke:#d9770680
+  style IItem fill:#d977061f,stroke:#d9770680
+  style IInsufficientPasskeysAlert fill:#d977061f,stroke:#d9770680
+  style IWeakPasskeyAlert fill:#d977061f,stroke:#d9770680
+  style IPasskeyLeakedAlert fill:#d977061f,stroke:#d9770680
+  style IService fill:#d977061f,stroke:#d9770680
+  style ISettings fill:#d977061f,stroke:#d9770680
+  style IUser fill:#d977061f,stroke:#d9770680
+  style IVaultSecuritySettingsAlert fill:#d977061f,stroke:#d9770680
+  style Identifier fill:#d977061f,stroke:#d9770680
+  style CorruptedSourceException fill:#9333ea1f,stroke:#9333ea80
+  style InsufficientKdfParametersException fill:#9333ea1f,stroke:#9333ea80
+  style IncompleteOnionException fill:#9333ea1f,stroke:#9333ea80
+  style WrongPasswordException fill:#9333ea1f,stroke:#9333ea80
+  style NullValueException fill:#9333ea1f,stroke:#9333ea80
+  style IClipboardManager fill:#9333ea1f,stroke:#9333ea80
+  style ICryptographyCenter fill:#9333ea1f,stroke:#9333ea80
+  style IPasswordFactory fill:#9333ea1f,stroke:#9333ea80
+  style IProtectedSecret fill:#9333ea1f,stroke:#9333ea80
+  style ISecretMemoryProtector fill:#9333ea1f,stroke:#9333ea80
+  style ISerializationCenter fill:#9333ea1f,stroke:#9333ea80
+  style IdentifierTypeDetector fill:#9333ea1f,stroke:#9333ea80
+  style ItemExtensions fill:#9333ea1f,stroke:#9333ea80
+  style KdfParameters fill:#9333ea1f,stroke:#9333ea80
+  style PlaintextSecret fill:#9333ea1f,stroke:#9333ea80
+  style SecretQuality fill:#9333ea1f,stroke:#9333ea80
+
+  EventArgs <|-- AlertsChangedEventArgs
+  AlertsChangedEventArgs o--> "*" IAlert : Alerts
+  EventArgs <|-- AutoSaveDetectedEventArgs
+  AutoSaveDetectedEventArgs *--> "1" AutoSaveMergeBehavior : MergeBehavior
+  EventArgs <|-- LogoutEventArgs
+  IReadOnlyList <|-- AlertKindList
+  JsonConverter <|-- AlertKindListJsonConverter
+  IItem <|.. IAccount
+  IAccount o--> "1" IService : Service
+  IAccount o--> "*" IIdentifier : Identifiers
+  IAccount *--> "1" AccountOption : Options
+  IAlert <|.. IAccountsAlert
+  IAccountsAlert o--> "*" IAccount : Accounts
+  IAccountsAlert <|.. IPasswordUpdateReminderAlert
+  IAccountsAlert <|.. IDuplicatedPasswordsAlert
+  IAccountsAlert <|.. IPasswordLeakedAlert
+  IAccountsAlert <|.. IWeakAccountPasswordAlert
+  IAccountsAlert <|.. IPasskeyReuseAlert
+  IActivity *--> "1" ActivityEventType : EventType
+  IAlert <|.. IActivityReviewAlert
+  IActivityReviewAlert o--> "*" IActivity : Activities
+  IAlert *--> "1" AlertSeverity : Severity
+  IDisposable <|-- IDatabase
+  IDatabase o--> "0..1" IUser : User
+  IDatabase o--> "1" IEditHistory : EditHistory
+  IDatabase o--> "*" IActivity : Activities
+  IDatabase o--> "1" ISerializationCenter : SerializationCenter
+  IDatabase o--> "1" ICryptographyCenter : CryptographyCenter
+  IDatabase o--> "1" IPasswordFactory : PasswordFactory
+  IDatabase o--> "1" IClipboardManager : ClipboardManager
+  IDatabase o--> "1" ISecretMemoryProtector : SecretMemoryProtector
+  IDatabase o--> "*" IAlert : CoreAlerts
+  IDatabase ..> AlertsChangedEventArgs : CoreAlertsChanged
+  IDatabase ..> AutoSaveDetectedEventArgs : AutoSaveDetected
+  IDatabase ..> LogoutEventArgs : DatabaseClosed
+  IAlert <|.. IHostSecuritySettingsAlert
+  IHostSecuritySettingsAlert *--> "1" HostSecurityIssue : Issues
+  IIdentifier *--> "1" IdentifierType : Type
+  IItem o--> "1" IDatabase : Database
+  IAlert <|.. IInsufficientPasskeysAlert
+  IAlert <|.. IWeakPasskeyAlert
+  IWeakPasskeyAlert *--> "1" SecretQualityIssue : Issues
+  IAlert <|.. IPasskeyLeakedAlert
+  IItem <|.. IService
+  IService o--> "1" IUser : User
+  IService o--> "*" IAccount : Accounts
+  ISettings o--> "1" AlertKindList : AlertsToNotify
+  IItem <|.. IUser
+  IUser o--> "1" ISettings : Settings
+  IUser o--> "*" IService : Services
+  IAlert <|.. IVaultSecuritySettingsAlert
+  IVaultSecuritySettingsAlert *--> "1" SecuritySettingsIssue : Issues
+  IIdentifier <|.. Identifier
+  IEquatable <|-- Identifier
+  Identifier *--> "1" IdentifierType : Type
+  Exception <|-- CorruptedSourceException
+  Exception <|-- InsufficientKdfParametersException
+  Exception <|-- IncompleteOnionException
+  Exception <|-- WrongPasswordException
+  Exception <|-- NullValueException
+  ICryptographyCenter o--> "1" KdfParameters : DefaultSlowHashParameters
+  KdfParameters *--> "1" KdfAlgorithm : Algorithm
+  IProtectedSecret <|.. PlaintextSecret
+  AlertKindListJsonConverter ..> AlertKindList : Read
+  IDatabase ..> ImportExportError : ImportFromFile
+  IService ..> IIdentifier : AddAccount
+  ISecretMemoryProtector ..> IProtectedSecret : Protect
+  IdentifierTypeDetector ..> IdentifierType : Detect
+  ItemExtensions ..> IItem : HasChanged
+  SecretQuality ..> SecretQualityIssue : Evaluate
 ```
 
 **Example Use Cases**
@@ -546,14 +786,18 @@ remote providers fail) instead of blocking a thread on the network.
 When HIBP and XposedOrNot are both unreachable, Passkey can fall back to a
 local Bloom filter built from the HIBP NTLM corpus:
 
-*   File: `<exe>/pwned-ntlm.pkbf` (~2.4 GiB for the default sizing) — path fixed
-    in the WPF host (not stored in `config.json`)
+*   File: `<exe>/pwned-ntlm.pkbf` (size depends on quality: ~2.4 GiB Balanced,
+    ~3.5 GiB Strict, ~4.7 GiB Paranoid) — path fixed in the WPF host (not stored
+    in `config.json`)
 *   Sidecar: `<filter>.pkbf.ranges` (~32 MiB), one fixed-width record per hash-range prefix holding the `ETag` already folded into the filter
-*   Config in `config.json`: `LocalLeakDatabaseEnabled` and
-    `LocalLeakDatabaseAutoUpdateFrequency` (days; default **7**; **0** = off) —
-    backed by `LeakFilterConfig` — **application-level**, shared by all vault
-    users (not stored in the `.pku`)
+*   Config in `config.json`: `LocalLeakDatabaseEnabled`,
+    `LocalLeakDatabaseQuality` (`Balanced` / `Strict` / `Paranoid`; default
+    **Balanced**), and `LocalLeakDatabaseAutoUpdateFrequency` (days; default
+    **7**; **0** = off) — backed by `LeakFilterConfig` — **application-level**,
+    shared by all vault users (not stored in the `.pku`)
 *   Order: HIBP → XposedOrNot → Bloom (if enabled and present) → fail-open
+*   Quality (target false-positive rate) applies only on a full build or rebuild;
+    incremental updates keep the on-disk bit-array sizing
 *   Disable never deletes the file; only **Delete offline database** in **App Settings** (or deleting the `.pkbf` manually) removes it — the sidecar goes with it
 *   Build / update / enable / delete from **App Settings** (`Ctrl+,`, section **Offline leak database**), or from your own host through `HibpBloomBuilder.RunAsync`
 *   **Auto-update** (`LocalLeakDatabaseAutoUpdateFrequency`): at WPF startup, if
@@ -562,7 +806,8 @@ local Bloom filter built from the HIBP NTLM corpus:
     an incremental refresh runs in the background. A missing file never triggers
     an automatic first build. A missing sidecar skips the refresh and keeps the
     existing `.pkbf` (use **Rebuild** in App Settings to restore incremental
-    updates).
+    updates). A corrupt `.pkbf` throws `HibpBloomCorruptException` (logged and
+    skipped — never a silent scratch rebuild; use **Rebuild** to replace it).
 
 A full build downloads every HIBP range (~1 048 576 prefixes) and can take several
 hours. That is tens of GiB over the wire — brotli/gzip roughly halves the ~78 GB
@@ -570,15 +815,16 @@ of raw hex — so the build checkpoints every 4 096 prefixes into the `.building
 pair: an interrupted run resumes from the last checkpoint instead of restarting
 the corpus.
 
-An update never rebuilds. `HibpBloomBuildMode.Update` replays every range with
-`If-None-Match` against the sidecar's ETags — unchanged ranges answer `304` with
-no body — and folds only the changed ones into the existing bit array. Requests
-run concurrently (default parallelism **64**, pooled HTTP/2 connections) so a
-refresh is dominated by round trips rather than bytes: every prefix is
-revalidated, but only a few tens of MiB come down. This works because Bloom
-filters are closed under union and the HIBP corpus only ever grows, so inserting
-into the filter already on disk is equivalent to rebuilding it from the whole
-corpus.
+An update never rebuilds and never changes Bloom sizing (a different quality
+preset needs an explicit `Rebuild`). `HibpBloomBuildMode.Update` replays every
+range with `If-None-Match` against the sidecar's ETags — unchanged ranges answer
+`304` with no body — and folds only the changed ones into the existing bit
+array. Requests run concurrently (default parallelism **64**, pooled HTTP/2
+connections) so a refresh is dominated by round trips rather than bytes: every
+prefix is revalidated, but only a few tens of MiB come down. This works because
+Bloom filters are closed under union and the HIBP corpus only ever grows, so
+inserting into the filter already on disk is equivalent to rebuilding it from
+the whole corpus.
 
 Two invariants keep that shortcut safe:
 
@@ -592,8 +838,10 @@ Two invariants keep that shortcut safe:
 
 A rejected or missing sidecar on **Update** / auto-update skips the download and
 keeps the existing `.pkbf` (use **Rebuild** when you need a fresh corpus and a
-new sidecar). A rejected sidecar on a deliberate rebuild costs a full
-re-download.
+new sidecar). A corrupt `.pkbf` on Update throws `HibpBloomCorruptException`
+instead of starting a silent full rebuild — auto-update logs and skips; use
+**Rebuild** in App Settings to replace the file. A rejected sidecar on a
+deliberate rebuild costs a full re-download.
 
 **WPF client (Windows)**
 ------------------------
@@ -601,7 +849,7 @@ re-download.
 The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 (`AppServices`) instead of a DI container, so ViewModels stay unit-testable.
 
-*   **Localization**: English + French; app default in `config.json` is `System` (follow OS UI language when a satellite ships), per-user override in User settings. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`).
+*   **Localization**: English + French; app default in `config.json` is `System` (follow OS UI language when a satellite ships), per-user override in User settings. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
 *   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). Success and failure dialogs are generic; the localized reason appears in the Activities grid.
 *   **Vault files**: new users go under **App Settings → Default database directory**
     (`DefaultDatabaseDirectory`, default `<exe>/raw`) as `{GetHash(username)}.pku`,
@@ -610,13 +858,22 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     command-line path when the vault is elsewhere.
 *   **Login**: username, then each passkey in order. Escape cancels and closes
     the half-open session (required: there is no passkey rollback). App Settings
-    `LoginIdleTimeoutSeconds` (default 5; `0` = off) clears credentials on login-window
-    inactivity; the title bar shows the countdown while armed.
+    `LoginIdleTimeoutSeconds` (default 5; `0` = off, not recommended) clears
+    credentials on login-window inactivity; the title bar shows the countdown while armed.
+*   **Credential confirmation**: creating a vault, or saving a username /
+    ordered-passkey change in User settings, opens `CredentialsConfirmationView`
+    (re-type **new** on create; **old then new** on update). Vault **Delete** and
+    opening **User Settings** require **old** credentials. **Export** shows a
+    plaintext warning only (no second credentials prompt). Progressive entry without
+    rollback (intentional poison until Escape, like login — not a dialog bug).
+    Closing the dialog cancels the action. Host-side intentionality /
+    anti-mistype only — see [SECURITY.md](SECURITY.md) and
+    [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
 *   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
     `Ctrl+P` password generator. While the services window is open,
-    **Ctrl+Shift+L** pastes the selected identifier and **Ctrl+Shift+P** pastes
-    the selected password into the focused field (copy + synthetic Ctrl+V;
-    clipboard still auto-clears).
+    **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
+    the selected password to the clipboard (no automatic paste; the clipboard
+    still auto-clears).
 *   **Offline leak database**: App Settings can build / update / enable / delete
     the local `.pkbf` Bloom filter next to the executable, and schedule
     auto-refresh of an existing file at startup
@@ -636,36 +893,49 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 
 ### Automated
 
-*   **Core / Utils**: `UnitTests` covers crypto, vault lifecycle, import/export, persistence,
-    and related models. Run with `dotnet test` on the Windows solution.
-*   **GUI ViewModels**: the same `UnitTests` project also references the WPF app
-    and exercises ViewModels (`UnitTests/Gui/`) through a replaceable
-    `AppServices` seam and fakes (session, dialogs, clipboard). Import/export tests
-    compare localized activity lines via `UnitTestsHelper.FormatImportFailed` /
-    `FormatExportFailed` (same path as the WPF Activities grid). No UI automation
-    (FlaUI / WinAppDriver): login `PasswordBox`, hotkeys, and themed confirmation
-    dialogs (`ThemedMessageBoxView` via `DialogService`) stay out of the automated suite.
-*   **Coverage**: `coverage.runsettings` measures **Core only** (Utils is a
-    separate assembly and is not in that gate). Windows CI fails the build if
-    line coverage drops below **90%**. `run_code_coverage.bat` and Windows CI
-    write reports under `_testResult/` (gitignored).
+*   **Core / Utils**: `UnitTests/Multiplateform` (`net10.0`) covers crypto, vault
+    lifecycle, import/export, persistence, and related models. Activity checks use
+    structured `ExpectedActivity` fields (not localized UI strings). Runs on both
+    Windows and Linux solutions.
+*   **GUI ViewModels**: `UnitTests/Presentation` (`net10.0`) exercises the
+    host-agnostic ViewModels and services through a replaceable
+    `AppServices` seam and fakes, on Windows and Linux.
+    Localized activity rendering is covered there (`ActivityViewModelMessageTests`).
+    `UnitTests/Windows` keeps the WPF host tests (theme, `{loc:Loc}` extension,
+    language delivery to open windows).
+    No UI automation (FlaUI / WinAppDriver): login `PasswordBox`, keyboard shortcuts, themed
+    confirmation dialogs (`ThemedMessageBoxView` via `DialogService`), and
+    `CredentialsConfirmationView` stay out of the automated suite. ViewModel
+    coverage for the confirmation sequence is in `CredentialsConfirmationViewModelTests`.
+*   **Coverage**: `coverage.runsettings` measures **Core** and
+    **Presentation** (Utils is a separate assembly and is not in that gate).
+    Windows and Linux CI fail the build if the line coverage of either assembly
+    drops below **90%** (`scripts/Test-Coverage.ps1` checks each one). `run_code_coverage.bat` and
+    Windows CI write reports under `_testResult/` (gitignored).
 
 ```bash
 dotnet test Upsilon.Apps.Passkey.Windows.slnx --settings coverage.runsettings
-dotnet test Upsilon.Apps.Passkey.Windows.slnx --filter "FullyQualifiedName~UnitTests.Gui"
+dotnet test Upsilon.Apps.Passkey.Linux.slnx
+dotnet test UnitTests/Presentation/UnitTests.Presentation.csproj
 ```
 
 ### Manual smoke (GUI)
 
-After changes that touch login, clipboard, or hotkeys, verify on Windows:
+After changes that touch login, clipboard, or keyboard shortcuts, verify on Windows:
 
-1.  Create a new vault (multi-passkey) and reopen it with the same ordered passkeys.
+1.  Create a new vault (multi-passkey): complete the **new** credentials
+    confirmation dialog, then reopen with the same ordered passkeys.
 2.  Mistype a passkey, then close/reopen and log in correctly (progressive login, no rollback).
-3.  Copy an account password; confirm the clipboard clears after the configured timeout.
-4.  Idle until auto-logout; confirm the session closes and the vault file is released.
-5.  Use the Ctrl+Shift paste hotkeys on a focused field (identifier / password).
-6.  Show a password as a QR code and confirm the window closes after the configured delay.
-7.  Close while an offline leak-database build/update is running: Yes / No / Cancel
+3.  Change username or a master passkey in User settings: confirm **old** then
+    **new** credentials; closing the dialog must skip the save; session ends after a successful change.
+4.  Change only non-credential settings: no credentials dialog.
+5.  Export JSON or CSV: confirm the **plaintext warning**, then pick the file (no second credentials prompt).
+6.  Delete vault: after the two Yes dialogs, confirm **old** credentials (cancel skips delete).
+7.  Copy an account password; confirm the clipboard clears after the configured timeout.
+8.  Idle until auto-logout; confirm the session closes and the vault file is released.
+9.  In the vault, press Ctrl+Shift+L / Ctrl+Shift+P: the selected identifier / password is copied (never pasted) and cleared after the timeout.
+10. Show a password as a QR code and confirm the window closes after the configured delay.
+11. Close while an offline leak-database build/update is running: Yes / No / Cancel
     (finish after vault lock, cancel, or stay open).
 
 **CI**
@@ -676,14 +946,15 @@ GitHub Actions on `master` and pull requests:
 | Workflow | What it does |
 | -------- | ------------ |
 | `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core line-coverage gate** |
-| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core); `dotnet test` with no test projects |
+| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Presentation + tests); `dotnet test` with the **90% Core line-coverage gate** |
 | `.github/workflows/codeql.yml` | CodeQL on every push (any branch) and weekly; Release build of production projects (tests excluded); SARIF filtered for `bin`/`obj`/`*.g.cs` |
-| `.github/workflows/release.yml` | On per-component tags (`wpf-v*.*.*`, …; legacy `v*` = WPF): sync check, build/test, `scripts/Sync-Versions.ps1`, GitHub Release (nupkg or WPF zip + SHA-256 + dependency notes) |
+| `.github/workflows/publish-wiki.yml` | On `Wiki/**` changes to `master`: publish the `Wiki/` folder to the GitHub Wiki |
 
-Edit [`versions.json`](versions.json), run `.\scripts\Sync-Versions.ps1 -SyncOnly`, then push tags such as `wpf-v1.1.0`. See [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
+There is currently **no** automated `release.yml`. After tagging, publish GitHub Releases manually. See [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
-Dependabot is configured for the **.NET SDK** only (`dotnet-sdk` ecosystem). Test
-NuGet packages (MSTest, FluentAssertions) are not auto-bumped.
+Dependabot is configured for the **`github-actions`** ecosystem only (pinned
+workflow SHAs). Test NuGet packages (MSTest, FluentAssertions) are not
+auto-bumped.
 
 **Getting Started**
 -------------------
@@ -697,7 +968,7 @@ To build from source:
 
 1.  Clone the repository: `git clone https://github.com/YassinLokhat/Upsilon.Apps.Passkey.git`
 2.  Windows (GUI + tests): `dotnet build Upsilon.Apps.Passkey.Windows.slnx` then `dotnet run --project GUI/WPF`
-3.  Linux (Interfaces + Utils + Core): `dotnet build Upsilon.Apps.Passkey.Linux.slnx`
+3.  Linux (Interfaces + Utils + Core + Presentation, with their tests): `dotnet build Upsilon.Apps.Passkey.Linux.slnx`
 
 Requires the .NET 10 SDK. The WPF app targets `net10.0-windows10.0.18362.0`.
 

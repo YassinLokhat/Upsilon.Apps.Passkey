@@ -4,6 +4,7 @@ namespace Upsilon.Apps.Passkey.Interfaces.Enums
    {
       None = 0,
       ImportFileNotAccessible,
+      ImportFileTooLarge,
       ExtensionFileNotSupported,
       CSVHeadersDontMatch,
       IncorrectCSVFormat,
@@ -12,5 +13,10 @@ namespace Upsilon.Apps.Passkey.Interfaces.Enums
       ServiceAlreadyExists,
       BlankService,
       ExportFileAlreadyExists,
+      /// <summary>
+      /// JSON settings would set LogoutTimeout, CleaningClipboardTimeout, or
+      /// ShowPasswordDelay to 0, disabling session exposure controls.
+      /// </summary>
+      SecurityTimeoutsDisabled,
    }
 }

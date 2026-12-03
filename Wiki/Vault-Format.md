@@ -40,14 +40,14 @@ AES-GCM is AEAD: tampering with ciphertext, nonce, or tag is detected and reject
 
 Stretching parameters are recorded in `header`. A database is always reopened — and rewritten — with the **exact parameters stored there**. There is no automatic upgrade to `DefaultSlowHashParameters` on save today.
 
-Open and every `GetSlowHash` call enforce a **KDF floor** via `EnsureSufficientSlowHashParameters`:
+Open and every `GetSlowHash` call enforce a **KDF floor and ceiling** via `EnsureSufficientSlowHashParameters`:
 
 * A known algorithm (`Pbkdf2HmacSha256` or `Pbkdf2HmacSha512`)
-* Iterations at least **600,000** (SHA-256) or **210,000** (SHA-512) — OWASP Password Storage Cheat Sheet baselines
-* Output length ≥ 32 bytes
-* A Base64 salt of at least 16 bytes
+* Iterations at least **600,000** (SHA-256) or **210,000** (SHA-512) — OWASP Password Storage Cheat Sheet baselines — and at most **5,000,000**
+* Output length between **32** and **128** bytes inclusive
+* A Base64 salt of **16–64** bytes inclusive
 
-Parameters below the floor raise `InsufficientKdfParametersException` and the file is refused. New databases still use the stronger default of 1,000,000 PBKDF2-HMAC-SHA-512 iterations.
+Parameters outside that range raise `InsufficientKdfParametersException` and the file is refused. The ceiling prevents a forged `header` from imposing unbounded PBKDF2 cost or an oversized salt. New databases still use the stronger default of 1,000,000 PBKDF2-HMAC-SHA-512 iterations.
 
 Lowering iterations in an *existing* file's header does not weaken already encrypted data (the wrong work factor simply yields the wrong key). What it *can* do is offer the user a **new** vault written under a trivial work factor — that is what the floor blocks.
 
@@ -55,11 +55,25 @@ Lowering iterations in an *existing* file's header does not weaken already encry
 
 Key pairs are **RSA-4096**, exported as PEM. The audit log uses a **hybrid** scheme: a random one-time AES key encrypts each record symmetrically, and that key is wrapped with **RSA-OAEP-SHA256**. Entries can be written even when the full symmetric passkey set is not available (for example a failed login). Integrity of that log is a separate story — see [[Alerts and Activity]] and [[Security]].
 
+## Resource budgets (untrusted input)
+
+Forged `.pku` / import files are local but untrusted. `ResourceBudgets` enforces:
+
+| Limit | Value |
+| ----- | ----- |
+| Archive size | 64 MiB |
+| Per-entry stored / decoded size | 64 MiB each |
+| ZIP entry count / names | at most 4; only `header`, `database`, `autosave`, `activity` |
+| Activity entries decrypted at login | 100,000 |
+| Import JSON/CSV file size | 64 MiB |
+
+GZip decompression uses a bounded copy; oversize or unexpected vault layout raises `CorruptedSourceException`. Plaintext import files above the size cap return `ImportExportError.ImportFileTooLarge` (not an exception).
+
 ## Atomic writes and locking
 
 * File access is serialized through a re-entrant lock (`FileLocker`) so a save cannot collide with the session-timeout timer.
-* Each entry update builds a complete replacement archive in memory, writes it to a sibling temp file (flushed with write-through), then `File.Move(overwrite)` swaps it onto the `.pku` path. Readers see either the previous intact archive or the new one — never a torn `ZipArchiveMode.Update` rewrite, and never trailing garbage when the archive shrinks.
-* The session handle is released only for that replace and reacquired immediately afterwards. Outside that window the handle stays open with `FileShare.Read | FileShare.Delete`: other processes may read the file, but not write it. `Delete` is required so the atomic `File.Replace` / move can swap the sibling temp file into place.
+* Each entry update builds a complete replacement archive in memory, writes it to a sibling temp file (flushed with write-through), then `File.Move(overwrite)` swaps it onto the `.pku` path. Readers see either the previous intact archive or the new one — never a torn `ZipArchiveMode.Update` rewrite, and never trailing garbage when the archive shrinks. If the move still fails after retries, Save fails and the complete `.tmp` sibling is kept for recovery (no in-place rewrite of the live `.pku`).
+* The session handle is released only for that replace and reacquired immediately afterwards. Outside that window the handle stays open with `FileShare.Read | FileShare.Delete`: other processes may read the file, but not write it. A sibling `<vault>.pku.lock` (`FileShare.None`) enforces the single-writer rule on Linux as well. `Delete` is required so the atomic `File.Move(overwrite)` can swap the sibling temp file into place.
 
 ### Deferred persistence
 

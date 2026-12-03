@@ -196,6 +196,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             encryptedSnapshot = [.. ActivityList];
          }
 
+         if (encryptedSnapshot.Length > ResourceBudgets.MaxActivityEntries)
+         {
+            throw new CorruptedSourceException(
+               $"Activity log has {encryptedSnapshot.Length} entries; at most {ResourceBudgets.MaxActivityEntries} are allowed.");
+         }
+
          // Preserve ActivityList order (newest-first). AsOrdered keeps that
          // sequence across parallel decrypts; sorting by DateTime alone was
          // unstable when several entries shared the same tick.
@@ -348,6 +354,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// Drops a pending debounced write without touching the disk.
       /// </summary>
       internal void CancelPending() => _deferred.Cancel();
+
+      /// <summary>
+      /// Writes a pending debounced append now, unsealed, exactly as the timer
+      /// would have done. Sealing stays reserved for Save and Close.
+      /// </summary>
+      internal void FlushPending() => _deferred.Flush();
 
       internal void Save(bool rebuildStringActivities)
       {

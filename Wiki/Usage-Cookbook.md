@@ -24,7 +24,8 @@ IDatabase database = await Database.CreateAsync(
 
 IUser user = database.User!;
 
-string alphabet = passwords.Alphabetic + passwords.Numeric + passwords.SpecialChars;
+string alphabet = passwords.UpperAlphabetic + passwords.LowerAlphabetic
+   + passwords.Numeric + passwords.SpecialChars;
 string secret = await passwords.GeneratePasswordAsync(24, alphabet, checkIfLeaked: true);
 if (string.IsNullOrEmpty(secret))
 {
@@ -170,7 +171,7 @@ database.ClipboardManager.SetText(
    autoClearAfter: user.Settings.CleaningClipboardTimeout);
 ```
 
-`SetText` only clears later if the clipboard still holds that same text, so an unrelated copy the user made afterwards is left alone. The WPF paste hotkeys (`Ctrl+Shift+L` / `Ctrl+Shift+P`) go through this same path before synthesizing Ctrl+V.
+`SetText` only clears later if the clipboard still holds that same text, so an unrelated copy the user made afterwards is left alone. The copy shortcuts of the WPF client (`Ctrl+Shift+L` / `Ctrl+Shift+P`) go through this same path; they copy only and do not paste.
 
 ## Check whether a candidate is leaked
 
@@ -193,3 +194,5 @@ using IDatabase database = Database.Open(crypto, json, passwords, clipboard, sec
 `IUser.Passkeys` and `IUser.Username` are writable. Changing them changes the onion key material on the next `Save`. After a username change, the WPF client also stores the file under a different `GetHash(username)` name for new vaults — if you host Core yourself, you must decide whether to rename the `.pku` path (`IDatabase.DatabaseFile`).
 
 Treat passkey rotation like any other secret change: the user must remember the new ordered set, and there is no server-side recovery.
+
+**WPF host:** before creating a vault, or before saving a username/passkey change, the client opens `CredentialsConfirmationView` (re-type **new** credentials on create; **old then new** on update). Vault **Delete** and opening **User Settings** require re-typing the **old** credentials. **Export** shows a plaintext warning only (no second credentials prompt). Progressive entry **without rollback** (intentional poison until Escape, same rule as login — not a dialog bug). That is intentionality / anti-mistype only — Core does not enforce it. Details: [[WPF Client]] and [[Security]].

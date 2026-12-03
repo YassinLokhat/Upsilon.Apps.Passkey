@@ -1,4 +1,4 @@
-<Window xmlns:Controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
+﻿<Window xmlns:Controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
         x:Class="Upsilon.Apps.Passkey.GUI.WPF.Views.UserServicesView"
         x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -6,7 +6,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views"
-        xmlns:viewmodels="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.ViewModels"
+        xmlns:viewmodels="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
         xmlns:loc="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Localization"
         d:DataContext="{d:DesignInstance Type=viewmodels:UserServicesViewModel}"
         mc:Ignorable="d"
@@ -20,6 +20,8 @@
         MinWidth="1300">
    <Window.InputBindings>
       <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}"/>
+      <KeyBinding Key="Z" Modifiers="Control+Shift" Command="{Binding UndoCommand}"/>
+      <KeyBinding Key="Y" Modifiers="Control+Shift" Command="{Binding RedoCommand}"/>
       <KeyBinding Key="OemComma" Modifiers="Control+Shift" Command="{Binding UserSettingsCommand}"/>
       <KeyBinding Key="P" Modifiers="Control" Command="{Binding GeneratePasswordCommand}"/>
       <KeyBinding Key="A" Modifiers="Control+Shift" Command="{Binding ShowActivitiesCommand}"/>
@@ -47,6 +49,14 @@
                    DockPanel.Dock="Left"
                    Command="{Binding SaveCommand}"
                    InputGestureText="Ctrl+S"/>
+         <MenuItem Header="{loc:Loc Menu_Undo}"
+                   DockPanel.Dock="Left"
+                   Command="{Binding UndoCommand}"
+                   InputGestureText="Ctrl+Shift+Z"/>
+         <MenuItem Header="{loc:Loc Menu_Redo}"
+                   DockPanel.Dock="Left"
+                   Command="{Binding RedoCommand}"
+                   InputGestureText="Ctrl+Shift+Y"/>
          <MenuItem Header="{loc:Loc Menu_UserSettings}"
                    DockPanel.Dock="Left"
                    Command="{Binding UserSettingsCommand}"
@@ -62,34 +72,34 @@
          <MenuItem Name="_alerts_MI"
                    Header="{Binding ShowAlerts}"
                    DockPanel.Dock="Left"
-                   Foreground="{Binding ShowAlertsColor}">
+                   Foreground="{Binding ShowAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}">
             <MenuItem Name="_activityAlerts_MI"
                       Header="{Binding ShowActivityAlerts}"
-                      Foreground="{Binding ShowActivityAlertsColor}"
+                      Foreground="{Binding ShowActivityAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowActivityAlertsCommand}"/>
             <MenuItem Name="_duplicatedPasswordAlerts_MI"
                       Header="{Binding ShowDuplicatedPasswordAlerts}"
-                      Foreground="{Binding ShowDuplicatedPasswordAlertsColor}"
+                      Foreground="{Binding ShowDuplicatedPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowDuplicatedPasswordAlertsCommand}"/>
             <MenuItem Name="_expiredPasswordAlerts_MI"
                       Header="{Binding ShowExpiredPasswordAlerts}"
-                      Foreground="{Binding ShowExpiredPasswordAlertsColor}"
+                      Foreground="{Binding ShowExpiredPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowExpiredPasswordAlertsCommand}"/>
             <MenuItem Name="_leakedPasswordAlerts_MI"
                       Header="{Binding ShowLeakedPasswordAlerts}"
-                      Foreground="{Binding ShowLeakedPasswordAlertsColor}"
+                      Foreground="{Binding ShowLeakedPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowLeakedPasswordAlertsCommand}"/>
             <MenuItem Name="_weakPasswordAlerts_MI"
                       Header="{Binding ShowWeakPasswordAlerts}"
-                      Foreground="{Binding ShowWeakPasswordAlertsColor}"
+                      Foreground="{Binding ShowWeakPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowWeakPasswordAlertsCommand}"/>
             <MenuItem Name="_securitySettingsAlerts_MI"
                       Header="{Binding ShowSecuritySettingsAlerts}"
-                      Foreground="{Binding ShowSecuritySettingsAlertsColor}"
+                      Foreground="{Binding ShowSecuritySettingsAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowSecuritySettingsAlertsCommand}"/>
             <MenuItem Name="_passkeyQualityAlerts_MI"
                       Header="{Binding ShowPasskeyQualityAlerts}"
-                      Foreground="{Binding ShowPasskeyQualityAlertsColor}"
+                      Foreground="{Binding ShowPasskeyQualityAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                       Command="{Binding ShowPasskeyQualityAlertsCommand}"/>
          </MenuItem>
          <MenuItem Header="{loc:Loc Menu_Logout}"

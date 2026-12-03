@@ -93,7 +93,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             needsReview: false,
             oldValue: Notes,
             newValue: value,
-            readableValue: value);
+            readableValue: string.Empty);
       }
 
       int IAccount.PasswordUpdateReminderDelay
@@ -164,13 +164,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             // No reminder configured, or no dated history yet (e.g. a bad import
             // path that set Password without seeding Passwords): treat as fresh.
-            if (PasswordUpdateReminderDelay == 0
-               || Passwords.Count == 0)
-            {
-               return false;
-            }
-
-            return DateTime.Now > Passwords.Keys.Max().AddMonths(PasswordUpdateReminderDelay);
+            return PasswordUpdateReminderDelay != 0
+               && Passwords.Count != 0 && DateTime.Now > Passwords.Keys.Max().AddMonths(PasswordUpdateReminderDelay);
          }
       }
 

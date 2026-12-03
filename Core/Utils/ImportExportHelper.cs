@@ -112,8 +112,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                service.Accounts.Add(account);
             }
          }
-         catch (Exception ex)
-            when (ex is IndexOutOfRangeException)
+         catch (Exception ex) when (
+            ex is IndexOutOfRangeException
+            or JsonException
+            or FormatException
+            or ArgumentException
+            or NullValueException)
          {
             return ImportExportError.IncorrectCSVFormat;
          }
@@ -161,6 +165,15 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       private static ImportExportError _importSettings(IDatabase database, Settings settings)
       {
+         // Refuse imports that disable session exposure controls. Users may still
+         // set these to 0 in the UI (alerts fire); crafted JSON must not bypass that.
+         if (settings.LogoutTimeout == 0
+            || settings.CleaningClipboardTimeout == 0
+            || settings.ShowPasswordDelay == 0)
+         {
+            return ImportExportError.SecurityTimeoutsDisabled;
+         }
+
          if (database.User is not null)
          {
             settings.User = (User)database.User;
@@ -197,8 +210,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          foreach (Service s in services)
          {
             IService service = database.User.AddService(s.ServiceName);
-            service.Url = (!string.IsNullOrWhiteSpace(s.Url) && Uri.IsWellFormedUriString(s.Url, UriKind.RelativeOrAbsolute))
-               ? new Uri(s.Url) : null;
+            service.Url = ServiceUrlHelper.TryCreateAllowedUri(s.Url, out Uri? allowedUrl)
+               ? allowedUrl
+               : null;
             service.Notes = s.Notes;
 
             foreach (Account a in s.Accounts)
@@ -214,6 +228,20 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       }
 
       public static ImportExportError ExportCSV(this Database database, string filePath)
+      {
+         string content = database.BuildExportCsv();
+         File.WriteAllText(filePath, content);
+         return ImportExportError.None;
+      }
+
+      public static ImportExportError ExportJson(this Database database, string filePath)
+      {
+         string content = database.BuildExportJson();
+         File.WriteAllText(filePath, content);
+         return ImportExportError.None;
+      }
+
+      public static string BuildExportCsv(this Database database)
       {
          if (database.User is null)
          {
@@ -244,12 +272,10 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             }
          }
 
-         File.WriteAllText(filePath, sb.ToString());
-
-         return ImportExportError.None;
+         return sb.ToString();
       }
 
-      public static ImportExportError ExportJson(this Database database, string filePath)
+      public static string BuildExportJson(this Database database)
       {
          if (database.User is null)
          {
@@ -262,9 +288,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             Services = [.. database.User.Services],
          };
 
-         File.WriteAllText(filePath, database.SerializationCenter.Serialize(data));
-
-         return ImportExportError.None;
+         return database.SerializationCenter.Serialize(data);
       }
    }
 

@@ -3,10 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
+using Upsilon.Apps.Passkey.GUI.WPF.Themes;
 using Upsilon.Apps.Passkey.GUI.WPF.Utils;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels.Controls;
-
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
 {
    /// <summary>
@@ -64,7 +62,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             _viewModel.Password = value;
 
             _password_VPB.Password = value;
-            _password_VPB.BackgroundColor = _viewModel.PasswordBackground;
+            _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
             _refreshPasswordHistory();
          }
       }
@@ -83,6 +81,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
+         // Identifiers.Count == 0 forces a rebuild (e.g. after Undo/Redo SyncFromModel).
          bool sameAccount = ReferenceEquals(_viewModel, dataContext) && dataContext.Identifiers.Count > 0;
          DataContext = _viewModel = dataContext;
 
@@ -90,20 +89,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          // re-selecting the same account after switching away.
          if (!sameAccount)
          {
-            _viewModel.Identifiers.Clear();
-
-            if (!_viewModel.Account.Identifiers.Any())
-            {
-               _viewModel.AddIdentifier(string.Empty);
-            }
-            else
-            {
-               _viewModel.Identifiers = [.. _viewModel.Account.Identifiers.Select(x => new IdentifierViewModel(_viewModel.Account, x))];
-               foreach (IdentifierViewModel identifier in _viewModel.Identifiers)
-               {
-                  _viewModel.AddIdentifier(identifier);
-               }
-            }
+            _viewModel.LoadIdentifiers();
          }
 
          _identifiers_LB.ItemsSource = _viewModel.Identifiers;
@@ -113,7 +99,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          }
 
          _password_VPB.Password = _viewModel.Password;
-         _password_VPB.BackgroundColor = _viewModel.PasswordBackground;
+         _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
          _refreshPasswordHistory();
       }
 
@@ -169,7 +155,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          }
 
          _viewModel.Password = _password_VPB.Password;
-         _password_VPB.BackgroundColor = _viewModel.PasswordBackground;
+         _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
          _refreshPasswordHistory();
       }
 
@@ -184,7 +170,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          // Escape cancels the in-progress edit: restore the committed password
          // and its dirty/leak background instead of leaving an empty buffer.
          _password_VPB.Password = _viewModel.Password;
-         _password_VPB.BackgroundColor = _viewModel.PasswordBackground;
+         _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
       }
 
       private void _passwords_VPB_Loaded(object sender, RoutedEventArgs e)
@@ -224,8 +210,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         QrCodeView.ShowQrCode(Window.GetWindow(this),
-            _password_VPB.Password,
+         QrCodeView.ShowQrCode(_password_VPB.Password,
             AppServices.Session.User?.Settings.ShowPasswordDelay ?? 0);
       }
 
@@ -249,7 +234,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         InsertIdentifierViewModel.ShowInsertIdentifierView(viewModel);
+         Views.InsertIdentifierView.ShowInsertIdentifierView(viewModel);
       }
    }
 }

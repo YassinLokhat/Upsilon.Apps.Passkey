@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Minimum line coverage (0.0 - 1.0) required for the build to pass. Scoped to
-  # Core (the WPF client is excluded). Bump this up as coverage grows to lock
+  # Minimum line coverage (0.0 - 1.0) required for the build to pass, enforced
+  # separately on Core and Presentation (the WPF client is excluded). Bump this up as coverage grows to lock
   # in non-regression; the build fails if coverage drops below it.
   MINIMUM_LINE_COVERAGE: "0.90"
 
@@ -20,14 +20,31 @@ jobs:
     runs-on: windows-2025-vs2026
     
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Setup .NET
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: 10.0.x
         
     - name: Restore dependencies
       run: dotnet restore Upsilon.Apps.Passkey.Windows.slnx
+
+    # Production Core/Utils/Interfaces have zero PackageReference; this audits
+    # test (and any other) NuGet graphs for known vulnerabilities (UPK-008).
+    - name: NuGet vulnerability audit
+      shell: pwsh
+      run: |
+        $output = dotnet list Upsilon.Apps.Passkey.Windows.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+        $output | Tee-Object -FilePath nuget-vulnerable.txt | Out-Host
+        "## NuGet vulnerability audit" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        $output | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        # Match only the affirmative finding line; "no vulnerable packages" must not fail.
+        if ($output -match '(?i)has the following vulnerable packages') {
+          Write-Error "One or more NuGet packages have known vulnerabilities."
+          exit 1
+        }
 
     - name: Verify versions.json sync
       shell: pwsh
@@ -44,7 +61,7 @@ jobs:
 
     - name: Upload test results
       if: always()
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results-windows
         path: _testResult/**/*.trx
@@ -52,7 +69,7 @@ jobs:
 
     - name: Upload coverage report
       if: always()
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: coverage-windows
         path: _testResult/**/*.cobertura.xml
@@ -61,28 +78,7 @@ jobs:
     - name: Publish coverage summary and enforce threshold
       if: always()
       shell: pwsh
-      run: |
-        $report = Get-ChildItem -Path _testResult -Recurse -Filter *.cobertura.xml | Select-Object -First 1
-        if ($null -eq $report) {
-          "No coverage report was produced." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-          Write-Error "No coverage report was produced; cannot enforce the coverage threshold."
-          exit 1
-        }
-        [xml]$coverage = Get-Content -Path $report.FullName
-        $lineRate = [double]$coverage.coverage.'line-rate'
-        $branchRate = [double]$coverage.coverage.'branch-rate'
-        $threshold = [double]$env:MINIMUM_LINE_COVERAGE
-        "## Code coverage" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-        "" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-        ("- Line coverage: {0:P2}" -f $lineRate) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-        ("- Branch coverage: {0:P2}" -f $branchRate) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-        ("- Required line coverage: {0:P2}" -f $threshold) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-        if ($lineRate -lt $threshold) {
-          ("- Result: FAILED (line coverage below the required threshold)") | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-          Write-Error ("Line coverage {0:P2} is below the required {1:P2}." -f $lineRate, $threshold)
-          exit 1
-        }
-        "- Result: passed" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+      run: ./scripts/Test-Coverage.ps1 -ResultsDir _testResult
 
 
 permissions:

@@ -14,8 +14,19 @@ namespace Upsilon.Apps.Passkey.Core.Utils
    {
       internal string FilePath { get; private set; }
       private FileStream? _stream;
+      /// <summary>
+      /// Sibling exclusive handle (<c>*.pku.lock</c>). Windows <see cref="FileShare"/>
+      /// already blocks a second ReadWrite open of the .pku; on Linux those share
+      /// flags are advisory, so this lock file enforces the single-writer session.
+      /// </summary>
+      private FileStream? _sessionLock;
       private readonly ICryptographyCenter _cryptographicCenter;
       private readonly ISerializationCenter _serializationCenter;
+
+      // Path metadata after the last successful open/commit. Used to detect an
+      // external replace (sync client) before we overwrite the path atomically.
+      private long _lastKnownLength;
+      private DateTime _lastKnownWriteTimeUtc;
 
       // Serializes every public operation so two threads (e.g. a save and the
       // session-timeout timer) cannot touch the archive at the same time. The
@@ -30,7 +41,8 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // processes open the file for reading (backups, antivirus, inspection)
       // while denying concurrent writers. FileShare.Delete lets the atomic
       // replace succeed even when a reader still holds a handle that allowed
-      // deletion (common on Windows with scanners).
+      // deletion (common on Windows with scanners). A sibling .pku.lock with
+      // FileShare.None enforces that single-writer contract on Linux as well.
       private const FileShare SHARE_MODE = FileShare.Read | FileShare.Delete;
 
       // Windows antivirus / search indexers often open a just-closed .pku for
@@ -47,8 +59,53 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          _cryptographicCenter = cryptographicCenter;
          _serializationCenter = serializationCenter;
 
-         _stream = new FileStream(FilePath, fileMode, FileAccess.ReadWrite, SHARE_MODE);
+         // Acquire the exclusive session lock before opening the archive so two
+         // concurrent Open attempts cannot both pass the .pku share check on Linux.
+         _sessionLock = _openSessionLock(FilePath);
+         try
+         {
+            _stream = new FileStream(FilePath, fileMode, FileAccess.ReadWrite, SHARE_MODE);
+            _rememberPathIdentity();
+         }
+         catch
+         {
+            _releaseSessionLock();
+            throw;
+         }
       }
+
+      private void _rememberPathIdentity()
+      {
+         FileInfo info = new(FilePath);
+         _lastKnownLength = info.Exists ? info.Length : 0;
+         _lastKnownWriteTimeUtc = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
+      }
+
+      /// <summary>
+      /// Fails when the path no longer matches the file this session last wrote
+      /// or opened (typical after a sync client delete+recreate).
+      /// </summary>
+      private void _ensurePathStillOurs()
+      {
+         FileInfo info = new(FilePath);
+         if (!info.Exists)
+         {
+            throw new ExternalVaultReplacedException(
+               $"Vault file '{FilePath}' is missing; it was likely replaced or deleted externally.");
+         }
+
+         if (info.Length != _lastKnownLength
+             || info.LastWriteTimeUtc != _lastKnownWriteTimeUtc)
+         {
+            throw new ExternalVaultReplacedException(
+               $"Vault file '{FilePath}' changed on disk while the session was open (external replace).");
+         }
+      }
+
+      private static string _sessionLockPath(string filePath) => $"{filePath}.lock";
+
+      private static FileStream _openSessionLock(string filePath)
+         => new(_sessionLockPath(filePath), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
       private FileStream _stream2 => _stream
          ?? throw new ObjectDisposedException(nameof(FileLocker));
@@ -77,12 +134,16 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       {
          lock (_gate)
          {
+            string path = FilePath;
             _releaseStream();
+            _releaseSessionLock();
 
-            if (File.Exists(FilePath))
+            if (File.Exists(path))
             {
-               File.Delete(FilePath);
+               File.Delete(path);
             }
+
+            _tryDeleteSessionLockFile(path);
          }
       }
 
@@ -115,7 +176,10 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       {
          lock (_gate)
          {
+            string path = FilePath;
             _releaseStream();
+            _releaseSessionLock();
+            _tryDeleteSessionLockFile(path);
             FilePath = string.Empty;
          }
       }
@@ -131,10 +195,106 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          _stream = null;
       }
 
+      private void _releaseSessionLock()
+      {
+         if (_sessionLock is null)
+         {
+            return;
+         }
+
+         _sessionLock.Dispose();
+         _sessionLock = null;
+      }
+
+      private static void _tryDeleteSessionLockFile(string filePath)
+      {
+         if (string.IsNullOrEmpty(filePath))
+         {
+            return;
+         }
+
+         string lockPath = _sessionLockPath(filePath);
+         try
+         {
+            if (File.Exists(lockPath))
+            {
+               File.Delete(lockPath);
+            }
+         }
+         catch (Exception ex)
+            when (ex is IOException
+            or UnauthorizedAccessException
+            or DirectoryNotFoundException)
+         {
+            System.Diagnostics.Trace.TraceWarning($"Failed to delete session lock '{lockPath}': {ex.Message}");
+         }
+      }
+
       private ZipArchive _openArchive(ZipArchiveMode mode)
       {
+         _ensureArchiveSizeWithinBudget();
          _stream2.Position = 0;
-         return new ZipArchive(_stream2, mode, leaveOpen: true, Encoding.UTF8);
+         ZipArchive archive;
+         try
+         {
+            archive = new(_stream2, mode, leaveOpen: true, Encoding.UTF8);
+         }
+         catch (InvalidDataException ex)
+         {
+            throw new CorruptedSourceException("Vault file is not a valid archive.", ex);
+         }
+
+         if (mode == ZipArchiveMode.Read
+            && _stream2.Length > 0)
+         {
+            _ensureZipEntriesWithinBudget(archive);
+         }
+
+         return archive;
+      }
+
+      private void _ensureArchiveSizeWithinBudget()
+      {
+         if (_stream2.Length > ResourceBudgets.MaxArchiveBytes)
+         {
+            throw new CorruptedSourceException(
+               $"Vault archive exceeds the maximum of {ResourceBudgets.MaxArchiveBytes} bytes.");
+         }
+      }
+
+      private static void _ensureZipEntriesWithinBudget(ZipArchive archive)
+      {
+         if (archive.Entries.Count > ResourceBudgets.MaxZipEntries)
+         {
+            throw new CorruptedSourceException(
+               $"Vault archive has {archive.Entries.Count} entries; at most {ResourceBudgets.MaxZipEntries} are allowed.");
+         }
+
+         foreach (ZipArchiveEntry entry in archive.Entries)
+         {
+            if (!ResourceBudgets.IsAllowedZipEntryName(entry.FullName))
+            {
+               throw new CorruptedSourceException(
+                  $"Vault archive contains unexpected entry '{entry.FullName}'.");
+            }
+
+            if (entry.CompressedLength > ResourceBudgets.MaxEntryStoredBytes
+               || entry.Length > ResourceBudgets.MaxEntryStoredBytes)
+            {
+               throw new CorruptedSourceException(
+                  $"Vault entry '{entry.FullName}' exceeds the maximum stored size.");
+            }
+         }
+      }
+
+      private static void _ensureAllowedEntryName(string fileEntry)
+      {
+         if (!ResourceBudgets.IsAllowedZipEntryName(fileEntry))
+         {
+            throw new ArgumentException(
+               $"ZIP entry name '{fileEntry}' is not an allowed vault entry.",
+               nameof(fileEntry));
+         }
       }
 
       private bool _entryExists(string fileEntry)
@@ -169,6 +329,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             or FormatException
             or ObjectDisposedException
             or IOException
+            or InvalidDataException
             or DecoderFallbackException)
          {
             throw new CorruptedSourceException("Compressed payload could not be decoded.", ex);
@@ -179,27 +340,46 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // keyed reads need to distinguish "onion not finished yet" from corruption.
       private static string _decompressStringCore(string compressedText)
       {
+         if (compressedText.Length > ResourceBudgets.MaxEntryStoredBytes)
+         {
+            throw new InvalidDataException(
+               $"Compressed payload exceeds the maximum of {ResourceBudgets.MaxEntryStoredBytes} bytes.");
+         }
+
          byte[] bytes = Convert.FromBase64String(compressedText);
+         if (bytes.LongLength > ResourceBudgets.MaxEntryStoredBytes)
+         {
+            throw new InvalidDataException(
+               $"Decoded payload exceeds the maximum of {ResourceBudgets.MaxEntryStoredBytes} bytes.");
+         }
+
          using MemoryStream msi = new(bytes);
          using MemoryStream mso = new();
-         using (GZipStream gs = new(msi, CompressionMode.Decompress))
+         try
          {
-            gs.CopyTo(mso);
+            using GZipStream gs = new(msi, CompressionMode.Decompress);
+            ResourceBudgets.CopyBounded(gs, mso, ResourceBudgets.MaxEntryDecodedBytes);
          }
+         catch (InvalidDataException ex) when (ex.Message.Contains("exceeds the maximum", StringComparison.Ordinal))
+         {
+            // Size ceiling from CopyBounded — not a progressive-login soft miss.
+            throw new CorruptedSourceException("Decompressed payload exceeds size limits.", ex);
+         }
+
          return Encoding.UTF8.GetString(mso.ToArray());
       }
 
       private string _readContent(string fileEntry, string[] passkeys)
       {
+         _ensureAllowedEntryName(fileEntry);
+
          using ZipArchive archive = _openArchive(ZipArchiveMode.Read);
 
          ZipArchiveEntry zipEntry = archive.GetEntry(fileEntry)
             ?? throw new FileNotFoundException($"The file entry '{fileEntry}' not found in the archive {FilePath}.", $"{FilePath}/{fileEntry}");
 
          using Stream stream = zipEntry.Open();
-         using StreamReader reader = new(stream, Encoding.UTF8);
-
-         string content = reader.ReadToEnd();
+         string content = ResourceBudgets.ReadUtf8Bounded(stream, ResourceBudgets.MaxEntryStoredBytes);
 
          // Inverse of write: decrypt (when keyed) then decompress. Compression
          // runs on plaintext so GZip actually shrinks JSON; ciphertext would not.
@@ -222,18 +402,23 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             or FormatException
             or ObjectDisposedException
             or IOException
+            or InvalidDataException
             or DecoderFallbackException)
          {
             // Layers peeled cleanly but the payload is not valid gzip yet: either
             // more passkeys are required (progressive login) or the inner bytes
             // are junk. Login treats this as a soft miss; outer AEAD failures
             // already surfaced as CorruptedSourceException / WrongPasswordException.
+            // Oversized decoded payloads throw CorruptedSourceException from
+            // _decompressStringCore and are not converted here.
             throw new IncompleteOnionException("Decrypted payload is not a finished vault entry yet.", ex);
          }
       }
 
       private void _writeContent(string content, string fileEntry, string[] passkeys)
       {
+         _ensureAllowedEntryName(fileEntry);
+
          // Compress-then-encrypt: GZip the JSON first, then (optionally) wrap
          // the compressed payload in the symmetric onion. Encrypting first
          // would leave GZip with high-entropy input and almost no size gain.
@@ -247,6 +432,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // leave trailing garbage when the archive shrinks, and a crash mid-
          // rewrite can leave a half-updated .pku with no intact predecessor.
          byte[] updated = _buildArchive(fileEntry, payload);
+         if (updated.LongLength > ResourceBudgets.MaxArchiveBytes)
+         {
+            throw new CorruptedSourceException(
+               $"Vault archive would exceed the maximum of {ResourceBudgets.MaxArchiveBytes} bytes.");
+         }
+
          _commitArchiveAtomically(updated);
       }
 
@@ -278,10 +469,16 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                      continue;
                   }
 
+                  if (!ResourceBudgets.IsAllowedZipEntryName(entry.FullName))
+                  {
+                     throw new CorruptedSourceException(
+                        $"Vault archive contains unexpected entry '{entry.FullName}'.");
+                  }
+
                   ZipArchiveEntry copy = outArchive.CreateEntry(entry.FullName);
                   using Stream source = entry.Open();
                   using Stream destination = copy.Open();
-                  source.CopyTo(destination);
+                  ResourceBudgets.CopyBounded(source, destination, ResourceBudgets.MaxEntryStoredBytes);
                }
             }
 
@@ -295,11 +492,13 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          return output.ToArray();
       }
 
+      private static readonly Encoding _utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
       private static void _writeZipEntry(ZipArchive archive, string fileEntry, string payload)
       {
          ZipArchiveEntry entry = archive.CreateEntry(fileEntry);
          using Stream stream = entry.Open();
-         using StreamWriter writer = new(stream, Encoding.UTF8);
+         using StreamWriter writer = new(stream, _utf8NoBom);
          writer.Write(payload);
       }
 
@@ -309,10 +508,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // never a torn ZipArchive.Update. The handle is reacquired immediately
       // afterwards; the unlocked window is only the replace itself. On Windows
       // that window races with AV/indexers, so the move is retried; if it still
-      // cannot replace, we fall back to an in-place rewrite under a reacquired
-      // handle (still truncates correctly via SetLength).
+      // cannot replace, Save fails and the temp sibling is left for recovery
+      // (no in-place rewrite of the live .pku).
       private void _commitArchiveAtomically(ReadOnlySpan<byte> archiveBytes)
       {
+         _ensurePathStillOurs();
+
          string directory = Path.GetDirectoryName(FilePath) is { Length: > 0 } dir
             ? dir
             : ".";
@@ -322,6 +523,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             $"{Path.GetFileName(FilePath)}.{Guid.NewGuid():N}.tmp");
 
          byte[] payload = archiveBytes.ToArray();
+         bool keepTempForRecovery = false;
 
          try
          {
@@ -346,22 +548,33 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             {
                tempPath = string.Empty;
                _stream = _openExistingWithRetries(path);
+               _rememberPathIdentity();
             }
             else
             {
-               // Move kept failing (typically a transient scanner lock). Prefer
-               // a successful in-place commit over failing the whole Save: the
-               // temp file still holds a complete archive if we crash mid-write.
-               System.Diagnostics.Trace.TraceWarning(
-                  $"Atomic replace of '{path}' failed after retries; falling back to in-place rewrite.");
+               keepTempForRecovery = true;
 
-               _stream = _openExistingWithRetries(path);
-               _rewriteInPlace(payload);
+               try
+               {
+                  _stream = _openExistingWithRetries(path);
+               }
+               catch (Exception ex)
+                  when (ex is IOException
+                  or UnauthorizedAccessException
+                  or SecurityException)
+               {
+                  System.Diagnostics.Trace.TraceWarning(
+                     $"Could not reopen '{path}' after failed atomic replace: {ex}");
+               }
+
+               throw new IOException(
+                  $"Could not atomically replace '{path}' after retries. A complete archive was left at '{tempPath}'.");
             }
          }
          finally
          {
-            if (tempPath.Length != 0
+            if (!keepTempForRecovery
+               && tempPath.Length != 0
                && File.Exists(tempPath))
             {
                try
@@ -382,15 +595,6 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                }
             }
          }
-      }
-
-      private void _rewriteInPlace(ReadOnlySpan<byte> archiveBytes)
-      {
-         FileStream stream = _stream2;
-         stream.Position = 0;
-         stream.Write(archiveBytes);
-         stream.SetLength(archiveBytes.Length);
-         stream.Flush(flushToDisk: true);
       }
 
       private static bool _tryReplaceWithRetries(string tempPath, string path)

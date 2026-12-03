@@ -4,7 +4,7 @@
 
 * **Windows 10** (1809 / build 18362) or later for the WPF client
 * **.NET 10 SDK** only if you build from source (release zips are self-contained)
-* **Linux** can build Interfaces + Utils + Core (`Upsilon.Apps.Passkey.Linux.slnx`) — there is no official Linux GUI
+* **Linux** can build Interfaces + Utils + Core + Presentation and their tests (`Upsilon.Apps.Passkey.Linux.slnx`) — there is no official Linux GUI
 
 ## Install a release
 
@@ -24,7 +24,7 @@ cd Upsilon.Apps.Passkey
 dotnet build Upsilon.Apps.Passkey.Windows.slnx
 dotnet run --project GUI/WPF
 
-# Linux: Interfaces + Utils + Core
+# Linux: Interfaces + Utils + Core + Presentation, with their tests
 dotnet build Upsilon.Apps.Passkey.Linux.slnx
 ```
 
@@ -34,14 +34,14 @@ Run tests on Windows:
 dotnet test Upsilon.Apps.Passkey.Windows.slnx --settings coverage.runsettings
 ```
 
-See [[Testing and CI]] for coverage, GUI ViewModel filters, and workflows.
+See [[Testing and CI]] for coverage, the shared ViewModel tests (`UnitTests/Presentation`), and workflows.
 
 ## First vault in the WPF client
 
 Concrete flow:
 
 1. Run `dotnet run --project GUI/WPF`.
-2. Create a user (`Ctrl+N`). Choose a username and **ordered passkeys**. One passkey is allowed (Core raises `InsufficientPasskeys` until you have at least two); two or more make a real multi-factor onion.
+2. Create a user (`Ctrl+N`). Choose a username and **ordered passkeys**. Before the vault is written you re-type those credentials (`CredentialsConfirmationView`). One passkey is allowed (Core raises `InsufficientPasskeys` until you have at least two); two or more make a real multi-factor onion.
 3. The file is created under **Default database directory** (App Settings; default `<exe>/raw`) as `{GetHash(username)}.pku`. You can decline that folder and pick another path. `GetHash` is fast SHA-512, Base64 with `/` replaced by `-`.
 4. Close the app, or wait for auto-logout.
 5. Reopen with `Ctrl+O`, or pass the `.pku` path as the **first command-line argument**. Opening by username alone looks under **Default database directory** (same setting as create) — use `Ctrl+O` if you stored the vault elsewhere.

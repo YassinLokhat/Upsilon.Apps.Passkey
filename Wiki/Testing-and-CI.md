@@ -2,59 +2,68 @@
 
 ## Automated tests
 
-The `UnitTests` project covers Core and Utils (crypto, vault lifecycle, import/export, persistence, models) and GUI ViewModels (`UnitTests/Gui/`) through a replaceable `AppServices` seam and fakes (session, dialogs, clipboard). It references the WPF app and therefore uses a **Windows** TFM.
+Three test projects:
 
-There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, global hotkeys, and themed confirmation dialogs (`ThemedMessageBoxView`) stay on the [[WPF Client]] manual smoke list.
+| Project | TFM | Scope |
+| ------- | --- | ----- |
+| `UnitTests/Multiplateform/` | `net10.0` | Core + Utils (vault lifecycle, import/export, crypto, models). Asserts structured activity fields via `ExpectedActivity` — not localized UI strings. |
+| `UnitTests/Presentation/` | `net10.0` | Shared Presentation ports, services and ViewModels used by the GUI host, including localized activity messages (`ActivityViewModelMessageTests`). Runs in the Windows and Linux workflows. |
+| `UnitTests/Windows/` | `net10.0-windows` | WPF host code only: theme service, `{loc:Loc}` extension, language delivery to open windows. |
+
+There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard shortcuts, and themed confirmation dialogs (`ThemedMessageBoxView`) stay on the [[WPF Client]] manual smoke list.
 
 ### Activity log assertions
 
-Import/export and persistence tests compare localized activity lines via `UnitTestsHelper.LastActivitiesShouldMatch`, which renders through `ActivityViewModel` (the same path as the WPF Activities grid). Prefer `UnitTestsHelper.FormatImportFailed` / `FormatExportFailed` / `FormatDatabaseSaved` (and related helpers) instead of hard-coded English strings. Alert waits use `WaitForAlertKind` / `WaitForAlerts` (event-driven); avoid `Thread.Sleep` polling.
+Multiplateform tests compare `IActivity` fields with `UnitTestsHelper.LastActivitiesShouldMatch` and `ExpectedActivity` factories (`ImportFailed`, `DatabaseSaved`, `ItemUpdated`, …). The WPF localization tests that need the Activities-grid message path use `ActivityAssertHelper` (same templates as `ActivityViewModel`). Alert waits use `WaitForAlertKind` / `WaitForAlerts` (event-driven); avoid `Thread.Sleep` polling.
 
 ### Naming conventions
 
 - Models/Utils tests: `*UnitTests` classes and `CaseNN_…` method names.
-- GUI tests: `*Tests` classes, descriptive method names, `[TestInitialize]` / `[TestCleanup]` via `GuiTestServices`.
-- `TestDatabaseGenerator` is a manual fixture tool (not a `[TestMethod]` in the CI suite).
+- GUI tests: `*Tests` classes, descriptive method names, `[TestInitialize]` / `[TestCleanup]` via `ViewModelTestServices` (Presentation) or `GuiTestServices` (WPF host).
+- `TestDatabaseGenerator` is a `[TestMethod]` in Multiplateform (`GenerateNewDatabase`); it writes a sample vault under the test output and runs with `dotnet test` on Windows and Linux CI.
 
 ```bash
 dotnet test Upsilon.Apps.Passkey.Windows.slnx --settings coverage.runsettings
-dotnet test Upsilon.Apps.Passkey.Windows.slnx --filter "FullyQualifiedName~UnitTests.Gui"
+dotnet test Upsilon.Apps.Passkey.Linux.slnx
+dotnet test UnitTests/Presentation/UnitTests.Presentation.csproj
+dotnet test Upsilon.Apps.Passkey.Windows.slnx --filter "FullyQualifiedName~UnitTests.Windows.Gui"
 ```
 
 ### Coverage
 
-`coverage.runsettings` measures **Core only** (the vault assembly). Utils (crypto, password factory) is a separate assembly and is not in that gate. The WPF assembly is excluded. Windows CI fails the build if line coverage of `Upsilon.Apps.Passkey.Core` drops below **90%**. Do not lower that gate without an explicit discussion in the pull request.
+`coverage.runsettings` measures **Core** (the vault assembly) and **Presentation** (the host-agnostic ViewModels shared by the clients). Utils (crypto, password factory) is a separate assembly and is not in that gate. The WPF assembly is excluded. Windows and Linux CI fail the build if line coverage of `Upsilon.Apps.Passkey.Core` **or** of `Upsilon.Apps.Passkey.GUI.Presentation` drops below **90%**: the threshold applies to each assembly on its own, so one cannot hide the other. Each test project writes its own Cobertura report, so the gate (`scripts/Test-Coverage.ps1`) merges them: a line counts as covered when any test project covers it. Do not lower that gate without an explicit discussion in the pull request.
 
-Locally, `run_code_coverage.bat` (and Windows CI) write TRX / Cobertura output under `_testResult/` (gitignored). The same path is set in `coverage.runsettings` (`<ResultsDirectory>`). `UnitTests.csproj` sets `RunSettingsFilePath` to that file so Visual Studio Test Explorer and a plain `dotnet test` on the test project pick it up without a manual menu selection.
+Locally, `run_code_coverage.bat` (and Windows CI) write TRX / Cobertura output under `_testResult/` (gitignored). The same path is set in `coverage.runsettings` (`<ResultsDirectory>`). All three test projects set `RunSettingsFilePath` to that file so Visual Studio Test Explorer and a plain `dotnet test` pick it up without a manual menu selection.
 
-Linux CI builds Interfaces + Utils + Core. The workflow still runs `dotnet test` on `Upsilon.Apps.Passkey.Linux.slnx`, but that solution has no test projects, so the step is effectively a no-op.
+Linux CI builds Interfaces + Utils + Core + Presentation, runs the Multiplateform and Presentation tests on `Upsilon.Apps.Passkey.Linux.slnx`, and enforces the same **90%** Core and Presentation coverage gates.
 
 ## GitHub Actions
 
-Windows and Linux build workflows run on push to `master` and on pull requests. CodeQL runs on **every** push (any branch) plus a weekly schedule (not on pull requests). A **Release** workflow runs when a version tag is pushed:
+Windows and Linux build workflows run on push to `master` and on pull requests. CodeQL runs on **every** push (any branch) plus a weekly schedule (not on pull requests). `release.yml` publishes a GitHub Release for each component tag (see [Cutting a GitHub Release](#cutting-a-github-release)).
 
 | Workflow | What it does |
 | -------- | ------------ |
-| `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core line-coverage gate** |
-| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core); `dotnet test` with no test projects |
-| `.github/workflows/codeql.yml` | CodeQL on a Release build of production projects (tests excluded); weekly scan as well; SARIF filtered for `bin`/`obj`/`*.g.cs` |
-| `.github/workflows/release.yml` | On `interfaces\|utils\|core\|wpf-v*.*.*` tags (legacy `v*` = WPF): sync check, Release build, tests, pack/publish via `scripts/Sync-Versions.ps1`, GitHub Release with dependency notes |
+| `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core + Presentation line-coverage gates** |
+| `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Multiplateform + Presentation tests); `dotnet test` with the **90% Core + Presentation line-coverage gates** |
+| `.github/workflows/release.yml` | On `interfaces-v*`, `utils-v*`, `core-v*` and `wpf-v*` tags: checks the tag against `versions.json`, versions check, Release build + tests of `Upsilon.Apps.Passkey.Windows.slnx`, `Sync-Versions.ps1 -PublishOnly` for that component, then `gh release create` with the assets and their `.sha256` |
+| `.github/workflows/codeql.yml` | CodeQL on a Release build of production projects (test projects removed from the solution for the trace); weekly scan; SARIF filtered for `bin`/`obj`/`*.g.cs` |
+| `.github/workflows/publish-wiki.yml` | On `Wiki/**` changes to `master`: publish the `Wiki/` folder to the GitHub Wiki |
 
 ### Cutting a GitHub Release
 
 1. Edit [`versions.json`](https://github.com/YassinLokhat/Upsilon.Apps.Passkey/blob/master/versions.json) (version and dependency ranges for the packages you ship).
 2. Run `.\scripts\Sync-Versions.ps1 -SyncOnly` and commit the updated `.csproj` / docs.
 3. Merge to `master` and wait for Windows / Linux / CodeQL to pass.
-4. Tag **each** package you ship and push the tags:
+4. Tag **each** package you ship and push the tags; `release.yml` creates each GitHub Release:
 
 ```bash
-git checkout master
-git pull
-git tag wpf-v1.1.0
-git push origin wpf-v1.1.0
+# Examples — use the versions from versions.json
+git tag interfaces-v2.1.0 && git push origin interfaces-v2.1.0
+git tag core-v2.1.0 && git push origin core-v2.1.0
+git tag wpf-v2.1.0 && git push origin wpf-v2.1.0
 ```
 
-The tag must match `versions.json` for that component. A `-` suffix marks the GitHub Release as a prerelease. Do not reuse a tag: `gh release create` will fail if that release already exists.
+The tag should match `versions.json` for that component. A `-` suffix can mark a GitHub Release as a prerelease. Do not reuse a tag.
 
 WPF assets are named `Upsilon.Apps.Passkey.GUI.WPF-{version}-win-x64.zip` (not a generic Passkey zip). Library releases attach a `.nupkg`. Each Release notes file lists dependency ranges from `versions.json`.
 
@@ -62,12 +71,12 @@ Local dry-run (all shippable packages into `_artifacts/`): `.\scripts\Sync-Versi
 
 See [`CONTRIBUTING.md`](https://github.com/YassinLokhat/Upsilon.Apps.Passkey/blob/master/CONTRIBUTING.md#cutting-a-release).
 
-Dependabot is configured for the **.NET SDK** only (`dotnet-sdk` ecosystem). Test NuGet packages (MSTest, FluentAssertions) are not auto-bumped.
+Dependabot is configured for the **`github-actions`** ecosystem only (pinned workflow SHAs). Test NuGet packages (MSTest, FluentAssertions) are not auto-bumped.
 
 ## What a change should add
 
-* Tests for Core/Utils behaviour you change (crypto, vault lifecycle, import/export, alerts, persistence)
-* ViewModel tests when you change GUI logic that already sits behind `AppServices`
+* Tests for Core/Utils behaviour you change (crypto, vault lifecycle, import/export, alerts, persistence) — prefer Multiplateform when OS-independent
+* ViewModel tests when you change GUI logic in `GUI/Presentation` (Presentation test project); the Windows test project is only for WPF host code
 * README / SECURITY.md / `Wiki/` updates when you change a public contract, a threat-model assumption, or a user-visible security behaviour
 
 See [[Contributing]].

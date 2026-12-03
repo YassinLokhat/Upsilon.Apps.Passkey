@@ -47,7 +47,13 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
             ? MemoryMappedFileAccess.ReadWrite
             : MemoryMappedFileAccess.Read;
 
-         _file = new FileStream(path, FileMode.Open, fileAccess, FileShare.Read);
+         // Writable opens must be exclusive: on Windows FileShare.Read already
+         // denies a second ReadWrite handle, but on Unix any non-None share maps
+         // to flock(LOCK_SH), so two FileShare.Read opens would both succeed and
+         // Update could mutate bits under a live query mapping. FileShare.None →
+         // LOCK_EX (same idea as the vault .pku.lock). Read-only Open stays shared.
+         FileShare share = writable ? FileShare.None : FileShare.Read;
+         _file = new FileStream(path, FileMode.Open, fileAccess, share);
          MemoryMappedFile? mmf = null;
          MemoryMappedViewAccessor? accessor = null;
          try
@@ -124,7 +130,44 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
       /// </summary>
       internal static bool TryReadBuiltUtc(string path, out DateTime builtUtc)
       {
-         builtUtc = default;
+         if (!_tryReadHeader(path, out Header header))
+         {
+            builtUtc = default;
+            return false;
+         }
+
+         builtUtc = header.BuiltUtc;
+         return true;
+      }
+
+      /// <summary>
+      /// Reads capacity / bit-count / hash-function count from the <c>.pkbf</c>
+      /// header without mapping the bit array.
+      /// </summary>
+      internal static bool TryReadSizing(
+         string path,
+         out ulong capacity,
+         out ulong bitCount,
+         out int hashFunctions)
+      {
+         capacity = 0;
+         bitCount = 0;
+         hashFunctions = 0;
+
+         if (!_tryReadHeader(path, out Header header))
+         {
+            return false;
+         }
+
+         capacity = header.Capacity;
+         bitCount = header.BitCount;
+         hashFunctions = header.HashFunctions;
+         return true;
+      }
+
+      private static bool _tryReadHeader(string path, out Header header)
+      {
+         header = default;
 
          if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
          {
@@ -139,7 +182,7 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
                return false;
             }
 
-            builtUtc = _readHeader(file).BuiltUtc;
+            header = _readHeader(file);
             return true;
          }
          catch (Exception ex)

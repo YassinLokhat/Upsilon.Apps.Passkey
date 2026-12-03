@@ -1,7 +1,16 @@
 <Solution>
-  <Project Path="Core/Upsilon.Apps.Passkey.Core.csproj" />
-  <Project Path="GUI/WPF/Upsilon.Apps.Passkey.GUI.WPF.csproj" />
-  <Project Path="Interfaces/Upsilon.Apps.Passkey.Interfaces.csproj" />
-  <Project Path="UnitTests/UnitTests.csproj" />
-  <Project Path="Utils/Upsilon.Apps.Passkey.Utils.csproj" />
+  <Folder Name="/Multiplateform/">
+    <Project Path="Interfaces/Upsilon.Apps.Passkey.Interfaces.csproj" />
+    <Project Path="Utils/Upsilon.Apps.Passkey.Utils.csproj" />
+    <Project Path="Core/Upsilon.Apps.Passkey.Core.csproj" />
+  </Folder>
+  <Folder Name="/UnitTests/">
+    <Project Path="UnitTests/Multiplateform/UnitTests.Multiplateform.csproj" />
+    <Project Path="UnitTests/Presentation/UnitTests.Presentation.csproj" />
+    <Project Path="UnitTests/Windows/UnitTests.Windows.csproj" />
+  </Folder>
+  <Folder Name="/GUI/">
+    <Project Path="GUI/Presentation/Upsilon.Apps.Passkey.GUI.Presentation.csproj" />
+    <Project Path="GUI/WPF/Upsilon.Apps.Passkey.GUI.WPF.csproj" />
+  </Folder>
 </Solution>
