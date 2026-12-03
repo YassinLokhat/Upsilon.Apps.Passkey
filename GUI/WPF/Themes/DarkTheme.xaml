@@ -69,4 +69,17 @@
     <Color x:Key="Glow.WarningColor">#F5B83D</Color>
     <sys:Double x:Key="Glow.WarningStrength">0.30</sys:Double>
     <sys:Double x:Key="CoreGlowOpacity">0.22</sys:Double>
+
+    <!-- Accent choices (App Settings), as each one paints in this theme: soft
+         tints that keep the dark AccentForegroundBrush readable on them and
+         read as text on every layer. Red, amber and green are left to danger,
+         warning and success. ThemeService paints the chosen one into the mint
+         resources above (AccentBrush, AccentSoftBrush, ChangedBrush,
+         EditedBorderBrush, Glow.SoftColor); each keeps its own opacity. -->
+    <SolidColorBrush x:Key="AccentChoice.Mint" Color="#6EE7C8"/>
+    <SolidColorBrush x:Key="AccentChoice.Sky" Color="#7DD3FC"/>
+    <SolidColorBrush x:Key="AccentChoice.Blue" Color="#9DB2FF"/>
+    <SolidColorBrush x:Key="AccentChoice.Violet" Color="#C9A7FF"/>
+    <SolidColorBrush x:Key="AccentChoice.Pink" Color="#F9A8D4"/>
+    <SolidColorBrush x:Key="AccentChoice.Lime" Color="#C1EB7A"/>
 </ResourceDictionary>

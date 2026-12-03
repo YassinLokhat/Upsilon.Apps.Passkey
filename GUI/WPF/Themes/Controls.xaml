@@ -652,6 +652,110 @@
         </Setter>
     </Style>
 
+    <!-- Accent picker (App Settings): a row of round swatches, one per accent
+         choice, each in the colour it paints in the current theme
+         (helper:AccentSwatch). Hover shows a faint ring and the chosen swatch a
+         ring in the text colour, which reads around every swatch; both fade
+         like the list rows. Keyboard focus draws the usual 1 px accent ring,
+         round here; arrow keys move the choice. -->
+    <Style x:Key="AccentSwatchFocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Ellipse Margin="-2"
+                             Stroke="{DynamicResource AccentBrush}"
+                             StrokeThickness="1"
+                             SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="AccentSwatchItem" TargetType="ListBoxItem">
+        <Setter Property="Margin" Value="0,0,4,0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="ToolTip" Value="{Binding DisplayName}"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AccentSwatchFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid Width="30"
+                          Height="30"
+                          Background="Transparent"
+                          SnapsToDevicePixels="True">
+                        <Ellipse x:Name="hoverRing"
+                                 Stroke="{DynamicResource ForegroundBrush}"
+                                 StrokeThickness="2"
+                                 Opacity="0"/>
+                        <Ellipse x:Name="selectRing"
+                                 Stroke="{DynamicResource ForegroundBrush}"
+                                 StrokeThickness="2"
+                                 Opacity="0"/>
+                        <Ellipse Margin="5"
+                                 helper:AccentSwatch.Code="{Binding Code}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="hoverRing" Storyboard.TargetProperty="Opacity" To="0.35" Duration="{StaticResource Motion.Fast}" EasingFunction="{StaticResource Motion.EaseOut}"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="hoverRing" Storyboard.TargetProperty="Opacity" To="0" Duration="{StaticResource Motion.Fast}" EasingFunction="{StaticResource Motion.EaseOut}"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="selectRing" Storyboard.TargetProperty="Opacity" To="1" Duration="{StaticResource Motion.Fast}" EasingFunction="{StaticResource Motion.EaseOut}"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="selectRing" Storyboard.TargetProperty="Opacity" To="0" Duration="{StaticResource Motion.Fast}" EasingFunction="{StaticResource Motion.EaseOut}"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="AccentSwatchList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource AccentSwatchItem}"/>
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBox">
+                    <ItemsPresenter SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Tables: no vertical rules, subtle row separators, muted headers. -->
     <Style TargetType="DataGrid">
         <Setter Property="Background" Value="Transparent"/>

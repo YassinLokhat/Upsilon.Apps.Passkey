@@ -25,6 +25,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       /// </summary>
       public string Theme { get; set; } = ThemePreferences.SystemCode;
 
+      /// <summary>
+      /// Accent colour painted over the theme (<c>Mint</c>, <c>Sky</c>, <c>Blue</c>,
+      /// <c>Violet</c>, <c>Pink</c>, <c>Lime</c>; see <see cref="AccentPreferences"/>).
+      /// Machine-wide; not stored in the vault.
+      /// </summary>
+      public string Accent { get; set; } = AccentPreferences.DefaultCode;
+
       public const int DEFAULT_LOGIN_IDLE_TIMEOUT_SECONDS = 5;
 
       /// <summary>

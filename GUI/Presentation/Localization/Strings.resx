@@ -197,6 +197,9 @@
     <value>Theme:</value>
   </data>
   <data name="Label_UseAppTheme" xml:space="preserve"><value>Use application theme</value></data>
+  <data name="Label_Accent" xml:space="preserve">
+    <value>Accent color:</value>
+  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Browse</value>
   </data>
@@ -1078,6 +1081,24 @@ Opening it may expose the request on the network. Open anyway?</value>
   </data>
   <data name="EnumValue_Theme_Dark" xml:space="preserve">
     <value>Dark</value>
+  </data>
+  <data name="EnumValue_Accent_Mint" xml:space="preserve">
+    <value>Mint</value>
+  </data>
+  <data name="EnumValue_Accent_Sky" xml:space="preserve">
+    <value>Sky blue</value>
+  </data>
+  <data name="EnumValue_Accent_Blue" xml:space="preserve">
+    <value>Blue</value>
+  </data>
+  <data name="EnumValue_Accent_Violet" xml:space="preserve">
+    <value>Violet</value>
+  </data>
+  <data name="EnumValue_Accent_Pink" xml:space="preserve">
+    <value>Pink</value>
+  </data>
+  <data name="EnumValue_Accent_Lime" xml:space="preserve">
+    <value>Lime</value>
   </data>
   <data name="EnumValue_FollowApp" xml:space="preserve">
     <value>Same as application</value>

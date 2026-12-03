@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.IO;
 using System.Security;
 using System.Windows;
+using System.Windows.Media;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -10,13 +11,31 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 {
    /// <summary>
    /// Resolves the effective UI theme (app default, optional user override,
-   /// System → OS light/dark) and swaps the color resource dictionary.
+   /// System → OS light/dark), swaps the color resource dictionary and paints the
+   /// accent chosen in App Settings over it.
    /// </summary>
    internal static class ThemeService
    {
       public const string SystemCode = ThemePreferences.SystemCode;
       public const string LightCode = ThemePreferences.LightCode;
       public const string DarkCode = ThemePreferences.DarkCode;
+
+      /// <summary>
+      /// Key prefix of the accent choices in the theme dictionaries: each theme
+      /// gives every <see cref="AccentPreferences"/> code its own colour
+      /// (<c>AccentChoice.Mint</c>, <c>AccentChoice.Sky</c>, …).
+      /// </summary>
+      public const string AccentChoicePrefix = "AccentChoice.";
+
+      /// <summary>
+      /// Theme brushes painted with the accent. Each keeps the opacity its theme
+      /// gives it (full, a soft fill, a faint tint, a half-strength border) and
+      /// takes the colour of the chosen accent.
+      /// </summary>
+      private static readonly string[] _accentBrushKeys = ["AccentBrush", "AccentSoftBrush", "ChangedBrush", "EditedBorderBrush"];
+
+      /// <summary>The glow colour (a <see cref="Color"/>, not a brush) painted with the accent.</summary>
+      private const string ACCENT_GLOW_KEY = "Glow.SoftColor";
 
       /// <summary>
       /// Theme preferences the client knows how to apply. Order is display order
@@ -38,6 +57,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 
       public static bool IsDarkAppearance
          => string.Equals(CurrentAppearance, DarkCode, StringComparison.OrdinalIgnoreCase);
+
+      /// <summary>
+      /// Accent painted over the theme (an <see cref="AccentPreferences"/> code):
+      /// the Strata mint until <see cref="ApplyAccent"/> chooses another.
+      /// </summary>
+      public static string CurrentAccent { get; private set; } = AccentPreferences.DefaultCode;
 
       /// <summary>
       /// Test seam for "same as system". Production reads
@@ -150,6 +175,64 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
       }
 
       /// <summary>
+      /// Paints <paramref name="accent"/> over the current theme (an unknown code
+      /// paints the default accent). Before the first <see cref="Apply"/> it is
+      /// only kept: that first paint uses it.
+      /// </summary>
+      /// <returns><see langword="true"/> when the accent changed.</returns>
+      public static bool ApplyAccent(string? accent)
+      {
+         string code = AccentPreferences.GetCodeOrDefault(accent);
+         if (string.Equals(CurrentAccent, code, StringComparison.Ordinal))
+         {
+            return false;
+         }
+
+         CurrentAccent = code;
+         if (CurrentAppearance.Length > 0)
+         {
+            // Same path as a theme change: the dictionary is swapped with the
+            // accent painted in, open windows crossfade and get notified.
+            _ = Apply(CurrentPreference, forceRefresh: true);
+         }
+
+         return true;
+      }
+
+      /// <summary>Theme dictionary key holding the colour of the accent choice <paramref name="accent"/>.</summary>
+      public static string AccentChoiceKey(string accent) => AccentChoicePrefix + accent;
+
+      /// <summary>
+      /// Paints <paramref name="accent"/> into a theme dictionary: every accent
+      /// resource takes the colour that theme gives the choice, keeping its own
+      /// opacity. A dictionary without that choice is left as it is.
+      /// </summary>
+      internal static void PaintAccent(ResourceDictionary colors, string accent)
+      {
+         ArgumentNullException.ThrowIfNull(colors);
+
+         if (colors[AccentChoiceKey(accent)] is not SolidColorBrush { Color: Color choice })
+         {
+            return;
+         }
+
+         foreach (string key in _accentBrushKeys)
+         {
+            if (colors[key] is SolidColorBrush brush)
+            {
+               SolidColorBrush painted = new(Color.FromArgb(brush.Color.A, choice.R, choice.G, choice.B));
+               painted.Freeze();
+               colors[key] = painted;
+            }
+         }
+
+         if (colors[ACCENT_GLOW_KEY] is Color glow)
+         {
+            colors[ACCENT_GLOW_KEY] = Color.FromArgb(glow.A, choice.R, choice.G, choice.B);
+         }
+      }
+
+      /// <summary>
       /// Drops the OS theme listener. Call from application exit.
       /// </summary>
       public static void Shutdown()
@@ -207,6 +290,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
          {
             Source = new Uri($"pack://application:,,,/Themes/{file}", UriKind.Absolute),
          };
+         PaintAccent(colors, CurrentAccent);
 
          void swap()
          {

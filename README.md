@@ -21,7 +21,7 @@ independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.jso
 *   **Password generation**: CSPRNG over a configurable alphabet
 *   **Leak detection**: opt-in Have I Been Pwned checks, then XposedOrNot failover, then an optional local HIBP Bloom filter (k-anonymity / offline; see [SECURITY.md](SECURITY.md))
 *   **Import / Export**: plaintext JSON (settings + services) or CSV (services only; import accepts comma- or tab-delimited)
-*   **WPF client** (Windows): System / Light / Dark theme, QR codes, copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P), auto-logout, clipboard cleaning
+*   **WPF client** (Windows): System / Light / Dark theme with a choice of accent colors, QR codes, copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P), auto-logout, clipboard cleaning
 
 **Architecture**
 ----------------
@@ -886,6 +886,9 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 *   **Theme**: App Settings default (`System` / `Light` / `Dark`, stored in
     `config.json`); each vault user can override it. `System` follows Windows
     light/dark. Light and dark WPF dictionaries plus matching immersive title bars.
+    The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`, `Pink`, `Lime`;
+    `Accent` in `config.json`) is an App Settings choice for the whole application,
+    with its own tone in each theme.
 *   **Logs**: rolling daily files under `%LocalAppData%\Passkey\logs`.
 
 **Testing**

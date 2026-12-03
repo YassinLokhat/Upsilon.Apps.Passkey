@@ -182,6 +182,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_UseAppLanguage => Get(nameof(Label_UseAppLanguage));
       public static string Label_Theme => Get(nameof(Label_Theme));
       public static string Label_UseAppTheme => Get(nameof(Label_UseAppTheme));
+      public static string Label_Accent => Get(nameof(Label_Accent));
       public static string Label_Length => Get(nameof(Label_Length));
       public static string Label_LimitActivityHistory => Get(nameof(Label_LimitActivityHistory));
       public static string Label_LimitPasswordHistory => Get(nameof(Label_LimitPasswordHistory));
@@ -471,6 +472,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string EnumValue_Theme_System => Get(nameof(EnumValue_Theme_System));
       public static string EnumValue_Theme_Light => Get(nameof(EnumValue_Theme_Light));
       public static string EnumValue_Theme_Dark => Get(nameof(EnumValue_Theme_Dark));
+      public static string EnumValue_Accent_Mint => Get(nameof(EnumValue_Accent_Mint));
+      public static string EnumValue_Accent_Sky => Get(nameof(EnumValue_Accent_Sky));
+      public static string EnumValue_Accent_Blue => Get(nameof(EnumValue_Accent_Blue));
+      public static string EnumValue_Accent_Violet => Get(nameof(EnumValue_Accent_Violet));
+      public static string EnumValue_Accent_Pink => Get(nameof(EnumValue_Accent_Pink));
+      public static string EnumValue_Accent_Lime => Get(nameof(EnumValue_Accent_Lime));
       public static string EnumValue_ImportExportError_None => Get(nameof(EnumValue_ImportExportError_None));
       public static string EnumValue_ImportExportError_ImportFileNotAccessible => Get(nameof(EnumValue_ImportExportError_ImportFileNotAccessible));
       public static string EnumValue_ImportExportError_ImportFileTooLarge => Get(nameof(EnumValue_ImportExportError_ImportFileTooLarge));

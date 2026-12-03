@@ -30,6 +30,8 @@ Color brushes live in `GUI/WPF/Themes/DarkTheme.xaml` and `LightTheme.xaml` (sam
 
 Theme is an **app** setting (`config.json`, property `Theme`: `System`, `Light`, or `Dark`) under **App Settings**. Each vault user can **override** it under **User settings** (`ISettings.Theme`). Empty user theme = follow the app. `System` follows Windows `AppsUseLightTheme`. On login the client applies the effective theme; on logout it reverts to the app theme. If the effective preference is `System`, an OS light/dark change is applied live.
 
+The accent color is an **app** setting only (`config.json`, property `Accent`: `Mint` (default), `Sky`, `Blue`, `Violet`, `Pink`, or `Lime`; an unknown value falls back to `Mint`), picked from a row of swatches under **App Settings**. There is no per-user override. Each theme dictionary gives every choice its own color (`AccentChoice.<Code>`: soft tints in dark, deep tones in light, none less readable than the mint; red, amber and green stay with danger, warning and success). `ThemeService.ApplyAccent` paints the chosen color into `AccentBrush`, `AccentSoftBrush`, `ChangedBrush`, `EditedBorderBrush` and `Glow.SoftColor`, each keeping the opacity its theme gives it, and repaints open windows like a theme change. As with language and theme, a picked swatch is previewed at once; closing App Settings without saving restores the saved accent.
+
 Do not put UI strings in Core, Utils, or Interfaces. The vault persists **stable** data (enum member names, field names, `ISettings.FollowAppCode` = `app` when language/theme follow the application). The WPF client localizes at display time. Default service/account names (`Msg_NewServicePrefix`, `Msg_NewAccountPrefix`) are written in the current UI language.
 
 Account identifiers are typed in Interfaces (`IdentifierType` + `IIdentifier.Value`). WPF may show emoji **glyphs** beside a value (`IdentifierViewModel.TypeGlyphs`) for readability; those glyphs are **display-only** and are never stored in the vault, JSON export, or CSV. The services list filter bar has a glyph-only type ComboBox next to Identifiant (`IdentifierViewModel.FilterTypeChoices`, including All = `✳️` / `AllIdentifierType`); the selected type is UI-only and never persisted.
@@ -127,7 +129,7 @@ Under **App Settings** (`Ctrl+,`), section **Offline leak database**:
 * Closing the main window or vault services window (X / Alt+F4) while a build/update is running prompts Yes / No / Cancel: finish in the background after locking the vault, cancel and quit, or stay open. Logout / session timeout skip that prompt. Closing **App Settings** alone does not stop a run.
 * Delete the `.pkbf` and its sidecar explicitly.
 
-Preferences that *are* persisted (`Enabled`, quality preset, auto-update frequency, vault folder, login idle timeout, language, theme) live in application-level `config.json`, shared by all vault users — not stored in the `.pku`. Details: [[Security]].
+Preferences that *are* persisted (`Enabled`, quality preset, auto-update frequency, vault folder, login idle timeout, language, theme, accent color) live in application-level `config.json`, shared by all vault users — not stored in the `.pku`. Details: [[Security]].
 
 ## Alerts in the GUI
 
@@ -163,7 +165,7 @@ The GUI keeps the typed secret in `PasswordBox.SecurePassword` and reads it thro
 | -------- | ------ |
 | `Ctrl+O` | Open vault |
 | `Ctrl+N` | New user |
-| `Ctrl+,` | App Settings (language, theme, default vault folder, login idle timeout, offline leak database) |
+| `Ctrl+,` | App Settings (language, theme, accent color, default vault folder, login idle timeout, offline leak database) |
 | `Ctrl+P` | Password generator |
 | `Ctrl+Shift+L` | While the services window is open: copy the selected **identifier** to the clipboard |
 | `Ctrl+Shift+P` | Copy the selected **password** to the clipboard |

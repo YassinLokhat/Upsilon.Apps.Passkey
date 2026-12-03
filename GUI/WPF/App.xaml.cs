@@ -47,6 +47,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _ = AppInfo.ConfigFile;
          LanguageAwareNotify.Install();
          _ = LocalizationService.Apply(AppInfo.AppSettings.Language);
+         // Kept first, painted with the theme just below.
+         _ = ThemeService.ApplyAccent(AppInfo.AppSettings.Accent);
          _ = ThemeService.Apply(AppInfo.AppSettings.Theme);
 
          // Refresh an existing .pkbf only — never a first full build (too heavy).

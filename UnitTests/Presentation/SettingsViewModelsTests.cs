@@ -313,6 +313,90 @@ namespace UnitTests.Presentation
          ThemePreferences.GetOptionOrDefault("nope").Code.Should().Be(ThemePreferences.SystemCode);
       }
 
+      [TestMethod]
+      public void AccentOptions_StartWithTheMintDefault_AndUnknownCodesFallBackToIt()
+      {
+         AccentPreferences.Options.Select(o => o.Code).Should().Equal(
+            AccentPreferences.MintCode,
+            AccentPreferences.SkyCode,
+            AccentPreferences.BlueCode,
+            AccentPreferences.VioletCode,
+            AccentPreferences.PinkCode,
+            AccentPreferences.LimeCode);
+         AccentPreferences.DefaultCode.Should().Be(AccentPreferences.MintCode);
+         new AppSettings().Accent.Should().Be(AccentPreferences.DefaultCode);
+
+         AccentPreferences.GetCodeOrDefault(" violet ").Should().Be(AccentPreferences.VioletCode);
+         AccentPreferences.GetCodeOrDefault("nope").Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.GetCodeOrDefault(null).Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.GetOptionOrDefault("nope").Code.Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.Options.Should().OnlyContain(o => !string.IsNullOrWhiteSpace(o.DisplayName));
+      }
+
+      [TestMethod]
+      public void AppSettings_AccentIsPreviewedAtOnce_AndRevertedWhenClosedWithoutSaving()
+      {
+         FakeSettingsStore store = new();
+         AppServices.Settings = store;
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppSettingsViewModel vm = new();
+         vm.SelectedAccent.Code.Should().Be(AccentPreferences.DefaultCode);
+         theme.Accents.Should().BeEmpty("opening the dialog previews nothing");
+
+         vm.SelectedAccent = AccentPreferences.GetOptionOrDefault(AccentPreferences.VioletCode);
+         theme.Accents.Should().Equal(AccentPreferences.VioletCode);
+         store.Current.Accent.Should().Be(AccentPreferences.DefaultCode);
+
+         vm.EndPreview(saved: false);
+
+         theme.Accents.Should().Equal(AccentPreferences.VioletCode, AccentPreferences.DefaultCode);
+         store.Current.Accent.Should().Be(AccentPreferences.DefaultCode);
+         store.SaveCount.Should().Be(0);
+      }
+
+      [TestMethod]
+      public void AppSettings_AccentIsSaved_AndResetToTheDefault()
+      {
+         FakeSettingsStore store = new();
+         AppServices.Settings = store;
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppSettingsViewModel vm = new()
+         {
+            SelectedAccent = AccentPreferences.GetOptionOrDefault(AccentPreferences.PinkCode),
+         };
+         _ = vm.Save();
+         vm.EndPreview(saved: true);
+
+         store.Current.Accent.Should().Be(AccentPreferences.PinkCode);
+         theme.Accents[^1].Should().Be(AccentPreferences.PinkCode);
+
+         AppSettingsViewModel reopened = new();
+         reopened.SelectedAccent.Code.Should().Be(AccentPreferences.PinkCode);
+
+         reopened.Reset();
+
+         store.Current.Accent.Should().Be(AccentPreferences.DefaultCode);
+         reopened.SelectedAccent.Code.Should().Be(AccentPreferences.DefaultCode);
+         theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode);
+      }
+
+      private sealed class RecordingThemePlatform : IThemePlatform
+      {
+         public List<string> Themes { get; } = [];
+
+         public List<string> Accents { get; } = [];
+
+         public event EventHandler? SystemThemeChanged { add { } remove { } }
+
+         public void Apply(string themePreference) => Themes.Add(themePreference);
+
+         public void ApplyAccent(string accent) => Accents.Add(accent);
+      }
+
       private sealed class SilentLifecycle : IAppLifecycle
       {
          public event EventHandler? EnteredBackground { add { } remove { } }

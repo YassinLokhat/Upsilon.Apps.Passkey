@@ -48,10 +48,12 @@
                        IsEnabled="{Binding OfflineLeakFilterIdle}"
                        Click="_browseButton_Click"/>
             </Grid>
-            <!-- Language and theme on one row, the login reset on the next: in
-                 French the three labels do not fit one row next to readable boxes. -->
+            <!-- Language and theme on one row, the accent and the login reset on
+                 the next ones: in French the three labels do not fit one row next
+                 to readable boxes. -->
             <Grid>
                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/>
                </Grid.RowDefinitions>
@@ -75,7 +77,20 @@
                          SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
                          DisplayMemberPath="DisplayName"
                          IsEnabled="{Binding OfflineLeakFilterIdle}"/>
+               <!-- Accent: one swatch per choice, in the colour it paints in the
+                    current theme. Picking one shows it at once, like the theme;
+                    Save keeps it. -->
                <StackPanel Grid.Row="1"
+                           Grid.ColumnSpan="4"
+                           Orientation="Horizontal">
+                  <Label Content="{loc:Loc Label_Accent}"/>
+                  <ListBox Style="{StaticResource AccentSwatchList}"
+                           ItemsSource="{Binding Accents}"
+                           SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
+                           AutomationProperties.Name="{loc:Loc Label_Accent}"
+                           IsEnabled="{Binding OfflineLeakFilterIdle}"/>
+               </StackPanel>
+               <StackPanel Grid.Row="2"
                            Grid.ColumnSpan="4"
                            Orientation="Horizontal">
                 <Label Content="{loc:Loc Label_LoginIdleTimeout}"/>

@@ -6,6 +6,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <summary>Effective preference: <c>System</c>, <c>Light</c>, or <c>Dark</c>.</summary>
       void Apply(string themePreference);
 
+      /// <summary>
+      /// Accent painted over the theme, whichever it is: an
+      /// <see cref="Models.AccentPreferences"/> code.
+      /// </summary>
+      void ApplyAccent(string accent);
+
       /// <summary>Raised when the OS light/dark preference changes while effective theme is System.</summary>
       event EventHandler? SystemThemeChanged;
    }
