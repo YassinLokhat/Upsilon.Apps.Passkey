@@ -273,12 +273,14 @@
                                 Text="{Binding [Label_PasswordGroup], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
                   </StackPanel>
                </GroupBox.Header>
-               <!-- Content sized to itself and capped in width; when the window is
+               <!-- Content fills the core width from the left, capped by its only
+                    column (a maximized window widens it too); when the window is
                     short, the history list is what shrinks, so the core never
                     needs a scroll bar. The clipboard strip stays at the bottom. -->
-               <Grid Margin="{DynamicResource CorePadding}"
-                     MaxWidth="760"
-                     HorizontalAlignment="Left">
+               <Grid Margin="{DynamicResource CorePadding}">
+                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="760"/>
+                     </Grid.ColumnDefinitions>
                      <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
