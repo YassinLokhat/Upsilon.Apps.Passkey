@@ -166,7 +166,7 @@ The GUI keeps the typed secret in `PasswordBox.SecurePassword` and reads it thro
 | `Ctrl+O` | Open vault |
 | `Ctrl+N` | New user |
 | `Ctrl+,` | App Settings (default vault folder, login idle timeout, offline leak database) |
-| `Ctrl+P` | Password generator |
+| `Ctrl+P` | Password generator: each generated password is copied to the clipboard at once (auto-cleared after the open vault's delay) |
 | `Ctrl+Shift+L` | While the services window is open: copy the selected **identifier** to the clipboard |
 | `Ctrl+Shift+P` | Copy the selected **password** to the clipboard |
 

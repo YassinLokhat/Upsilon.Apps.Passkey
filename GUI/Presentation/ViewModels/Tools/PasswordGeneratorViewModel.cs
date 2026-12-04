@@ -9,7 +9,8 @@ using Upsilon.Apps.Passkey.Interfaces.Utils;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
-   /// Password generator shared by hosts. Results that arrive after a newer
+   /// Password generator shared by hosts. Each generated password is copied to
+   /// the clipboard as soon as it is shown. Results that arrive after a newer
    /// request, or after <see cref="Close"/>, are dropped.
    /// </summary>
    internal sealed class PasswordGeneratorViewModel : ObservableObject, IThemeRefreshable
@@ -203,6 +204,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             if (generation == Volatile.Read(ref _generation))
             {
                GeneratedPassword = password;
+
+               // Ready to paste without pressing Copy (with the vault's clipboard
+               // auto-clear). Only generated passwords: text typed into the box
+               // is copied with Copy.
+               _copy();
             }
          }
          catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or InvalidOperationException or ArgumentException or IOException)

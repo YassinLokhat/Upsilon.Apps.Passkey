@@ -101,6 +101,38 @@ namespace UnitTests.Presentation
          _ = changed.Should().Contain(nameof(vm.PasswordState));
       }
 
+      [TestMethod]
+      /*
+       * Each generated password goes to the clipboard at once, without pressing
+       * Copy: on regenerate and when an option changes. Text typed into the box
+       * is not copied, nor is anything once the generator is closed.
+      */
+      public void Case06_GeneratedPassword_IsCopiedAtOnce()
+      {
+         PasswordGeneratorViewModel vm = new();
+         vm.CheckIfLeaked = false;
+
+         vm.RegenerateCommand.Execute(null);
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+
+         vm.PasswordLength = 12;
+
+         _ = vm.GeneratedPassword.Should().HaveLength(12);
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+
+         ViewModelTestServices.Clipboard.Texts.Clear();
+         vm.GeneratedPassword = "typed by hand";
+
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("only generated passwords are copied at once");
+
+         vm.Close();
+         vm.PasswordLength = 16;
+
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("a closed generator copies nothing");
+      }
+
       private static async Task<string> WaitForPasswordAsync(PasswordGeneratorViewModel vm, int expectedLength, int timeoutMs = 5000)
       {
          DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
