@@ -1,7 +1,11 @@
 ﻿using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
+using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
 {
@@ -9,11 +13,24 @@ namespace UnitTests.Presentation
    [DoNotParallelize]
    public sealed class PasswordGeneratorViewModelTests
    {
+      private const string TestUsername = nameof(PasswordGeneratorViewModelTests);
+
+      private LocalPasswordFactory _factory = new();
+
       [TestInitialize]
-      public void Initialize() => ViewModelTestServices.Install();
+      public void Initialize()
+      {
+         ViewModelTestServices.Install();
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+         _factory = new LocalPasswordFactory();
+      }
 
       [TestCleanup]
-      public void Cleanup() => ViewModelTestServices.Reset();
+      public void Cleanup()
+      {
+         ViewModelTestServices.Reset();
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+      }
 
       [TestMethod]
       public void Case01_Alphabet_IncludesSelectedCharacterClasses()
@@ -79,6 +96,7 @@ namespace UnitTests.Presentation
 
          _ = ViewModelTestServices.Clipboard.LastText.Should().Be(password);
          _ = ViewModelTestServices.Clipboard.Texts.Should().ContainSingle().Which.Should().Be(password);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().BeNull("no vault is open to clear it");
       }
 
       [TestMethod]
@@ -103,19 +121,44 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * Each generated password goes to the clipboard at once, without pressing
-       * Copy: on regenerate and when an option changes. Text typed into the box
-       * is not copied, nor is anything once the generator is closed.
+       * With no vault open, a generated password is not copied at once: nothing
+       * would clear it from the clipboard. Copy still copies it, with no
+       * auto-clear.
       */
-      public void Case06_GeneratedPassword_IsCopiedAtOnce()
+      public void Case06_NoVault_GeneratedPasswordIsCopiedWithCopyOnly()
       {
-         PasswordGeneratorViewModel vm = new();
-         vm.CheckIfLeaked = false;
+         AppServices.PasswordFactory = _factory;
+         PasswordGeneratorViewModel vm = new() { IsActive = true };
+
+         vm.RegenerateCommand.Execute(null);
+         vm.PasswordLength = 12;
+
+         _ = vm.GeneratedPassword.Should().HaveLength(12);
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("no vault would clear it");
+
+         vm.CopyCommand.Execute(null);
+
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * While a vault is open, a password generated on request goes to the
+       * clipboard at once, cleared after the vault's delay: on regenerate and
+       * when an option changes. Not text typed into the box, not while another
+       * window is active, and nothing once the generator is closed.
+      */
+      public void Case07_VaultOpen_GeneratedPasswordIsCopiedAtOnce_WithTheVaultDelay()
+      {
+         _ = _startSession(cleaningClipboardTimeout: 15);
+         PasswordGeneratorViewModel vm = new() { IsActive = true };
 
          vm.RegenerateCommand.Execute(null);
 
          _ = vm.GeneratedPassword.Should().NotBeEmpty();
          _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(15));
 
          vm.PasswordLength = 12;
 
@@ -125,12 +168,125 @@ namespace UnitTests.Presentation
          ViewModelTestServices.Clipboard.Texts.Clear();
          vm.GeneratedPassword = "typed by hand";
 
-         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("only generated passwords are copied at once");
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("text typed into the box is copied with Copy only");
 
+         vm.IsActive = false;
+         vm.RegenerateCommand.Execute(null);
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("the user may have copied something in another window");
+
+         vm.IsActive = true;
          vm.Close();
          vm.PasswordLength = 16;
 
          _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("a closed generator copies nothing");
+      }
+
+      [TestMethod]
+      /*
+       * A vault that never clears the clipboard gets no automatic copy either:
+       * the password would stay there after the generator closes.
+      */
+      public void Case08_VaultWithoutAutoClear_GeneratedPasswordIsCopiedWithCopyOnly()
+      {
+         _ = _startSession(cleaningClipboardTimeout: 0);
+         PasswordGeneratorViewModel vm = new() { IsActive = true };
+
+         vm.RegenerateCommand.Execute(null);
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A slow result (a leak check waiting on the network) is copied with the
+       * delay read when its generation started, and not at all once the vault
+       * open then has closed: after a logout nothing would clear it.
+      */
+      public void Case09_SlowResult_KeepsTheStartDelay_AndIsDroppedAfterLogout()
+      {
+         IUser user = _startSession(cleaningClipboardTimeout: 15);
+         PasswordGeneratorViewModel vm = new() { IsActive = true };
+
+         _factory.Hold();
+         vm.RegenerateCommand.Execute(null);
+         user.Settings.CleaningClipboardTimeout = 40;
+         _factory.Release();
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(15));
+
+         ViewModelTestServices.Clipboard.Texts.Clear();
+         _factory.Hold();
+         vm.RegenerateCommand.Execute(null);
+         AppServices.Session.EndSession();
+         _factory.Release();
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty("the result is still shown");
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("the vault that would clear it is closed");
+      }
+
+      [TestMethod]
+      /*
+       * The password shown on opening is not copied, even when it lands once the
+       * generator is active: a password copied before can still be pasted into
+       * the box to be checked.
+      */
+      public void Case10_PasswordShownOnOpening_IsNotCopied()
+      {
+         _ = _startSession(cleaningClipboardTimeout: 15);
+         _factory.Hold();
+         PasswordGeneratorViewModel vm = new();
+
+         vm.IsActive = true;
+         _factory.Release();
+
+         _ = vm.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * Ticking "check if leaked" checks the password shown instead of leaving
+       * it unchecked, and keeps it: it may be one pasted to be checked.
+      */
+      public void Case11_TickingLeakCheck_ChecksTheShownPassword()
+      {
+         const string pasted = "pasted to be checked";
+         AppServices.PasswordFactory = _factory;
+         _factory.MarkLeaked(pasted);
+         PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };
+         vm.GeneratedPassword = pasted;
+
+         _ = vm.PasswordState.Should().NotBe(FieldVisualState.Leaked);
+
+         vm.CheckIfLeaked = true;
+
+         _ = vm.GeneratedPassword.Should().Be(pasted);
+         _ = vm.PasswordState.Should().BeOneOf(FieldVisualState.Leaked, FieldVisualState.WeakAndLeaked);
+
+         vm.CheckIfLeaked = false;
+
+         _ = vm.PasswordState.Should().BeOneOf(FieldVisualState.Default, FieldVisualState.Weak);
+      }
+
+      /// <summary>
+      /// Opens a test vault with <paramref name="cleaningClipboardTimeout"/>
+      /// seconds of clipboard auto-clear, and generates with
+      /// <see cref="_factory"/>.
+      /// </summary>
+      private IUser _startSession(int cleaningClipboardTimeout)
+      {
+         AppServices.PasswordFactory = _factory;
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), TestUsername);
+         IUser user = database.User!;
+         user.Settings.CleaningClipboardTimeout = cleaningClipboardTimeout;
+         AppServices.Session.StartSession(database);
+
+         return user;
       }
 
       private static async Task<string> WaitForPasswordAsync(PasswordGeneratorViewModel vm, int expectedLength, int timeoutMs = 5000)
@@ -149,6 +305,55 @@ namespace UnitTests.Presentation
          }
 
          return vm.GeneratedPassword;
+      }
+
+      /// <summary>
+      /// The real generator without the network: leak checks only find the
+      /// passwords marked leaked. It answers at once, unless <see cref="Hold"/>
+      /// keeps the next answers back until <see cref="Release"/>, like a slow
+      /// leak check.
+      /// </summary>
+      private sealed class LocalPasswordFactory : IPasswordFactory
+      {
+         private readonly IPasswordFactory _generator = UnitTestsHelper.PasswordFactory;
+         private readonly HashSet<string> _leaked = new(StringComparer.Ordinal);
+         private TaskCompletionSource? _held;
+
+         public bool HasLocalFilter => false;
+         public string UpperAlphabetic => _generator.UpperAlphabetic;
+         public string LowerAlphabetic => _generator.LowerAlphabetic;
+         public string Numeric => _generator.Numeric;
+         public string SpecialChars => _generator.SpecialChars;
+
+         public void MarkLeaked(string password) => _ = _leaked.Add(password);
+
+         public void Hold() => _held = new TaskCompletionSource();
+
+         /// <summary>Lets the held answers through, on the calling thread.</summary>
+         public void Release()
+         {
+            TaskCompletionSource? held = _held;
+            _held = null;
+            held?.SetResult();
+         }
+
+         public string GeneratePassword(int length, string alphabet, bool checkIfLeaked = true)
+            => _generator.GeneratePassword(length, alphabet, checkIfLeaked: false);
+
+         public async Task<string> GeneratePasswordAsync(int length, string alphabet, bool checkIfLeaked = true, CancellationToken cancellationToken = default)
+         {
+            if (_held is { } held)
+            {
+               await held.Task.ConfigureAwait(false);
+            }
+
+            return GeneratePassword(length, alphabet, checkIfLeaked);
+         }
+
+         public bool PasswordLeaked(string password) => _leaked.Contains(password);
+
+         public Task<bool> PasswordLeakedAsync(string password, CancellationToken cancellationToken = default)
+            => Task.FromResult(PasswordLeaked(password));
       }
    }
 }

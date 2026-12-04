@@ -4,14 +4,18 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
-   /// Password generator shared by hosts. Each generated password is copied to
-   /// the clipboard as soon as it is shown. Results that arrive after a newer
-   /// request, or after <see cref="Close"/>, are dropped.
+   /// Password generator shared by hosts. While a vault with a clipboard
+   /// auto-clear is open, a password generated on request (Regenerate or an
+   /// option change) is copied to the clipboard as soon as it is shown, if the
+   /// generator is still the active window; otherwise it is copied with Copy
+   /// only. Results that arrive after a newer request, or after
+   /// <see cref="Close"/>, are dropped.
    /// </summary>
    internal sealed class PasswordGeneratorViewModel : ObservableObject, IThemeRefreshable
    {
@@ -34,7 +38,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          {
             if (SetProperty(ref field, value))
             {
-               _includeCharactersChanged();
+               // Checks the password shown (generated, maybe already copied,
+               // or typed), or clears its mark once checks are off. Not a new
+               // generation: that would replace a password pasted to be checked.
+               _scheduleLeakCheck();
             }
          }
       } = true;
@@ -133,6 +140,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       public static int ClipboardAutoClearAfter
          => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
 
+      /// <summary>
+      /// Whether the generator is the active window, kept by the host. A
+      /// generated password is copied at once only while it is: a result that
+      /// lands after the user went to another window must not replace what
+      /// they copied there.
+      /// </summary>
+      public bool IsActive { get; set; }
+
       public ICommand RegenerateCommand { get; }
       public ICommand CopyCommand { get; }
       public ICommand InsertCommand { get; }
@@ -151,6 +166,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             _copy();
             InsertRequested?.Invoke(this, EventArgs.Empty);
          });
+
+         // From here on, generations are the user's requests. The password
+         // shown on opening is not copied, so a password copied before can
+         // still be pasted into the box to be checked.
+         _copyGenerated = true;
       }
 
       // Every option change restarts a generation, and each one may wait on the
@@ -163,6 +183,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       private int _leakCheck;
       private bool _isLeaked;
       private bool _closed;
+      private bool _copyGenerated;
 
       internal void GeneratePassword()
       {
@@ -170,8 +191,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          if (!_closed)
          {
-            _ = _generatePasswordAsync(Interlocked.Increment(ref _generation));
+            AutoCopy? copy = _copyGenerated ? _autoCopyTarget() : null;
+            _ = _generatePasswordAsync(Interlocked.Increment(ref _generation), copy);
          }
+      }
+
+      /// <summary>
+      /// The vault a generation is copied for, and its clipboard auto-clear
+      /// delay in seconds, both read when the generation starts.
+      /// </summary>
+      private readonly record struct AutoCopy(IUser User, int AutoClearAfter);
+
+      /// <summary>
+      /// The open vault, when it clears the clipboard. With no vault open, or a
+      /// vault that never clears it, nothing is copied without Copy: an
+      /// automatic copy would stay in the clipboard after the generator closes,
+      /// and after the app exits.
+      /// </summary>
+      private static AutoCopy? _autoCopyTarget()
+      {
+         IUser? user = AppServices.Session.User;
+         int autoClearAfter = user?.Settings.CleaningClipboardTimeout ?? 0;
+
+         return user is not null && autoClearAfter > 0 ? new AutoCopy(user, autoClearAfter) : null;
       }
 
       /// <summary>Drops in-flight results and clears the generated secret when the view closes.</summary>
@@ -184,14 +226,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       }
 
       private void _copy()
+         => _copy(ClipboardAutoClearAfter);
+
+      private void _copy(int autoClearAfter)
       {
          if (!string.IsNullOrEmpty(GeneratedPassword))
          {
-            AppServices.Clipboard?.SetText(GeneratedPassword, ClipboardAutoClearAfter);
+            AppServices.Clipboard?.SetText(GeneratedPassword, autoClearAfter);
          }
       }
 
-      private async Task _generatePasswordAsync(int generation)
+      private async Task _generatePasswordAsync(int generation, AutoCopy? copy)
       {
          try
          {
@@ -205,10 +250,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             {
                GeneratedPassword = password;
 
-               // Ready to paste without pressing Copy (with the vault's clipboard
-               // auto-clear). Only generated passwords: text typed into the box
-               // is copied with Copy.
-               _copy();
+               // Ready to paste without pressing Copy, cleared after the vault's
+               // delay. Not when the result lands after that vault closed (it
+               // would stay in the clipboard) or once the user left the
+               // generator (it would replace what they copied elsewhere). Text
+               // typed into the box is copied with Copy only.
+               if (copy is { } target
+                   && IsActive
+                   && ReferenceEquals(AppServices.Session.User, target.User))
+               {
+                  _copy(target.AutoClearAfter);
+               }
             }
          }
          catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or InvalidOperationException or ArgumentException or IOException)
