@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
@@ -351,12 +352,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          // forceRefresh: EndSession may already have switched culture/theme while
          // MainWindow was hidden under the modal; Loc bindings still need a nudge.
          // While a vault session is still attached, honour the user's
-         // language/theme override — never stomp it with app-only Apply.
+         // language/theme/accent override — never stomp it with app-only Apply.
          IUser? user = AppServices.Session.User;
          _ = LocalizationService.ApplyEffective(
             AppInfo.AppSettings.Language,
             user?.Settings.Language,
             forceRefresh: true);
+         _ = ThemeService.ApplyAccent(AccentPreferences.ResolveEffective(
+            AppInfo.AppSettings.Accent,
+            user?.Settings.Accent));
          _ = ThemeService.ApplyEffective(
             AppInfo.AppSettings.Theme,
             user?.Settings.Theme,

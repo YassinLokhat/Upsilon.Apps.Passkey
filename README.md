@@ -336,6 +336,7 @@ classDiagram
         + FollowAppCode string$
         + Language : string
         + Theme : string
+        + Accent : string
     }
     class IUser {
         + Username : string
@@ -887,8 +888,9 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     `config.json`); each vault user can override it. `System` follows Windows
     light/dark. Light and dark WPF dictionaries plus matching immersive title bars.
     The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`, `Pink`, `Lime`;
-    `Accent` in `config.json`) is an App Settings choice for the whole application,
-    with its own tone in each theme.
+    `Accent` in `config.json`) is an App Settings default that each vault user can
+    override too, with its own tone in each theme. Both settings windows group the
+    theme and the accent color under Appearance.
 *   **Logs**: rolling daily files under `%LocalAppData%\Passkey\logs`.
 
 **Testing**

@@ -26,9 +26,9 @@
       AlertKindList AlertsToNotify { get; set; }
 
       /// <summary>
-      /// Activity-log FieldValue when <see cref="Language"/> or <see cref="Theme"/>
-      /// is cleared. The stored setting remains empty; clients localize this
-      /// sentinel at display time. Legacy logs may still contain <c>(app)</c>.
+      /// Activity-log FieldValue when <see cref="Language"/>, <see cref="Theme"/> or
+      /// <see cref="Accent"/> is cleared. The stored setting remains empty; clients
+      /// localize this sentinel at display time. Legacy logs may still contain <c>(app)</c>.
       /// </summary>
       const string FollowAppCode = "app";
 
@@ -43,5 +43,12 @@
       /// follow the application theme from <c>config.json</c>.
       /// </summary>
       string Theme { get; set; }
+
+      /// <summary>
+      /// UI accent color override (<c>Mint</c>, <c>Sky</c>, <c>Blue</c>, <c>Violet</c>,
+      /// <c>Pink</c>, <c>Lime</c>). Empty means follow the application accent color
+      /// from <c>config.json</c>.
+      /// </summary>
+      string Accent { get; set; }
    }
 }

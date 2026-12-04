@@ -23,6 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _loadFrom(_store.Current);
          RefreshOfflineLeakFilterStatus();
          VaultThemeNote = _vaultThemeNote();
+         VaultAccentNote = _vaultAccentNote();
          _previewReady = true;
 
          SaveCommand = new RelayCommand(_ => _close(Save), _ => OfflineLeakFilterIdle);
@@ -159,11 +160,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                _ = SetProperty(ref field, value);
                if (picked && _previewReady)
                {
-                  AppServices.Theme?.ApplyAccent(value.Code);
+                  AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(value.Code, AppServices.Session.User?.Settings.Accent));
                }
             }
          }
       } = AccentPreferences.GetOptionOrDefault(null);
+
+      /// <summary>
+      /// The open vault has an accent color of its own (user settings), which wins
+      /// over the one picked here while it stays open: picking one then changes
+      /// nothing on screen, so the view says why (<see cref="VaultAccentNote"/>).
+      /// </summary>
+      public bool VaultUsesOwnAccent { get; } = AccentPreferences.IsOverride(AppServices.Session.User?.Settings.Accent);
+
+      /// <summary>Why the accent color picked here does not show while the vault is open; empty when it does.</summary>
+      public string VaultAccentNote
+      {
+         get;
+         private set => SetProperty(ref field, value);
+      } = string.Empty;
 
       // Picking a language, theme or accent shows it at once (a preview: nothing
       // is saved). Off while the dialog loads its values.
@@ -172,8 +187,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       /// <summary>
       /// Ends the live preview when the dialog closes. Without a save, the language,
-      /// theme and accent painted go back to the saved ones (a vault's own language
-      /// and theme still win, the same rule as on save).
+      /// theme and accent painted go back to the saved ones (a vault's own language,
+      /// theme and accent still win, the same rule as on save).
       /// </summary>
       public void EndPreview(bool saved)
       {
@@ -191,7 +206,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          AppSettings settings = _store.Current;
          _ = LocalizationService.ApplyEffective(settings.Language, AppServices.Session.User?.Settings.Language);
-         AppServices.Theme?.ApplyAccent(settings.Accent);
+         AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(settings.Accent, AppServices.Session.User?.Settings.Accent));
          AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings.Theme, AppServices.Session.User?.Settings.Theme));
       }
 
@@ -302,6 +317,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          SelectedTheme = ThemePreferences.GetOptionOrDefault(themeCode);
          SelectedAccent = AccentPreferences.GetOptionOrDefault(accentCode);
          VaultThemeNote = _vaultThemeNote();
+         VaultAccentNote = _vaultAccentNote();
          OnPropertyChanged(nameof(OfflineLeakFilterBuildButtonText));
          RefreshOfflineLeakFilterStatus();
       }
@@ -643,12 +659,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             ? Strings.Format(nameof(Strings.Msg_VaultUsesOwnTheme), Strings.Label_UseAppTheme)
             : string.Empty;
 
+      private string _vaultAccentNote()
+         => VaultUsesOwnAccent
+            ? Strings.Format(nameof(Strings.Msg_VaultUsesOwnAccent), Strings.Label_UseAppAccent)
+            : string.Empty;
+
       private static bool _persistAndApply()
       {
          _store.Save();
          AppSettings settings = _store.Current;
          bool languageChanged = LocalizationService.ApplyEffective(settings.Language, AppServices.Session.User?.Settings.Language);
-         AppServices.Theme?.ApplyAccent(settings.Accent);
+         AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(settings.Accent, AppServices.Session.User?.Settings.Accent));
          AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings.Theme, AppServices.Session.User?.Settings.Theme));
          AppServices.Session.Database?.RefreshAlerts();
          AppServices.Session.Alerts.RefreshHostAlerts();

@@ -23,6 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
                nameof(AccountOption) or "Options" => _formatAccountOption(fieldValue),
                "AlertsToNotify" => _formatAlertsToNotify(fieldValue),
                "Theme" => _formatTheme(fieldValue),
+               "Accent" => _formatAccent(fieldValue),
                "Language" => _formatLanguage(fieldValue),
                nameof(ImportExportError) or "errorLog" => _formatImportExportError(fieldValue),
                _ => fieldValue,
@@ -67,6 +68,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
             ThemePreferences.DarkCode => Strings.EnumValue_Theme_Dark,
             _ => _isFollowApp(stored) ? Strings.EnumValue_FollowApp : stored,
          };
+
+      private static string _formatAccent(string stored)
+         => AccentPreferences.IsOverride(stored)
+            ? AccentPreferences.GetOptionOrDefault(stored).DisplayName
+            : _isFollowApp(stored) ? Strings.EnumValue_FollowApp : stored;
 
       private static string _formatLanguage(string stored)
          => stored is LocalizationService.SystemCode

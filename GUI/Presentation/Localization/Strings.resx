@@ -203,6 +203,15 @@
   <data name="Msg_VaultUsesOwnTheme" xml:space="preserve">
     <value>The open vault has its own theme, shown instead of this one until it closes. To make it follow the application theme, choose "{0}" in its user settings.</value>
   </data>
+  <data name="Label_UseAppAccent" xml:space="preserve">
+    <value>Same as application</value>
+  </data>
+  <data name="Msg_VaultUsesOwnAccent" xml:space="preserve">
+    <value>The open vault has its own accent color, shown instead of this one until it closes. To make it follow the application accent color, choose "{0}" in its user settings.</value>
+  </data>
+  <data name="Label_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Browse</value>
   </data>
@@ -1075,6 +1084,9 @@ Opening it may expose the request on the network. Open anyway?</value>
   </data>
   <data name="FieldName_Theme" xml:space="preserve">
     <value>theme</value>
+  </data>
+  <data name="FieldName_Accent" xml:space="preserve">
+    <value>accent color</value>
   </data>
   <data name="EnumValue_Theme_System" xml:space="preserve">
     <value>Same as system</value>

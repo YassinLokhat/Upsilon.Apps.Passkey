@@ -156,5 +156,46 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          again.Close();
          UnitTestsHelper.ClearTestEnvironment();
       }
+
+      [TestMethod]
+      /*
+       * The accent color is stored on the user; empty means "follow application
+       * accent color". Left unsaved, a change comes back with the autosave.
+      */
+      public void Case06_Accent_RoundTrip()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+
+         _ = database.User!.Settings.Accent.Should().BeEmpty();
+
+         database.User.Settings.Accent = "Violet";
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = reopened.User!.Settings.Accent.Should().Be("Violet");
+
+         reopened.User.Settings.Accent = string.Empty;
+         IActivity? followApp = reopened.Activities?
+            .FirstOrDefault(a => a.FieldName == nameof(ISettings.Accent));
+         _ = followApp.Should().NotBeNull();
+         _ = followApp!.FieldValue.Should().Be(ISettings.FollowAppCode);
+         reopened.Save();
+         reopened.Close();
+
+         IDatabase again = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = again.User!.Settings.Accent.Should().BeEmpty();
+
+         again.User.Settings.Accent = "Pink";
+         again.Close();
+
+         IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+         _ = merged.User!.Settings.Accent.Should().Be("Pink");
+
+         merged.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
    }
 }

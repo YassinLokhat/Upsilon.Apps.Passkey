@@ -111,6 +111,7 @@ IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string p
 | `AlertsToNotify` | `AlertKindList` (kind ids) | Which alerts to surface — [[Alerts and Activity]] |
 | `Language` | IETF tag / `System` or empty | UI language override. Empty = follow the WPF `config.json` language. `System` follows the OS UI language. |
 | `Theme` | `System` / `Light` / `Dark` or empty | UI theme override. Empty = follow the WPF `config.json` theme. |
+| `Accent` | `Mint` / `Sky` / `Blue` / `Violet` / `Pink` / `Lime` or empty | UI accent color override. Empty = follow the WPF `config.json` accent color. |
 
 Any mutation that is not yet `Save()`d is kept in the `autosave` ZIP entry.
 

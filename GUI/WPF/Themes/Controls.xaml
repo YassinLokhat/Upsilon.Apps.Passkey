@@ -652,20 +652,23 @@
         </Setter>
     </Style>
 
-    <!-- Accent picker (App Settings): a row of round swatches, one per accent
-         choice, each in the colour it paints in the current theme
-         (helper:AccentSwatch). Hover shows a faint ring and the chosen swatch a
-         ring in the text colour, which reads around every swatch; both fade
-         like the list rows. Keyboard focus draws the usual 1 px accent ring,
-         round here; arrow keys move the choice. -->
+    <!-- Accent picker (App and User Settings): a row of round swatches, one per
+         accent choice, each in the colour it paints in the current theme
+         (helper:AccentSwatch). The application's accent, offered first in User
+         Settings (an empty code), has no colour of its own: a chip with its name.
+         Hover shows a faint ring and the chosen item a ring in the text colour,
+         which reads around every swatch; both fade like the list rows. Keyboard
+         focus draws the usual 1 px accent ring, round here; arrow keys move the
+         choice. -->
     <Style x:Key="AccentSwatchFocusVisual">
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Ellipse Margin="-2"
-                             Stroke="{DynamicResource AccentBrush}"
-                             StrokeThickness="1"
-                             SnapsToDevicePixels="True"/>
+                    <Border Margin="-2"
+                            CornerRadius="17"
+                            BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="1"
+                            SnapsToDevicePixels="True"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -680,22 +683,47 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Grid Width="30"
+                    <!-- Rings with fully rounded ends: a circle around a swatch,
+                         a pill around the chip. -->
+                    <Grid MinWidth="30"
                           Height="30"
                           Background="Transparent"
                           SnapsToDevicePixels="True">
-                        <Ellipse x:Name="hoverRing"
-                                 Stroke="{DynamicResource ForegroundBrush}"
-                                 StrokeThickness="2"
-                                 Opacity="0"/>
-                        <Ellipse x:Name="selectRing"
-                                 Stroke="{DynamicResource ForegroundBrush}"
-                                 StrokeThickness="2"
-                                 Opacity="0"/>
-                        <Ellipse Margin="5"
+                        <Border x:Name="hoverRing"
+                                CornerRadius="15"
+                                BorderBrush="{DynamicResource ForegroundBrush}"
+                                BorderThickness="2"
+                                Opacity="0"/>
+                        <Border x:Name="selectRing"
+                                CornerRadius="15"
+                                BorderBrush="{DynamicResource ForegroundBrush}"
+                                BorderThickness="2"
+                                Opacity="0"/>
+                        <Ellipse x:Name="swatch"
+                                 Width="20"
+                                 Height="20"
+                                 Margin="5"
                                  helper:AccentSwatch.Code="{Binding Code}"/>
+                        <Border x:Name="appChip"
+                                Margin="4"
+                                CornerRadius="11"
+                                BorderBrush="{DynamicResource ControlBorderBrush}"
+                                BorderThickness="1"
+                                Visibility="Collapsed">
+                            <TextBlock Margin="10,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource ForegroundBrush}"
+                                       Text="{Binding DisplayName}"/>
+                        </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Code}" Value="">
+                            <Setter TargetName="swatch" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="appChip" Property="Visibility" Value="Visible"/>
+                            <!-- Its name is already written on it. -->
+                            <Setter Property="ToolTip" Value="{x:Null}"/>
+                        </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Trigger.EnterActions>
                                 <BeginStoryboard>

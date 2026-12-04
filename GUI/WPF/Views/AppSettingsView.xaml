@@ -48,75 +48,83 @@
                        IsEnabled="{Binding OfflineLeakFilterIdle}"
                        Click="_browseButton_Click"/>
             </Grid>
-            <!-- Language and theme on one row, the accent and the login reset on
-                 the next ones: in French the three labels do not fit one row next
-                 to readable boxes. -->
-            <Grid>
-               <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="Auto"/>
-               </Grid.RowDefinitions>
-               <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="*"/>
-               </Grid.ColumnDefinitions>
-               <Label Grid.Column="0"
-                      Content="{loc:Loc Label_Language}"/>
-               <ComboBox Grid.Column="1"
+            <StackPanel Orientation="Horizontal">
+               <Label Content="{loc:Loc Label_Language}"/>
+               <ComboBox MinWidth="220"
                          ItemsSource="{Binding Languages}"
                          SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
                          DisplayMemberPath="NativeName"
                          IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-               <Label Grid.Column="2"
-                      Content="{loc:Loc Label_Theme}"/>
-               <ComboBox Grid.Column="3"
-                         ItemsSource="{Binding Themes}"
-                         SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                         DisplayMemberPath="DisplayName"
-                         IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-               <!-- An open vault with a theme of its own keeps it, whatever is
-                    picked above: said under the theme, as nothing then changes
-                    on screen until the vault closes. -->
-               <TextBlock Grid.Row="1"
-                          Grid.Column="2"
-                          Grid.ColumnSpan="2"
-                          Margin="4,0,4,4"
-                          FontSize="12"
-                          TextWrapping="Wrap"
-                          Foreground="{DynamicResource MutedForegroundBrush}"
-                          Text="{Binding VaultThemeNote}"
-                          Visibility="{Binding VaultUsesOwnTheme, Converter={StaticResource BoolToVisibility}}"/>
-               <!-- Accent: one swatch per choice, in the colour it paints in the
-                    current theme. Picking one shows it at once, like the theme;
-                    Save keeps it. -->
-               <StackPanel Grid.Row="2"
-                           Grid.ColumnSpan="4"
-                           Orientation="Horizontal">
-                  <Label Content="{loc:Loc Label_Accent}"/>
-                  <ListBox Style="{StaticResource AccentSwatchList}"
-                           ItemsSource="{Binding Accents}"
-                           SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
-                           AutomationProperties.Name="{loc:Loc Label_Accent}"
-                           IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-               </StackPanel>
-               <StackPanel Grid.Row="3"
-                           Grid.ColumnSpan="4"
-                           Orientation="Horizontal">
-                <Label Content="{loc:Loc Label_LoginIdleTimeout}"/>
-                <TextBox Width="56"
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+               <Label Content="{loc:Loc Label_LoginIdleTimeout}"/>
+               <TextBox Width="56"
                         HorizontalContentAlignment="Center"
                         IsEnabled="{Binding OfflineLeakFilterIdle}"
                         TextChanged="_value_TextBox_TextChanged"
                         PreviewTextInput="_value_TextBox_PreviewTextInput"
                         DataObject.Pasting="_value_TextBox_Pasting"
                         Text="{Binding LoginIdleTimeoutSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                <Label Margin="0" Content="{loc:Loc Label_Seconds}"/>
-               </StackPanel>
-            </Grid>
+               <Label Margin="0" Content="{loc:Loc Label_Seconds}"/>
+            </StackPanel>
+            <!-- What the windows look like: the theme and the accent color, each
+                 previewed at once when picked; Save keeps them. -->
+            <GroupBox Header="{loc:Loc Label_Appearance}">
+               <Grid>
+                  <Grid.ColumnDefinitions>
+                     <ColumnDefinition Width="Auto"/>
+                     <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                     <RowDefinition Height="Auto"/>
+                     <RowDefinition Height="Auto"/>
+                     <RowDefinition Height="Auto"/>
+                     <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <Label Grid.Row="0"
+                         Content="{loc:Loc Label_Theme}"/>
+                  <ComboBox Grid.Row="0"
+                            Grid.Column="1"
+                            MinWidth="220"
+                            HorizontalAlignment="Left"
+                            ItemsSource="{Binding Themes}"
+                            SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                            DisplayMemberPath="DisplayName"
+                            IsEnabled="{Binding OfflineLeakFilterIdle}"/>
+                  <!-- An open vault with a theme or an accent color of its own
+                       keeps it, whatever is picked here: said under each, as
+                       nothing then changes on screen until the vault closes. -->
+                  <TextBlock Grid.Row="1"
+                             Grid.Column="1"
+                             Margin="4,0,4,4"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedForegroundBrush}"
+                             Text="{Binding VaultThemeNote}"
+                             Visibility="{Binding VaultUsesOwnTheme, Converter={StaticResource BoolToVisibility}}"/>
+                  <!-- One swatch per accent, in the colour it paints in the
+                       current theme. -->
+                  <Label Grid.Row="2"
+                         Content="{loc:Loc Label_Accent}"/>
+                  <ListBox Grid.Row="2"
+                           Grid.Column="1"
+                           Margin="4"
+                           HorizontalAlignment="Left"
+                           Style="{StaticResource AccentSwatchList}"
+                           ItemsSource="{Binding Accents}"
+                           SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
+                           AutomationProperties.Name="{loc:Loc Label_Accent}"
+                           IsEnabled="{Binding OfflineLeakFilterIdle}"/>
+                  <TextBlock Grid.Row="3"
+                             Grid.Column="1"
+                             Margin="4,0,4,4"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedForegroundBrush}"
+                             Text="{Binding VaultAccentNote}"
+                             Visibility="{Binding VaultUsesOwnAccent, Converter={StaticResource BoolToVisibility}}"/>
+               </Grid>
+            </GroupBox>
             <GroupBox Header="{loc:Loc Label_OfflineLeakDatabase}"
                       ToolTip="{loc:Loc Tooltip_OfflineLeakDatabase}">
                <StackPanel>

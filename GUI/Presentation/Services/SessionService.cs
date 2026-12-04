@@ -281,6 +281,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             {
                AppSettings? settings = AppServices.Settings?.Current;
                _ = LocalizationService.Apply(settings?.Language);
+               AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(settings?.Accent, null));
                AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings?.Theme, null));
                SessionChanged?.Invoke(this, EventArgs.Empty);
             });
@@ -345,6 +346,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       private void _applySessionTheme()
       {
+         AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(
+            AppServices.Settings?.Current.Accent,
+            User?.Settings.Accent));
          AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(
             AppServices.Settings?.Current.Theme,
             User?.Settings.Theme));

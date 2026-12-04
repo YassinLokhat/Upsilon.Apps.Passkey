@@ -3,8 +3,9 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
 {
    /// <summary>
-   /// Persisted accent colour codes (app settings). Hosts map each code to the
-   /// colour it paints in their light and dark themes.
+   /// Persisted accent colour codes (app settings, user settings, activity
+   /// <c>FieldValue</c>). Hosts map each code to the colour it paints in their
+   /// light and dark themes.
    /// </summary>
    internal static class AccentPreferences
    {
@@ -36,12 +37,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
 
       /// <summary>The known code matching <paramref name="code"/> (any case), else <see cref="DefaultCode"/>.</summary>
       public static string GetCodeOrDefault(string? code)
-         => _codes.FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? DefaultCode;
+         => _known(code) ?? DefaultCode;
+
+      /// <summary>
+      /// User override when it is a known code; otherwise the application accent,
+      /// falling back to <see cref="DefaultCode"/>.
+      /// </summary>
+      public static string ResolveEffective(string? appAccent, string? userAccentOverride)
+         => _known(userAccentOverride) ?? GetCodeOrDefault(appAccent);
+
+      /// <summary>
+      /// Whether <paramref name="userAccentOverride"/> is an accent of its own, which
+      /// then wins over the application's (<see cref="ResolveEffective"/>); empty
+      /// or unknown, the application's accent applies.
+      /// </summary>
+      public static bool IsOverride(string? userAccentOverride)
+         => _known(userAccentOverride) is not null;
 
       public static AppAccentOption GetOptionOrDefault(string? code)
       {
          string known = GetCodeOrDefault(code);
          return Options.First(o => string.Equals(o.Code, known, StringComparison.Ordinal));
       }
+
+      private static string? _known(string? code)
+         => _codes.FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));
    }
 }

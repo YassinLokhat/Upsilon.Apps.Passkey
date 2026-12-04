@@ -349,6 +349,112 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public void AccentOverride_IsAKnownAccentOnly_AndWinsOverTheApplications()
+      {
+         AccentPreferences.IsOverride(AccentPreferences.PinkCode).Should().BeTrue();
+         AccentPreferences.IsOverride(" lime ").Should().BeTrue();
+         AccentPreferences.IsOverride(string.Empty).Should().BeFalse("empty follows the application accent color");
+         AccentPreferences.IsOverride(null).Should().BeFalse();
+         AccentPreferences.IsOverride("nope").Should().BeFalse("an unknown code is ignored, the application accent applies");
+
+         AccentPreferences.ResolveEffective(AccentPreferences.SkyCode, AccentPreferences.PinkCode).Should().Be(AccentPreferences.PinkCode);
+         AccentPreferences.ResolveEffective(AccentPreferences.SkyCode, string.Empty).Should().Be(AccentPreferences.SkyCode);
+         AccentPreferences.ResolveEffective("nope", "nope").Should().Be(AccentPreferences.DefaultCode);
+      }
+
+      [TestMethod]
+      public void AppSettings_SaysWhenTheOpenVaultKeepsItsOwnAccent()
+      {
+         _ = _startSession(out IDatabase database);
+         AppServices.Settings = new FakeSettingsStore();
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppSettingsViewModel followingVault = new();
+         followingVault.VaultUsesOwnAccent.Should().BeFalse("a new vault follows the application accent color");
+         followingVault.VaultAccentNote.Should().BeEmpty();
+
+         database.User!.Settings.Accent = AccentPreferences.PinkCode;
+
+         AppSettingsViewModel vm = new();
+         vm.VaultUsesOwnAccent.Should().BeTrue();
+         vm.VaultAccentNote.Should().Contain(Strings.Label_UseAppAccent);
+         vm.VaultUsesOwnTheme.Should().BeFalse("only the accent color is the vault's own");
+
+         vm.SelectedAccent = AccentPreferences.GetOptionOrDefault(AccentPreferences.BlueCode);
+         theme.Accents.Should().ContainSingle().Which.Should().Be(AccentPreferences.PinkCode, "the vault's own accent color still wins while it is open");
+
+         vm.EndPreview(saved: false);
+         theme.Accents[^1].Should().Be(AccentPreferences.PinkCode);
+      }
+
+      [TestMethod]
+      public async Task UserSettings_AccentIsPreviewed_RevertedWithoutSaving_AndSavedOnTheVault()
+      {
+         _ = _startSession(out IDatabase database);
+         FakeSettingsStore store = new();
+         store.Current.Accent = AccentPreferences.SkyCode;
+         AppServices.Settings = store;
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.Accents[0].Code.Should().BeEmpty("the application's accent color comes first");
+            vm.Accents.Skip(1).Select(a => a.Code).Should().Equal(AccentPreferences.Options.Select(o => o.Code));
+            vm.SelectedAccent.Should().BeSameAs(vm.Accents[0], "a new vault follows the application accent color");
+            theme.Accents.Should().BeEmpty("opening the dialog previews nothing");
+
+            vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.PinkCode);
+            theme.Accents.Should().Equal(AccentPreferences.PinkCode);
+
+            vm.SelectedAccent = vm.Accents[0];
+            theme.Accents[^1].Should().Be(AccentPreferences.SkyCode, "following the application shows its accent color");
+
+            vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.PinkCode);
+            vm.EndPreview();
+         }
+
+         theme.Accents[^1].Should().Be(AccentPreferences.SkyCode, "closed without saving, the saved accent color is painted again");
+         database.User!.Settings.Accent.Should().BeEmpty();
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.VioletCode);
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         ((FakeDialogService)AppServices.Dialogs!).LastError.Should().BeNull();
+         database.User!.Settings.Accent.Should().Be(AccentPreferences.VioletCode);
+         theme.Accents[^1].Should().Be(AccentPreferences.VioletCode, "a saved accent color stays painted");
+
+         using UserSettingsViewModel reopened = new();
+         reopened.SelectedAccent.Code.Should().Be(AccentPreferences.VioletCode);
+      }
+
+      [TestMethod]
+      public void Session_PaintsTheVaultAccent_ThenTheApplicationsOnceItEnds()
+      {
+         _ = _startSession(out IDatabase database);
+         FakeSettingsStore store = new();
+         store.Current.Accent = AccentPreferences.SkyCode;
+         AppServices.Settings = store;
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppServices.Session.ApplySessionTheme();
+         theme.Accents[^1].Should().Be(AccentPreferences.SkyCode, "a new vault follows the application accent color");
+
+         database.User!.Settings.Accent = AccentPreferences.LimeCode;
+         AppServices.Session.ApplySessionTheme();
+         theme.Accents[^1].Should().Be(AccentPreferences.LimeCode);
+
+         AppServices.Session.EndSession();
+         theme.Accents[^1].Should().Be(AccentPreferences.SkyCode, "once the vault closes, the application accent color is back");
+      }
+
+      [TestMethod]
       public void AccentOptions_StartWithTheMintDefault_AndUnknownCodesFallBackToIt()
       {
          AccentPreferences.Options.Select(o => o.Code).Should().Equal(

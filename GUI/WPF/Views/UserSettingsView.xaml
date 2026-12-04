@@ -52,17 +52,24 @@
       <ScrollViewer Grid.Row="1"
                     VerticalScrollBarVisibility="Auto">
          <Grid>
-            <!-- Three columns side by side (credentials, settings, alerts): about the
-                 same height each, so the window is balanced and shorter. -->
+            <!-- Three columns side by side (credentials, settings and appearance,
+                 alerts): about the same height each, so the window is balanced and
+                 shorter. Appearance takes the middle column's spare height, so the
+                 three frames end on one line. -->
             <Grid.ColumnDefinitions>
                <ColumnDefinition Width="Auto"/>
                <ColumnDefinition Width="*"/>
                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+               <RowDefinition Height="Auto"/>
+               <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
             <!-- Fixed widths and wrapping labels keep the window within a 1280 px
                  screen in every language, and stop it growing as a passkey is typed. -->
             <GroupBox Grid.Column="0"
+                      Grid.RowSpan="2"
                       Width="400"
                       Header="{loc:Loc Label_Credentials}">
                <StackPanel>
@@ -85,7 +92,6 @@
                      <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
-                     <RowDefinition Height="Auto"/>
                      <RowDefinition Height="Auto"/>
                      <RowDefinition Height="Auto"/>
                      <RowDefinition Height="Auto"/>
@@ -199,20 +205,37 @@
                             ItemsSource="{Binding Languages}"
                             SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
                             DisplayMemberPath="NativeName"/>
-                  <Label Grid.Row="6" Grid.Column="0"
-                         Margin="0,10,8,0"
-                         VerticalAlignment="Center"
-                         Content="{loc:Loc Label_Theme}"/>
-                  <ComboBox Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2"
-                            Margin="0,10,0,0"
-                            MinWidth="220"
-                            HorizontalAlignment="Left"
-                            ItemsSource="{Binding Themes}"
-                            SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                            DisplayMemberPath="DisplayName"/>
                </Grid>
             </GroupBox>
+            <!-- The vault's own theme and accent color, or the application's:
+                 each previewed at once when picked. The swatches go under their
+                 label, which keeps this column, and the window, narrow. -->
+            <GroupBox Grid.Row="1"
+                      Grid.Column="1"
+                      Header="{loc:Loc Label_Appearance}">
+               <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                     <Label Margin="0,4,8,4"
+                            VerticalAlignment="Center"
+                            Content="{loc:Loc Label_Theme}"/>
+                     <ComboBox Margin="0,4"
+                               MinWidth="220"
+                               ItemsSource="{Binding Themes}"
+                               SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                               DisplayMemberPath="DisplayName"/>
+                  </StackPanel>
+                  <Label Margin="0,6,0,0"
+                         Content="{loc:Loc Label_Accent}"/>
+                  <ListBox Margin="0,4,0,0"
+                           HorizontalAlignment="Left"
+                           Style="{StaticResource AccentSwatchList}"
+                           ItemsSource="{Binding Accents}"
+                           SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
+                           AutomationProperties.Name="{loc:Loc Label_Accent}"/>
+               </StackPanel>
+            </GroupBox>
             <GroupBox Grid.Column="2"
+                      Grid.RowSpan="2"
                       Header="{loc:Loc Label_Alerts}">
                <StackPanel MaxWidth="300">
                   <CheckBox IsChecked="{Binding NotifyActivityReview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">

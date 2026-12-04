@@ -367,5 +367,22 @@ namespace UnitTests.Presentation
          _ = AccessKeyText.Strip("Plain").Should().Be("Plain");
          _ = AccessKeyText.Strip("_").Should().BeEmpty();
       }
+
+      [TestMethod]
+      /*
+       * A vault's accent color is logged as its code, or as the follow-app
+       * sentinel once cleared; both read in the UI language.
+      */
+      public void Case18_EnumDisplayHelper_FormatsAccentPreferences()
+      {
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "Pink")
+            .Should().Be(Strings.EnumValue_Accent_Pink);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "violet")
+            .Should().Be(Strings.EnumValue_Accent_Violet);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", ISettings.FollowAppCode)
+            .Should().Be(Strings.EnumValue_FollowApp);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "not-an-accent")
+            .Should().Be("not-an-accent");
+      }
    }
 }

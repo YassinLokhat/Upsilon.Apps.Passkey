@@ -184,6 +184,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_UseAppTheme => Get(nameof(Label_UseAppTheme));
       public static string Label_Accent => Get(nameof(Label_Accent));
       public static string Msg_VaultUsesOwnTheme => Get(nameof(Msg_VaultUsesOwnTheme));
+      public static string Label_UseAppAccent => Get(nameof(Label_UseAppAccent));
+      public static string Msg_VaultUsesOwnAccent => Get(nameof(Msg_VaultUsesOwnAccent));
+      public static string Label_Appearance => Get(nameof(Label_Appearance));
       public static string Label_Length => Get(nameof(Label_Length));
       public static string Label_LimitActivityHistory => Get(nameof(Label_LimitActivityHistory));
       public static string Label_LimitPasswordHistory => Get(nameof(Label_LimitPasswordHistory));
@@ -468,6 +471,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string FieldName_Passkeys => Get(nameof(FieldName_Passkeys));
       public static string FieldName_Language => Get(nameof(FieldName_Language));
       public static string FieldName_Theme => Get(nameof(FieldName_Theme));
+      public static string FieldName_Accent => Get(nameof(FieldName_Accent));
       public static string EnumValue_None => Get(nameof(EnumValue_None));
       public static string EnumValue_FollowApp => Get(nameof(EnumValue_FollowApp));
       public static string EnumValue_Theme_System => Get(nameof(EnumValue_Theme_System));

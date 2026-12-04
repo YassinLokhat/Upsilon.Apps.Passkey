@@ -98,8 +98,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       void ApplySessionLanguage();
 
       /// <summary>
-      /// Applies the effective UI theme for the current session (user override
-      /// when logged in, otherwise the application theme).
+      /// Applies the effective UI theme and accent color for the current session
+      /// (user overrides when logged in, otherwise the application's).
       /// </summary>
       void ApplySessionTheme();
    }
