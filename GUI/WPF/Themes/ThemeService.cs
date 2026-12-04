@@ -205,14 +205,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
             return;
          }
 
-         foreach (string key in _accentBrushKeys)
+         // Only the accent brushes this dictionary has are painted.
+         foreach (string key in _accentBrushKeys.Where(name => colors[name] is SolidColorBrush))
          {
-            if (colors[key] is SolidColorBrush brush)
-            {
-               SolidColorBrush painted = new(Color.FromArgb(brush.Color.A, choice.R, choice.G, choice.B));
-               painted.Freeze();
-               colors[key] = painted;
-            }
+            byte alpha = ((SolidColorBrush)colors[key]).Color.A;
+            SolidColorBrush painted = new(Color.FromArgb(alpha, choice.R, choice.G, choice.B));
+            painted.Freeze();
+            colors[key] = painted;
          }
 
          if (colors[ACCENT_GLOW_KEY] is Color glow)
