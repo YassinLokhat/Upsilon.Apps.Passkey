@@ -12,7 +12,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    /// Password generator shared by hosts. Results that arrive after a newer
    /// request, or after <see cref="Close"/>, are dropped.
    /// </summary>
-   internal sealed class PasswordGeneratorViewModel : ObservableObject
+   internal sealed class PasswordGeneratorViewModel : ObservableObject, IThemeRefreshable
    {
       public string Title
       {
@@ -22,6 +22,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       public void OnLanguageChanged()
          => Title = _title();
+
+      public void OnThemeChanged()
+         => OnPropertyChanged(nameof(PasswordState));
 
       public bool CheckIfLeaked
       {

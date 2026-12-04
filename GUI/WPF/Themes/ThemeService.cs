@@ -51,7 +51,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 
       /// <summary>
       /// Resolved appearance actually painted (<c>Light</c> or <c>Dark</c>).
-      /// Empty until the first apply.
+      /// Empty until the first apply, and after an apply that failed to paint.
       /// </summary>
       public static string CurrentAppearance { get; private set; } = string.Empty;
 
@@ -166,10 +166,29 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
             return false;
          }
 
-         _swapColorDictionary(appearance);
-         FieldStateBrushes.SyncFromApplicationResources();
-         SemanticBrushes.SyncFromApplicationResources();
-         _notifyOpenWindows();
+         try
+         {
+            _swapColorDictionary(appearance);
+            FieldStateBrushes.SyncFromApplicationResources();
+            SemanticBrushes.SyncFromApplicationResources();
+            _notifyOpenWindows();
+         }
+         catch (Exception ex)
+            when (ex is InvalidOperationException
+            or NotSupportedException
+            or ArgumentException
+            or System.Runtime.InteropServices.ExternalException)
+         {
+            // Still recorded as painted, a failed switch would make every later
+            // apply (the save, the session theme) return early above, keeping the
+            // old colours until a restart: forgotten, the next apply paints again.
+            // Logged here: the settings previews apply from a binding, which drops
+            // the exception unseen.
+            Log.Error(ex, $"Theme switch to {appearance} failed");
+            CurrentAppearance = string.Empty;
+            return false;
+         }
+
          ThemeChanged?.Invoke(null, EventArgs.Empty);
          return appearanceChanged;
       }

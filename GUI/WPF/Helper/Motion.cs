@@ -344,30 +344,38 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          ArgumentNullException.ThrowIfNull(change);
 
          List<(AdornerLayer Layer, ImageOverlay Overlay)> overlays = [];
-         if (Enabled && Application.Current is { } app)
+         try
          {
-            foreach (Window window in app.Windows)
+            if (Enabled && Application.Current is { } app)
             {
-               if (window.IsVisible
-                  && VisualTreeHelper.GetChildrenCount(window) > 0
-                  && VisualTreeHelper.GetChild(window, 0) is AdornerDecorator { Child: FrameworkElement root } host
-                  && root.ActualWidth >= 1
-                  && host.AdornerLayer is AdornerLayer layer)
+               foreach (Window window in app.Windows)
                {
-                  ImageOverlay overlay = new(root, ContentTransition.Render(root));
-                  layer.Add(overlay);
-                  overlays.Add((layer, overlay));
+                  if (window.IsVisible
+                     && VisualTreeHelper.GetChildrenCount(window) > 0
+                     && VisualTreeHelper.GetChild(window, 0) is AdornerDecorator { Child: FrameworkElement root } host
+                     && root.ActualWidth >= 1
+                     && host.AdornerLayer is AdornerLayer layer)
+                  {
+                     ImageOverlay overlay = new(root, ContentTransition.Render(root));
+                     layer.Add(overlay);
+                     overlays.Add((layer, overlay));
+                  }
                }
             }
+
+            change();
          }
-
-         change();
-
-         foreach ((AdornerLayer layer, ImageOverlay overlay) in overlays)
+         finally
          {
-            DoubleAnimation fade = new(1, 0, Normal) { EasingFunction = _easeOut };
-            fade.Completed += (_, _) => layer.Remove(overlay);
-            overlay.BeginAnimation(UIElement.OpacityProperty, fade);
+            // Also when a snapshot or the change fails: a snapshot left in place
+            // keeps showing the old theme over its window, whatever is painted
+            // under it, until that window closes.
+            foreach ((AdornerLayer layer, ImageOverlay overlay) in overlays)
+            {
+               DoubleAnimation fade = new(1, 0, Normal) { EasingFunction = _easeOut };
+               fade.Completed += (_, _) => layer.Remove(overlay);
+               overlay.BeginAnimation(UIElement.OpacityProperty, fade);
+            }
          }
       }
 

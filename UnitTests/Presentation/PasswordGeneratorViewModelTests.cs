@@ -81,6 +81,26 @@ namespace UnitTests.Presentation
          _ = ViewModelTestServices.Clipboard.Texts.Should().ContainSingle().Which.Should().Be(password);
       }
 
+      [TestMethod]
+      /*
+       * The password field is painted by a converter over the theme brushes: a
+       * theme change while the generator is open raises its state again.
+      */
+      public void Case05_OnThemeChanged_RaisesPasswordState()
+      {
+         PasswordGeneratorViewModel vm = new();
+
+         // Drops the generation the constructor started, so its result cannot
+         // raise the state in the theme change's place.
+         vm.Close();
+         List<string?> changed = [];
+         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+         vm.OnThemeChanged();
+
+         _ = changed.Should().Contain(nameof(vm.PasswordState));
+      }
+
       private static async Task<string> WaitForPasswordAsync(PasswordGeneratorViewModel vm, int expectedLength, int timeoutMs = 5000)
       {
          DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
