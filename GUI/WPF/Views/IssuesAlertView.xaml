@@ -52,9 +52,6 @@
                   HorizontalAlignment="Right">
          <Button Content="{loc:Loc Menu_UserSettings}"
                  Command="{Binding OpenUserSettingsCommand}"/>
-         <Button x:Name="_openAppSettings_BT"
-                 Content="{loc:Loc Menu_AppSettings}"
-                 Command="{Binding OpenAppSettingsCommand}"/>
          <Button Content="{loc:Loc Button_OK}"
                  IsDefault="True"
                  Command="{Binding OkCommand}"/>

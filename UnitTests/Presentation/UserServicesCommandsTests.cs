@@ -83,9 +83,8 @@ namespace UnitTests.Presentation
          await ((AsyncRelayCommand)vm.ShowSecuritySettingsAlertsCommand).ExecuteAsync(null);
          await ((AsyncRelayCommand)vm.ShowPasskeyQualityAlertsCommand).ExecuteAsync(null);
          await ((AsyncRelayCommand)vm.UserSettingsCommand).ExecuteAsync(null);
-         await ((AsyncRelayCommand)vm.AppSettingsCommand).ExecuteAsync(null);
 
-         _ = dialogs.ShownRequests.Should().HaveCount(10);
+         _ = dialogs.ShownRequests.Should().HaveCount(9);
          _ = dialogs.ShownRequests[0].Should().Be(new ActivitiesRequest(NeedsReview: false));
          _ = dialogs.ShownRequests[1].Should().Be(new ActivitiesRequest(NeedsReview: true));
          _ = dialogs.ShownRequests[2].Should().BeOfType<DuplicatedPasswordsAlertRequest>();
@@ -95,7 +94,6 @@ namespace UnitTests.Presentation
          _ = dialogs.ShownRequests[6].Should().BeOfType<SecuritySettingsAlertRequest>();
          _ = dialogs.ShownRequests[7].Should().BeOfType<PasskeyQualityAlertRequest>();
          _ = dialogs.ShownRequests[8].Should().BeOfType<UserSettingsRequest>();
-         _ = dialogs.ShownRequests[9].Should().BeOfType<AppSettingsRequest>();
       }
 
       [TestMethod]

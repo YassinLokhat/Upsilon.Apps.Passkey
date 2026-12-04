@@ -105,7 +105,6 @@ namespace UnitTests.Presentation
          using PasskeyQualityAlertViewModel vm = new();
          List<string> events = [];
          vm.OpenUserSettingsRequested += (_, _) => events.Add("user");
-         vm.OpenAppSettingsRequested += (_, _) => events.Add("app");
          vm.CloseRequested += (_, _) => events.Add("close");
 
          _ = vm.Issues.Select(i => i.Title).Should().Contain(
@@ -121,9 +120,8 @@ namespace UnitTests.Presentation
          _ = changed.Should().Contain(nameof(vm.Issues));
 
          vm.OpenUserSettingsCommand.Execute(null);
-         vm.OpenAppSettingsCommand.Execute(null);
          vm.OkCommand.Execute(null);
-         _ = events.Should().Equal("user", "close", "app", "close", "close");
+         _ = events.Should().Equal("user", "close", "close");
 
          // The same reuse alert feeds the account-passwords window.
          AccountPasswordsAlertViewModel accounts = new();

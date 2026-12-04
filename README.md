@@ -870,8 +870,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     Closing the dialog cancels the action. Host-side intentionality /
     anti-mistype only — see [SECURITY.md](SECURITY.md) and
     [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
-*   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
-    `Ctrl+P` password generator. While the services window is open,
+*   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings
+    (login window only), `Ctrl+P` password generator. While the services window is open,
     **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
     the selected password to the clipboard (no automatic paste; the clipboard
     still auto-clears).

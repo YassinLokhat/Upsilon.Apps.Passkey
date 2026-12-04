@@ -314,41 +314,6 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void ThemeOverride_IsAKnownThemeOnly()
-      {
-         ThemePreferences.IsOverride(ThemePreferences.LightCode).Should().BeTrue();
-         ThemePreferences.IsOverride(" system ").Should().BeTrue();
-         ThemePreferences.IsOverride(string.Empty).Should().BeFalse("empty follows the application theme");
-         ThemePreferences.IsOverride(null).Should().BeFalse();
-         ThemePreferences.IsOverride("nope").Should().BeFalse("an unknown code is ignored, the application theme applies");
-      }
-
-      [TestMethod]
-      public void AppSettings_SaysWhenTheOpenVaultKeepsItsOwnTheme()
-      {
-         _ = _startSession(out IDatabase database);
-         AppServices.Settings = new FakeSettingsStore();
-         RecordingThemePlatform theme = new();
-         AppServices.Theme = theme;
-
-         AppSettingsViewModel followingVault = new();
-         followingVault.VaultUsesOwnTheme.Should().BeFalse("a new vault follows the application theme");
-         followingVault.VaultThemeNote.Should().BeEmpty();
-
-         database.User!.Settings.Theme = ThemePreferences.LightCode;
-
-         AppSettingsViewModel vm = new();
-         vm.VaultUsesOwnTheme.Should().BeTrue();
-         vm.VaultThemeNote.Should().Contain(Strings.Label_UseAppTheme);
-
-         vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
-         theme.Themes.Should().ContainSingle().Which.Should().Be(ThemePreferences.LightCode, "the vault's own theme still wins while it is open");
-
-         AppServices.Session.EndSession();
-         new AppSettingsViewModel().VaultUsesOwnTheme.Should().BeFalse("no vault is open any more");
-      }
-
-      [TestMethod]
       public void AccentOverride_IsAKnownAccentOnly_AndWinsOverTheApplications()
       {
          AccentPreferences.IsOverride(AccentPreferences.PinkCode).Should().BeTrue();
@@ -360,32 +325,6 @@ namespace UnitTests.Presentation
          AccentPreferences.ResolveEffective(AccentPreferences.SkyCode, AccentPreferences.PinkCode).Should().Be(AccentPreferences.PinkCode);
          AccentPreferences.ResolveEffective(AccentPreferences.SkyCode, string.Empty).Should().Be(AccentPreferences.SkyCode);
          AccentPreferences.ResolveEffective("nope", "nope").Should().Be(AccentPreferences.DefaultCode);
-      }
-
-      [TestMethod]
-      public void AppSettings_SaysWhenTheOpenVaultKeepsItsOwnAccent()
-      {
-         _ = _startSession(out IDatabase database);
-         AppServices.Settings = new FakeSettingsStore();
-         RecordingThemePlatform theme = new();
-         AppServices.Theme = theme;
-
-         AppSettingsViewModel followingVault = new();
-         followingVault.VaultUsesOwnAccent.Should().BeFalse("a new vault follows the application accent color");
-         followingVault.VaultAccentNote.Should().BeEmpty();
-
-         database.User!.Settings.Accent = AccentPreferences.PinkCode;
-
-         AppSettingsViewModel vm = new();
-         vm.VaultUsesOwnAccent.Should().BeTrue();
-         vm.VaultAccentNote.Should().Contain(Strings.Label_UseAppAccent);
-         vm.VaultUsesOwnTheme.Should().BeFalse("only the accent color is the vault's own");
-
-         vm.SelectedAccent = AccentPreferences.GetOptionOrDefault(AccentPreferences.BlueCode);
-         theme.Accents.Should().ContainSingle().Which.Should().Be(AccentPreferences.PinkCode, "the vault's own accent color still wins while it is open");
-
-         vm.EndPreview(saved: false);
-         theme.Accents[^1].Should().Be(AccentPreferences.PinkCode);
       }
 
       [TestMethod]

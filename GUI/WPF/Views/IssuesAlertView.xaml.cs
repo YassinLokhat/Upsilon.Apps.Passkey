@@ -6,22 +6,21 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 {
    /// <summary>
-   /// Shared issues list alert (passkey quality, security settings, …) with a parameterized footer.
+   /// Shared issues list alert (passkey quality, security settings, …). It offers User settings
+   /// but not App Settings: these alerts belong to an open vault, and App Settings only opens
+   /// from the login window.
    /// </summary>
    internal partial class IssuesAlertView : Window, IDisposable, ILanguageAware
    {
       private readonly IDisposable _viewModel;
       private bool _disposed;
 
-      protected IssuesAlertView(IDisposable viewModel, bool showAppSettingsButton)
+      protected IssuesAlertView(IDisposable viewModel)
       {
          ArgumentNullException.ThrowIfNull(viewModel);
 
          InitializeComponent();
          DataContext = _viewModel = viewModel;
-         _openAppSettings_BT.Visibility = showAppSettingsButton
-            ? Visibility.Visible
-            : Visibility.Collapsed;
          Loaded += (_, _) => this.PostLoadSetup();
          Closed += (_, _) => Dispose();
 
@@ -29,12 +28,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          {
             case PasskeyQualityAlertViewModel passkey:
                passkey.OpenUserSettingsRequested += (_, _) => UserSettingsView.ShowUserSettings();
-               passkey.OpenAppSettingsRequested += (_, _) => AppSettingsView.ShowAppSettings();
                passkey.CloseRequested += (_, _) => Close();
                break;
             case SecuritySettingsAlertViewModel security:
                security.OpenUserSettingsRequested += (_, _) => UserSettingsView.ShowUserSettings();
-               security.OpenAppSettingsRequested += (_, _) => AppSettingsView.ShowAppSettings();
                security.CloseRequested += (_, _) => Close();
                break;
          }
@@ -65,7 +62,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed class PasskeyQualityAlertView : IssuesAlertView
    {
       internal PasskeyQualityAlertView()
-         : base(new PasskeyQualityAlertViewModel(), showAppSettingsButton: false)
+         : base(new PasskeyQualityAlertViewModel())
       {
       }
    }
@@ -74,7 +71,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed class SecuritySettingsAlertView : IssuesAlertView
    {
       internal SecuritySettingsAlertView()
-         : base(new SecuritySettingsAlertViewModel(), showAppSettingsButton: true)
+         : base(new SecuritySettingsAlertViewModel())
       {
       }
    }

@@ -200,14 +200,8 @@
   <data name="Label_Accent" xml:space="preserve">
     <value>Accent color:</value>
   </data>
-  <data name="Msg_VaultUsesOwnTheme" xml:space="preserve">
-    <value>The open vault has its own theme, shown instead of this one until it closes. To make it follow the application theme, choose "{0}" in its user settings.</value>
-  </data>
   <data name="Label_UseAppAccent" xml:space="preserve">
     <value>Same as application</value>
-  </data>
-  <data name="Msg_VaultUsesOwnAccent" xml:space="preserve">
-    <value>The open vault has its own accent color, shown instead of this one until it closes. To make it follow the application accent color, choose "{0}" in its user settings.</value>
   </data>
   <data name="Label_Appearance" xml:space="preserve">
     <value>Appearance</value>
@@ -780,13 +774,13 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>Login idle clear disabled</value>
   </data>
   <data name="Msg_SecuritySettings_IdleLoginDisabled" xml:space="preserve">
-    <value>Typed credentials on the login window are not cleared after inactivity. Prefer a non-zero Login idle timeout in App Settings.</value>
+    <value>Typed credentials on the login window are not cleared after inactivity. Prefer a non-zero Login idle timeout in App Settings, opened from the login window.</value>
   </data>
   <data name="Label_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
     <value>Offline leak filter unavailable</value>
   </data>
   <data name="Msg_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
-    <value>No offline Bloom filter is loaded. Leak checks fail open when HIBP and XposedOrNot are unreachable.</value>
+    <value>No offline Bloom filter is loaded. Leak checks fail open when HIBP and XposedOrNot are unreachable. You can build or enable it under "Offline leak database" in App Settings, opened from the login window.</value>
   </data>
   <data name="Label_SecuritySettings_DuplicatePasswordNotificationsDisabled" xml:space="preserve">
     <value>Duplicated-password notifications disabled</value>
@@ -1555,9 +1549,6 @@ This affects all vault users. Disabling the option alone does not delete the fil
   </data>
   <data name="Label_UserSettingsShort" xml:space="preserve">
     <value>User settings</value>
-  </data>
-  <data name="Label_AppSettingsShort" xml:space="preserve">
-    <value>App settings</value>
   </data>
   <data name="Label_LogOut" xml:space="preserve">
     <value>Log out</value>

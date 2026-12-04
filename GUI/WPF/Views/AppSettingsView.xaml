@@ -78,8 +78,6 @@
                   <Grid.RowDefinitions>
                      <RowDefinition Height="Auto"/>
                      <RowDefinition Height="Auto"/>
-                     <RowDefinition Height="Auto"/>
-                     <RowDefinition Height="Auto"/>
                   </Grid.RowDefinitions>
                   <Label Grid.Row="0"
                          Content="{loc:Loc Label_Theme}"/>
@@ -91,22 +89,11 @@
                             SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
                             DisplayMemberPath="DisplayName"
                             IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-                  <!-- An open vault with a theme or an accent color of its own
-                       keeps it, whatever is picked here: said under each, as
-                       nothing then changes on screen until the vault closes. -->
-                  <TextBlock Grid.Row="1"
-                             Grid.Column="1"
-                             Margin="4,0,4,4"
-                             FontSize="12"
-                             TextWrapping="Wrap"
-                             Foreground="{DynamicResource MutedForegroundBrush}"
-                             Text="{Binding VaultThemeNote}"
-                             Visibility="{Binding VaultUsesOwnTheme, Converter={StaticResource BoolToVisibility}}"/>
                   <!-- One swatch per accent, in the colour it paints in the
                        current theme. -->
-                  <Label Grid.Row="2"
+                  <Label Grid.Row="1"
                          Content="{loc:Loc Label_Accent}"/>
-                  <ListBox Grid.Row="2"
+                  <ListBox Grid.Row="1"
                            Grid.Column="1"
                            Margin="4"
                            HorizontalAlignment="Left"
@@ -115,14 +102,6 @@
                            SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
                            AutomationProperties.Name="{loc:Loc Label_Accent}"
                            IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-                  <TextBlock Grid.Row="3"
-                             Grid.Column="1"
-                             Margin="4,0,4,4"
-                             FontSize="12"
-                             TextWrapping="Wrap"
-                             Foreground="{DynamicResource MutedForegroundBrush}"
-                             Text="{Binding VaultAccentNote}"
-                             Visibility="{Binding VaultUsesOwnAccent, Converter={StaticResource BoolToVisibility}}"/>
                </Grid>
             </GroupBox>
             <GroupBox Header="{loc:Loc Label_OfflineLeakDatabase}"
