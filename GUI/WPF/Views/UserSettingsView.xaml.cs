@@ -49,7 +49,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             _database.DatabaseClosed += _database_DatabaseClosed;
          }
 
-         _username_TB.SelectedText = _viewModel.Username;
+         // The binding already shows the username: select it so typing replaces
+         // it (assigning SelectedText would insert a second copy at the caret).
+         _username_TB.SelectAll();
          _ = _username_TB.Focus();
 
          Loaded += (s, e) => this.PostLoadSetup();
