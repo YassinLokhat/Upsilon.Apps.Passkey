@@ -317,7 +317,13 @@ namespace UnitTests.Presentation
       {
          private readonly IPasswordFactory _generator = UnitTestsHelper.PasswordFactory;
          private readonly HashSet<string> _leaked = new(StringComparer.Ordinal);
-         private TaskCompletionSource? _held;
+
+         // One gate per held answer. Two awaits on one task would not both
+         // resume inline: the runtime runs only the first await continuation of
+         // a task synchronously and queues the others, so the result would land
+         // after the test's assertions.
+         private readonly List<TaskCompletionSource> _held = [];
+         private bool _holding;
 
          public bool HasLocalFilter => false;
          public string UpperAlphabetic => _generator.UpperAlphabetic;
@@ -327,14 +333,19 @@ namespace UnitTests.Presentation
 
          public void MarkLeaked(string password) => _ = _leaked.Add(password);
 
-         public void Hold() => _held = new TaskCompletionSource();
+         public void Hold() => _holding = true;
 
-         /// <summary>Lets the held answers through, on the calling thread.</summary>
+         /// <summary>Lets the held answers through, in order, on the calling thread.</summary>
          public void Release()
          {
-            TaskCompletionSource? held = _held;
-            _held = null;
-            held?.SetResult();
+            _holding = false;
+            TaskCompletionSource[] held = [.. _held];
+            _held.Clear();
+
+            foreach (TaskCompletionSource answer in held)
+            {
+               answer.SetResult();
+            }
          }
 
          public string GeneratePassword(int length, string alphabet, bool checkIfLeaked = true)
@@ -342,9 +353,11 @@ namespace UnitTests.Presentation
 
          public async Task<string> GeneratePasswordAsync(int length, string alphabet, bool checkIfLeaked = true, CancellationToken cancellationToken = default)
          {
-            if (_held is { } held)
+            if (_holding)
             {
-               await held.Task.ConfigureAwait(false);
+               TaskCompletionSource answer = new();
+               _held.Add(answer);
+               await answer.Task.ConfigureAwait(false);
             }
 
             return GeneratePassword(length, alphabet, checkIfLeaked);

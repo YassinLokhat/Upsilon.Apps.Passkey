@@ -183,7 +183,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       private int _leakCheck;
       private bool _isLeaked;
       private bool _closed;
-      private bool _copyGenerated;
+      // Set once, at the end of the constructor: false while it generates.
+      private readonly bool _copyGenerated;
 
       internal void GeneratePassword()
       {
