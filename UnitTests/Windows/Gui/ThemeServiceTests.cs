@@ -21,8 +21,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void Cleanup()
       {
          ThemeService.DetectSystemLightTheme = static () => false;
-         _ = ThemeService.Apply(ThemeService.DarkCode);
-         _ = ThemeService.ApplyAccent(AccentPreferences.DefaultCode);
+         _ = ThemeService.Apply(ThemeService.DarkCode, AccentPreferences.DefaultCode);
          ThemeService.Shutdown();
       }
 
@@ -75,20 +74,53 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       }
 
       [TestMethod]
-      public void ApplyAccent_KeepsKnownCodes_AndFallsBackToTheDefault()
+      public void Apply_KeepsKnownAccents_AndFallsBackToTheDefault()
       {
          _ = ThemeService.CurrentAccent.Should().Be(AccentPreferences.DefaultCode);
 
-         _ = ThemeService.ApplyAccent("violet").Should().BeTrue();
+         _ = ThemeService.Apply(ThemeService.DarkCode, "violet");
          _ = ThemeService.CurrentAccent.Should().Be(AccentPreferences.VioletCode);
-         _ = ThemeService.ApplyAccent(AccentPreferences.VioletCode).Should().BeFalse();
 
-         _ = ThemeService.ApplyAccent("not-an-accent").Should().BeTrue();
+         _ = ThemeService.Apply(ThemeService.DarkCode, "not-an-accent");
          _ = ThemeService.CurrentAccent.Should().Be(AccentPreferences.DefaultCode);
-         _ = ThemeService.ApplyAccent(null).Should().BeFalse();
 
          // The theme itself is left as it was.
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode);
+
+         // A theme alone keeps the accent painted.
+         _ = ThemeService.Apply(ThemeService.DarkCode, AccentPreferences.PinkCode);
+         _ = ThemeService.Apply(ThemeService.LightCode);
+         _ = ThemeService.CurrentAccent.Should().Be(AccentPreferences.PinkCode);
+      }
+
+      [TestMethod]
+      /*
+       * A theme and an accent that change together are painted in one pass:
+       * one dictionary swap and one crossfade, so one ThemeChanged.
+      */
+      public void Apply_ThemeAndAccentTogether_PaintOnce()
+      {
+         int painted = 0;
+         void count(object? sender, EventArgs e) => painted++;
+         ThemeService.ThemeChanged += count;
+
+         try
+         {
+            _ = ThemeService.Apply(ThemeService.LightCode, AccentPreferences.PinkCode).Should().BeTrue();
+            _ = painted.Should().Be(1);
+            _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
+            _ = ThemeService.CurrentAccent.Should().Be(AccentPreferences.PinkCode);
+
+            _ = ThemeService.Apply(ThemeService.LightCode, AccentPreferences.PinkCode).Should().BeFalse();
+            _ = painted.Should().Be(1, "nothing changed");
+
+            _ = ThemeService.Apply(ThemeService.LightCode, AccentPreferences.SkyCode).Should().BeFalse("the appearance stays light");
+            _ = painted.Should().Be(2, "an accent alone repaints too");
+         }
+         finally
+         {
+            ThemeService.ThemeChanged -= count;
+         }
       }
 
       [TestMethod]

@@ -12,10 +12,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
          remove { }
       }
 
-      public void Apply(string themePreference)
-         => _ = ThemeService.Apply(themePreference);
-
-      public void ApplyAccent(string accent)
-         => _ = ThemeService.ApplyAccent(accent);
+      public void Apply(string themePreference, string accent, bool forceRefresh = false)
+         => _ = ThemeService.Apply(themePreference, accent, forceRefresh);
    }
 }

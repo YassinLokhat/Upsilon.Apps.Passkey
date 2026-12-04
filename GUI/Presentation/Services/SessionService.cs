@@ -243,7 +243,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          UiThread.Post(() =>
          {
             _applySessionLanguage();
-            _applySessionTheme();
+            _applySessionAppearance();
             SessionChanged?.Invoke(this, EventArgs.Empty);
          });
       }
@@ -282,8 +282,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
                // Back to the login screen's look: Windows' language (English when
                // it is not shipped) and theme, with the default accent.
                _ = LocalizationService.Apply(LocalizationService.SystemCode);
-               AppServices.Theme?.ApplyAccent(AccentPreferences.DefaultCode);
-               AppServices.Theme?.Apply(ThemePreferences.SystemCode);
+               AppServices.Theme?.Apply(ThemePreferences.SystemCode, AccentPreferences.DefaultCode);
                SessionChanged?.Invoke(this, EventArgs.Empty);
             });
          }
@@ -321,8 +320,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public void ApplySessionLanguage()
          => _applySessionLanguage();
 
-      public void ApplySessionTheme()
-         => _applySessionTheme();
+      public void ApplySessionAppearance(bool forceRefresh = false)
+         => _applySessionAppearance(forceRefresh);
 
       public void Dispose()
       {
@@ -341,11 +340,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private void _applySessionLanguage()
          => _ = LocalizationService.Apply(User?.Settings.Language);
 
-      private void _applySessionTheme()
-      {
-         AppServices.Theme?.ApplyAccent(AccentPreferences.GetCodeOrDefault(User?.Settings.Accent));
-         AppServices.Theme?.Apply(ThemePreferences.GetCodeOrDefault(User?.Settings.Theme));
-      }
+      private void _applySessionAppearance(bool forceRefresh = false)
+         => AppServices.Theme?.Apply(
+            ThemePreferences.GetCodeOrDefault(User?.Settings.Theme),
+            AccentPreferences.GetCodeOrDefault(User?.Settings.Accent),
+            forceRefresh);
 
       private void _attachClipboard()
       {

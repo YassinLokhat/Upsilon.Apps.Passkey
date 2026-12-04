@@ -412,17 +412,19 @@ namespace UnitTests.Presentation
          RecordingThemePlatform theme = new();
          AppServices.Theme = theme;
 
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "a new vault shows the default accent color");
          theme.Themes[^1].Should().Be(ThemePreferences.SystemCode, "and Windows' theme");
 
          database.User!.Settings.Accent = AccentPreferences.LimeCode;
          database.User!.Settings.Theme = ThemePreferences.DarkCode;
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          theme.Accents[^1].Should().Be(AccentPreferences.LimeCode);
          theme.Themes[^1].Should().Be(ThemePreferences.DarkCode);
 
+         int painted = theme.Themes.Count;
          AppServices.Session.EndSession();
+         theme.Themes.Should().HaveCount(painted + 1, "theme and accent go back together, in one repaint");
          theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "once the vault closes, the login screen's default accent color is back");
          theme.Themes[^1].Should().Be(ThemePreferences.SystemCode, "and Windows' theme");
       }
@@ -454,9 +456,11 @@ namespace UnitTests.Presentation
 
          public event EventHandler? SystemThemeChanged { add { } remove { } }
 
-         public void Apply(string themePreference) => Themes.Add(themePreference);
-
-         public void ApplyAccent(string accent) => Accents.Add(accent);
+         public void Apply(string themePreference, string accent, bool forceRefresh = false)
+         {
+            Themes.Add(themePreference);
+            Accents.Add(accent);
+         }
       }
 
       private sealed class SilentLifecycle : IAppLifecycle

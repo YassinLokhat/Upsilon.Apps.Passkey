@@ -49,9 +49,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          // No vault open yet: Windows' language (English when it is not shipped)
          // and theme, with the default accent. A vault's own replace them on login.
          _ = LocalizationService.Apply(LocalizationService.SystemCode);
-         // Kept first, painted with the theme just below.
-         _ = ThemeService.ApplyAccent(AccentPreferences.DefaultCode);
-         _ = ThemeService.Apply(ThemeService.SystemCode);
+         _ = ThemeService.Apply(ThemeService.SystemCode, AccentPreferences.DefaultCode);
 
          // Refresh an existing .pkbf only — never a first full build (too heavy).
          WpfAppServices.OfflineLeakFilterUpdate.TryStartAutoUpdate();

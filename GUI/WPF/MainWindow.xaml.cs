@@ -306,7 +306,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       private void _showVault()
       {
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
 
          Hide();
          _clearCredentials();
@@ -353,10 +353,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          // While a vault session is still attached, honour its own language,
          // theme and accent; otherwise Windows' (empty or unknown values fall
          // back to Windows and the default accent).
-         IUser? user = AppServices.Session.User;
-         _ = LocalizationService.Apply(user?.Settings.Language, forceRefresh: true);
-         _ = ThemeService.ApplyAccent(user?.Settings.Accent);
-         _ = ThemeService.Apply(user?.Settings.Theme, forceRefresh: true);
+         _ = LocalizationService.Apply(AppServices.Session.User?.Settings.Language, forceRefresh: true);
+         AppServices.Session.ApplySessionAppearance(forceRefresh: true);
       }
 
       private void _viewModel_CredentialsReset(object? sender, EventArgs e)

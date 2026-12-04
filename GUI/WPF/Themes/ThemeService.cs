@@ -59,7 +59,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 
       /// <summary>
       /// Accent painted over the theme (an <see cref="AccentPreferences"/> code):
-      /// the Strata mint until <see cref="ApplyAccent"/> chooses another.
+      /// the Strata mint until an <see cref="Apply(string, string, bool)"/>
+      /// chooses another.
       /// </summary>
       public static string CurrentAccent { get; private set; } = AccentPreferences.DefaultCode;
 
@@ -103,13 +104,27 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
       }
 
       /// <summary>
-      /// Swaps the color dictionary, syncs code-behind brushes, and updates
-      /// immersive title bars. When the culture-independent appearance actually
-      /// changes (or <paramref name="forceRefresh"/> is set), notifies open
+      /// Swaps the color dictionary (with the current accent painted in), syncs
+      /// code-behind brushes, and updates immersive title bars. When the
+      /// culture-independent appearance actually changes (or
+      /// <paramref name="forceRefresh"/> is set), notifies open
       /// <see cref="IThemeAware"/> surfaces.
       /// </summary>
       /// <returns><see langword="true"/> when the painted appearance changed.</returns>
       public static bool Apply(string? preference, bool forceRefresh = false)
+         => _apply(preference, CurrentAccent, forceRefresh);
+
+      /// <summary>
+      /// Same as <see cref="Apply(string, bool)"/>, painting
+      /// <paramref name="accent"/> over the theme (an unknown code paints the
+      /// default accent). A theme and an accent that change together cost one
+      /// dictionary swap and one crossfade; an accent alone repaints too.
+      /// </summary>
+      /// <returns><see langword="true"/> when the painted appearance changed.</returns>
+      public static bool Apply(string? preference, string? accent, bool forceRefresh = false)
+         => _apply(preference, AccentPreferences.GetCodeOrDefault(accent), forceRefresh);
+
+      private static bool _apply(string? preference, string accent, bool forceRefresh)
       {
          _ensureOsListener();
 
@@ -117,11 +132,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
          string appearance = ResolveAppearance(pref);
          bool appearanceChanged = !string.Equals(CurrentAppearance, appearance, StringComparison.OrdinalIgnoreCase);
          bool preferenceChanged = !string.Equals(CurrentPreference, pref, StringComparison.OrdinalIgnoreCase);
+         bool accentChanged = !string.Equals(CurrentAccent, accent, StringComparison.Ordinal);
 
          CurrentPreference = pref;
          CurrentAppearance = appearance;
+         CurrentAccent = accent;
 
-         if (!appearanceChanged && !preferenceChanged && !forceRefresh)
+         if (!appearanceChanged && !preferenceChanged && !accentChanged && !forceRefresh)
          {
             return false;
          }
@@ -151,33 +168,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 
          ThemeChanged?.Invoke(null, EventArgs.Empty);
          return appearanceChanged;
-      }
-
-      /// <summary>
-      /// Paints <paramref name="accent"/> over the current theme (an unknown code
-      /// paints the default accent). Before the first <see cref="Apply"/> it is
-      /// only kept: that first paint uses it.
-      /// </summary>
-      /// <returns><see langword="true"/> when the accent changed.</returns>
-      public static bool ApplyAccent(string? accent)
-      {
-         string code = AccentPreferences.GetCodeOrDefault(accent);
-         if (string.Equals(CurrentAccent, code, StringComparison.Ordinal))
-         {
-            return false;
-         }
-
-         CurrentAccent = code;
-         // The preference, not the appearance: a failed theme switch empties
-         // the appearance, and this paint is then the retry that recovers.
-         if (CurrentPreference.Length > 0)
-         {
-            // Same path as a theme change: the dictionary is swapped with the
-            // accent painted in, open windows crossfade and get notified.
-            _ = Apply(CurrentPreference, forceRefresh: true);
-         }
-
-         return true;
       }
 
       /// <summary>Theme dictionary key holding the colour of the accent choice <paramref name="accent"/>.</summary>

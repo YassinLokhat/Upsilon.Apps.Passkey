@@ -805,7 +805,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          // MainWindow restore paths can briefly apply the login screen's (Windows')
          // language or theme alone.
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          RefreshFilters();
       }
 

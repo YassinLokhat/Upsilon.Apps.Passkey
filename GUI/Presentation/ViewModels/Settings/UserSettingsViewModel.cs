@@ -91,11 +91,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         // Back to the saved values: the vault's own, else Windows' and the default accent.
+         // Back to the saved values: the vault's own, else Windows' and the default
+         // accent; theme and accent in one repaint.
          ISettings? saved = AppServices.Session.User?.Settings;
          _ = LocalizationService.Apply(saved?.Language);
-         AppServices.Theme?.ApplyAccent(AccentPreferences.GetCodeOrDefault(saved?.Accent));
-         AppServices.Theme?.Apply(ThemePreferences.GetCodeOrDefault(saved?.Theme));
+         AppServices.Theme?.Apply(
+            ThemePreferences.GetCodeOrDefault(saved?.Theme),
+            AccentPreferences.GetCodeOrDefault(saved?.Accent));
       }
 
       private void _previewLanguage()
@@ -106,19 +108,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
-      private void _previewTheme()
+      // A theme or an accent picked: both are painted as picked, and only what
+      // changed is repainted.
+      private void _previewAppearance()
       {
          if (_previewing)
          {
-            AppServices.Theme?.Apply(SelectedTheme.Code);
-         }
-      }
-
-      private void _previewAccent()
-      {
-         if (_previewing)
-         {
-            AppServices.Theme?.ApplyAccent(SelectedAccent.Code);
+            AppServices.Theme?.Apply(SelectedTheme.Code, SelectedAccent.Code);
          }
       }
 
@@ -350,7 +346,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                _ = SetProperty(ref field, value);
                if (picked)
                {
-                  _previewTheme();
+                  _previewAppearance();
                }
             }
          }
@@ -374,7 +370,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                _ = SetProperty(ref field, value);
                if (picked)
                {
-                  _previewAccent();
+                  _previewAppearance();
                }
             }
          }
@@ -896,7 +892,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _saved = true;
          AppServices.Session.Alerts.RefreshSavedMask();
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          return true;
       }
 
