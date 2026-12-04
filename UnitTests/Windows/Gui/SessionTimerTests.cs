@@ -56,6 +56,12 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          vm.RefreshFilters();
 
          var concrete = (Core.Models.User)user;
+
+         // Core's 1 s tick recomputes SessionLeftTime from the deadline of the
+         // last vault read (300 s away here): a tick landing before the assert
+         // would put ~300 back on its own. Once stopped, only a vault read can
+         // move the value.
+         concrete.StopTimer();
          concrete.SessionLeftTime = 120;
 
          for (int i = 0; i < 10; i++)
@@ -64,7 +70,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          }
 
          _ = concrete.SessionLeftTime.Should().BeLessThanOrEqualTo(120,
-            "the countdown keeps going down while the title refreshes (a vault read would reset it to 300)");
+            "refreshing the title is not vault activity (a vault read would reset it to 300)");
       }
 
       [TestMethod]
