@@ -49,14 +49,6 @@
                        Click="_browseButton_Click"/>
             </Grid>
             <StackPanel Orientation="Horizontal">
-               <Label Content="{loc:Loc Label_Language}"/>
-               <ComboBox MinWidth="220"
-                         ItemsSource="{Binding Languages}"
-                         SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                         DisplayMemberPath="NativeName"
-                         IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal">
                <Label Content="{loc:Loc Label_LoginIdleTimeout}"/>
                <TextBox Width="56"
                         HorizontalContentAlignment="Center"
@@ -67,43 +59,6 @@
                         Text="{Binding LoginIdleTimeoutSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                <Label Margin="0" Content="{loc:Loc Label_Seconds}"/>
             </StackPanel>
-            <!-- What the windows look like: the theme and the accent color, each
-                 previewed at once when picked; Save keeps them. -->
-            <GroupBox Header="{loc:Loc Label_Appearance}">
-               <Grid>
-                  <Grid.ColumnDefinitions>
-                     <ColumnDefinition Width="Auto"/>
-                     <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions>
-                     <RowDefinition Height="Auto"/>
-                     <RowDefinition Height="Auto"/>
-                  </Grid.RowDefinitions>
-                  <Label Grid.Row="0"
-                         Content="{loc:Loc Label_Theme}"/>
-                  <ComboBox Grid.Row="0"
-                            Grid.Column="1"
-                            MinWidth="220"
-                            HorizontalAlignment="Left"
-                            ItemsSource="{Binding Themes}"
-                            SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                            DisplayMemberPath="DisplayName"
-                            IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-                  <!-- One swatch per accent, in the colour it paints in the
-                       current theme. -->
-                  <Label Grid.Row="1"
-                         Content="{loc:Loc Label_Accent}"/>
-                  <ListBox Grid.Row="1"
-                           Grid.Column="1"
-                           Margin="4"
-                           HorizontalAlignment="Left"
-                           Style="{StaticResource AccentSwatchList}"
-                           ItemsSource="{Binding Accents}"
-                           SelectedItem="{Binding SelectedAccent, Mode=TwoWay}"
-                           AutomationProperties.Name="{loc:Loc Label_Accent}"
-                           IsEnabled="{Binding OfflineLeakFilterIdle}"/>
-               </Grid>
-            </GroupBox>
             <GroupBox Header="{loc:Loc Label_OfflineLeakDatabase}"
                       ToolTip="{loc:Loc Tooltip_OfflineLeakDatabase}">
                <StackPanel>

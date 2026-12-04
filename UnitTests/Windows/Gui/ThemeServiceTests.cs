@@ -36,22 +36,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       }
 
       [TestMethod]
-      public void ResolveEffectivePreference_UserOverrideBeatsApp()
-      {
-         _ = ThemeService.ResolveEffectivePreference(ThemeService.DarkCode, ThemeService.LightCode)
-            .Should().Be(ThemeService.LightCode);
-
-         _ = ThemeService.ResolveEffectivePreference(ThemeService.DarkCode, null)
-            .Should().Be(ThemeService.DarkCode);
-
-         _ = ThemeService.ResolveEffectivePreference(ThemeService.DarkCode, string.Empty)
-            .Should().Be(ThemeService.DarkCode);
-
-         _ = ThemeService.ResolveEffectivePreference(ThemeService.DarkCode, "not-a-theme")
-            .Should().Be(ThemeService.DarkCode);
-      }
-
-      [TestMethod]
       public void ResolveAppearance_SystemFollowsOsSeam()
       {
          ThemeService.DetectSystemLightTheme = static () => true;
@@ -65,14 +49,19 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       }
 
       [TestMethod]
-      public void ApplyEffective_UserOverrideBeatsApp()
+      public void Apply_EmptyOrUnknownPreference_FollowsWindows()
       {
-         _ = ThemeService.ApplyEffective(ThemeService.DarkCode, ThemeService.LightCode).Should().BeTrue();
-         _ = ThemeService.CurrentPreference.Should().Be(ThemeService.LightCode);
+         // No vault open, or a vault without a theme of its own.
+         ThemeService.DetectSystemLightTheme = static () => true;
+
+         _ = ThemeService.Apply(string.Empty).Should().BeTrue();
+         _ = ThemeService.CurrentPreference.Should().Be(ThemeService.SystemCode);
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
          _ = ThemeService.IsDarkAppearance.Should().BeFalse();
 
-         _ = ThemeService.ApplyEffective(ThemeService.DarkCode, ThemeService.LightCode).Should().BeFalse();
+         _ = ThemeService.Apply("not-a-theme").Should().BeFalse("it is still Windows' theme");
+         _ = ThemeService.Apply(null).Should().BeFalse();
+         _ = ThemeService.CurrentPreference.Should().Be(ThemeService.SystemCode);
       }
 
       [TestMethod]

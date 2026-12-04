@@ -373,6 +373,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public ICommand UserSettingsCommand { get; }
       public ICommand GeneratePasswordCommand { get; }
       public ICommand ShowActivitiesCommand { get; }
+      public ICommand AppSettingsCommand { get; }
       public ICommand FocusFilterCommand { get; }
       public ICommand ClearFiltersCommand { get; }
       public ICommand CopyIdentifierCommand { get; }
@@ -436,6 +437,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
          GeneratePasswordCommand = new RelayCommand(() => GeneratePasswordRequested?.Invoke(this, EventArgs.Empty));
          ShowActivitiesCommand = new AsyncRelayCommand(() => _showAsync(new ActivitiesRequest(NeedsReview: false)));
+         AppSettingsCommand = new AsyncRelayCommand(() => _openSettingsAsync(new AppSettingsRequest()));
          FocusFilterCommand = new RelayCommand(() => FocusFilterRequested?.Invoke(this, EventArgs.Empty));
          CopyIdentifierCommand = new RelayCommand(() => CopyIdentifierRequested?.Invoke(this, EventArgs.Empty));
          CopyPasswordCommand = new RelayCommand(() => CopyPasswordRequested?.Invoke(this, EventArgs.Empty));
@@ -534,7 +536,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer.Tick -= _onFilterDebounceElapsed;
          _filterDebounceTimer.Dispose();
 
-         // Drop UI listeners so EndSession's app language/theme Apply cannot
+         // Drop UI listeners so EndSession's Windows language/theme Apply cannot
          // refresh a closing UserServicesView (alerts menu reorder would throw).
          if (AppServices.Session.Database is { } database)
          {

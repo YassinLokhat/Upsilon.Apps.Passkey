@@ -192,16 +192,11 @@
   <data name="Label_Language" xml:space="preserve">
     <value>Langue :</value>
   </data>
-  <data name="Label_UseAppLanguage" xml:space="preserve"><value>Utiliser la langue de l'application</value></data>
   <data name="Label_Theme" xml:space="preserve">
     <value>Thème :</value>
   </data>
-  <data name="Label_UseAppTheme" xml:space="preserve"><value>Utiliser le thème de l'application</value></data>
   <data name="Label_Accent" xml:space="preserve">
     <value>Couleur d'accent :</value>
-  </data>
-  <data name="Label_UseAppAccent" xml:space="preserve">
-    <value>Identique à l'application</value>
   </data>
   <data name="Label_Appearance" xml:space="preserve">
     <value>Apparence</value>
@@ -774,13 +769,13 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
     <value>Effacement idle à la connexion désactivé</value>
   </data>
   <data name="Msg_SecuritySettings_IdleLoginDisabled" xml:space="preserve">
-    <value>Les identifiants saisis à l'écran de connexion ne sont pas effacés après inactivité. Préférez un délai idle de connexion non nul dans les paramètres de l'application, accessibles depuis l'écran de connexion.</value>
+    <value>Les identifiants saisis à l'écran de connexion ne sont pas effacés après inactivité. Préférez un délai idle de connexion non nul dans les paramètres de l'application.</value>
   </data>
   <data name="Label_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
     <value>Filtre de fuites hors ligne indisponible</value>
   </data>
   <data name="Msg_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
-    <value>Aucun filtre Bloom hors ligne n'est chargé. Les contrôles de fuite échouent en ouvert si HIBP et XposedOrNot sont injoignables. Vous pouvez le construire ou l'activer sous « Base de fuites hors ligne » dans les paramètres de l'application, accessibles depuis l'écran de connexion.</value>
+    <value>Aucun filtre Bloom hors ligne n'est chargé. Les contrôles de fuite échouent en ouvert si HIBP et XposedOrNot sont injoignables.</value>
   </data>
   <data name="Label_SecuritySettings_DuplicatePasswordNotificationsDisabled" xml:space="preserve">
     <value>Notifications de mots de passe dupliqués désactivées</value>
@@ -1110,7 +1105,7 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
     <value>Citron vert</value>
   </data>
   <data name="EnumValue_FollowApp" xml:space="preserve">
-    <value>Identique à l'application</value>
+    <value>Par défaut</value>
   </data>
   <data name="Activity_DateTimeFormat" xml:space="preserve">
     <value>dd/MM/yyyy HH:mm</value>
@@ -1549,6 +1544,9 @@ Cela concerne tous les utilisateurs du coffre. Désactiver l'option ne supprime 
   </data>
   <data name="Label_UserSettingsShort" xml:space="preserve">
     <value>Paramètres utilisateur</value>
+  </data>
+  <data name="Label_AppSettingsShort" xml:space="preserve">
+    <value>Paramètres de l'application</value>
   </data>
   <data name="Label_LogOut" xml:space="preserve">
     <value>Se déconnecter</value>

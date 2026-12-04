@@ -27,27 +27,30 @@
 
       /// <summary>
       /// Activity-log FieldValue when <see cref="Language"/>, <see cref="Theme"/> or
-      /// <see cref="Accent"/> is cleared. The stored setting remains empty; clients
-      /// localize this sentinel at display time. Legacy logs may still contain <c>(app)</c>.
+      /// <see cref="Accent"/> is cleared (back to the client's default). The stored
+      /// setting remains empty; clients localize this sentinel at display time.
+      /// Legacy logs may still contain <c>(app)</c>.
       /// </summary>
       const string FollowAppCode = "app";
 
       /// <summary>
-      /// UI language override (<c>System</c>, <c>en</c>, <c>fr</c>, …). Empty means
-      /// follow the application language from <c>config.json</c>.
+      /// UI language of this vault (<c>System</c>, <c>en</c>, <c>fr</c>, …). Empty
+      /// means the client's default, the one shown with no vault open (the
+      /// system language in the WPF client).
       /// </summary>
       string Language { get; set; }
 
       /// <summary>
-      /// UI theme override (<c>System</c>, <c>Light</c>, <c>Dark</c>). Empty means
-      /// follow the application theme from <c>config.json</c>.
+      /// UI theme of this vault (<c>System</c>, <c>Light</c>, <c>Dark</c>). Empty
+      /// means the client's default, the one shown with no vault open (the
+      /// system theme in the WPF client).
       /// </summary>
       string Theme { get; set; }
 
       /// <summary>
-      /// UI accent color override (<c>Mint</c>, <c>Sky</c>, <c>Blue</c>, <c>Violet</c>,
-      /// <c>Pink</c>, <c>Lime</c>). Empty means follow the application accent color
-      /// from <c>config.json</c>.
+      /// UI accent color of this vault (<c>Mint</c>, <c>Sky</c>, <c>Blue</c>,
+      /// <c>Violet</c>, <c>Pink</c>, <c>Lime</c>). Empty means the client's default
+      /// accent, the one shown with no vault open.
       /// </summary>
       string Accent { get; set; }
    }

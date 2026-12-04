@@ -192,16 +192,11 @@
   <data name="Label_Language" xml:space="preserve">
     <value>Language:</value>
   </data>
-  <data name="Label_UseAppLanguage" xml:space="preserve"><value>Use application language</value></data>
   <data name="Label_Theme" xml:space="preserve">
     <value>Theme:</value>
   </data>
-  <data name="Label_UseAppTheme" xml:space="preserve"><value>Use application theme</value></data>
   <data name="Label_Accent" xml:space="preserve">
     <value>Accent color:</value>
-  </data>
-  <data name="Label_UseAppAccent" xml:space="preserve">
-    <value>Same as application</value>
   </data>
   <data name="Label_Appearance" xml:space="preserve">
     <value>Appearance</value>
@@ -774,13 +769,13 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>Login idle clear disabled</value>
   </data>
   <data name="Msg_SecuritySettings_IdleLoginDisabled" xml:space="preserve">
-    <value>Typed credentials on the login window are not cleared after inactivity. Prefer a non-zero Login idle timeout in App Settings, opened from the login window.</value>
+    <value>Typed credentials on the login window are not cleared after inactivity. Prefer a non-zero Login idle timeout in App Settings.</value>
   </data>
   <data name="Label_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
     <value>Offline leak filter unavailable</value>
   </data>
   <data name="Msg_SecuritySettings_OfflineLeakFilterUnavailable" xml:space="preserve">
-    <value>No offline Bloom filter is loaded. Leak checks fail open when HIBP and XposedOrNot are unreachable. You can build or enable it under "Offline leak database" in App Settings, opened from the login window.</value>
+    <value>No offline Bloom filter is loaded. Leak checks fail open when HIBP and XposedOrNot are unreachable.</value>
   </data>
   <data name="Label_SecuritySettings_DuplicatePasswordNotificationsDisabled" xml:space="preserve">
     <value>Duplicated-password notifications disabled</value>
@@ -1110,7 +1105,7 @@ Opening it may expose the request on the network. Open anyway?</value>
     <value>Lime</value>
   </data>
   <data name="EnumValue_FollowApp" xml:space="preserve">
-    <value>Same as application</value>
+    <value>Default</value>
   </data>
   <data name="Activity_DateTimeFormat" xml:space="preserve">
     <value>yyyy-MM-dd HH:mm</value>
@@ -1549,6 +1544,9 @@ This affects all vault users. Disabling the option alone does not delete the fil
   </data>
   <data name="Label_UserSettingsShort" xml:space="preserve">
     <value>User settings</value>
+  </data>
+  <data name="Label_AppSettingsShort" xml:space="preserve">
+    <value>App settings</value>
   </data>
   <data name="Label_LogOut" xml:space="preserve">
     <value>Log out</value>

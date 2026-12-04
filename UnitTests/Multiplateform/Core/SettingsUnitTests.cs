@@ -91,7 +91,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
       [TestMethod]
       /*
-       * Language is stored on the user; empty means "follow application language".
+       * Language is stored on the user; empty means "the client's default language".
        */
       public void Case04_Language_RoundTrip()
       {
@@ -125,7 +125,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
       [TestMethod]
       /*
-       * Theme is stored on the user; empty means "follow application theme".
+       * Theme is stored on the user; empty means "the client's default theme".
       */
       public void Case05_Theme_RoundTrip()
       {
@@ -159,7 +159,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
       [TestMethod]
       /*
-       * The accent color is stored on the user; empty means "follow application
+       * The accent color is stored on the user; empty means "the client's default
        * accent color". Left unsaved, a change comes back with the autosave.
       */
       public void Case06_Accent_RoundTrip()

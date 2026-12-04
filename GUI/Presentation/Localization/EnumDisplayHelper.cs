@@ -70,7 +70,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          };
 
       private static string _formatAccent(string stored)
-         => AccentPreferences.IsOverride(stored)
+         => AccentPreferences.IsKnown(stored)
             ? AccentPreferences.GetOptionOrDefault(stored).DisplayName
             : _isFollowApp(stored) ? Strings.EnumValue_FollowApp : stored;
 

@@ -850,7 +850,7 @@ deliberate rebuild costs a full re-download.
 The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 (`AppServices`) instead of a DI container, so ViewModels stay unit-testable.
 
-*   **Localization**: English + French; app default in `config.json` is `System` (follow OS UI language when a satellite ships), per-user override in User settings. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
+*   **Localization**: English + French, picked per vault in User settings; `System` follows the OS UI language when a satellite ships, otherwise English. With no vault open (login screen) the client uses `System`. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
 *   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). Success and failure dialogs are generic; the localized reason appears in the Activities grid.
 *   **Vault files**: new users go under **App Settings → Default database directory**
     (`DefaultDatabaseDirectory`, default `<exe>/raw`) as `{GetHash(username)}.pku`,
@@ -870,8 +870,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     Closing the dialog cancels the action. Host-side intentionality /
     anti-mistype only — see [SECURITY.md](SECURITY.md) and
     [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
-*   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings
-    (login window only), `Ctrl+P` password generator. While the services window is open,
+*   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
+    `Ctrl+P` password generator. While the services window is open,
     **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
     the selected password to the clipboard (no automatic paste; the clipboard
     still auto-clears).
@@ -884,13 +884,12 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 *   **QR codes**: identifiers and passwords can be shown as a QR matrix generated
     in-process (`Core/Utils/QrCode.cs`, no network). The window closes after
     `ISettings.ShowPasswordDelay` milliseconds when that setting is non-zero.
-*   **Theme**: App Settings default (`System` / `Light` / `Dark`, stored in
-    `config.json`); each vault user can override it. `System` follows Windows
-    light/dark. Light and dark WPF dictionaries plus matching immersive title bars.
-    The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`, `Pink`, `Lime`;
-    `Accent` in `config.json`) is an App Settings default that each vault user can
-    override too, with its own tone in each theme. Both settings windows group the
-    theme and the accent color under Appearance.
+*   **Theme**: each vault user picks `System` / `Light` / `Dark` under User
+    settings > Appearance; `System` follows Windows light/dark and is what the
+    login screen uses. Light and dark WPF dictionaries plus matching immersive
+    title bars. The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`,
+    `Pink`, `Lime`) sits next to it, with its own tone in each theme; the login
+    screen paints `Mint`.
 *   **Logs**: rolling daily files under `%LocalAppData%\Passkey\logs`.
 
 **Testing**

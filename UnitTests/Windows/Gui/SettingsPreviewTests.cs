@@ -1,6 +1,5 @@
 ﻿using FluentAssertions;
 using System.Globalization;
-using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
@@ -11,100 +10,41 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
 {
    /// <summary>
-   /// Settings dialogs preview theme and language as soon as they are picked,
-   /// keep them on save and put the previous ones back when closed without saving.
+   /// User settings preview theme and language as soon as they are picked and
+   /// put the saved ones back when closed without saving. With no vault open,
+   /// those are Windows' (faked here as dark and English).
    /// </summary>
    [TestClass]
    [DoNotParallelize]
    public sealed class SettingsPreviewTests
    {
-      private string _appTheme = string.Empty;
-      private string _appLanguage = string.Empty;
       private CultureInfo _culture = CultureInfo.CurrentUICulture;
+      private Func<string> _detectSystemLanguageCode = LocalizationService.DetectSystemLanguageCode;
 
       [TestInitialize]
       public void Initialize()
       {
          GuiTestServices.Install();
          Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Theme = new Upsilon.Apps.Passkey.GUI.WPF.Adapters.WpfThemePlatform();
-
-         // Loads the app config first (as start-up does), so it cannot replace
-         // the settings set up below.
-         _ = AppInfo.Title;
-         _appTheme = AppInfo.AppSettings.Theme;
-         _appLanguage = AppInfo.AppSettings.Language;
          _culture = CultureInfo.CurrentUICulture;
+         _detectSystemLanguageCode = LocalizationService.DetectSystemLanguageCode;
 
          ThemeService.DetectSystemLightTheme = static () => false;
-         AppInfo.AppSettings.Theme = ThemeService.DarkCode;
-         AppInfo.AppSettings.Language = LocalizationService.DefaultLanguageCode;
-         _ = ThemeService.Apply(ThemeService.DarkCode);
-         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode);
+         LocalizationService.DetectSystemLanguageCode = static () => LocalizationService.DefaultLanguageCode;
+         _ = ThemeService.Apply(ThemeService.SystemCode);
+         _ = LocalizationService.Apply(LocalizationService.SystemCode);
       }
 
       [TestCleanup]
       public void Cleanup()
       {
-         AppInfo.AppSettings.Theme = _appTheme;
-         AppInfo.AppSettings.Language = _appLanguage;
+         LocalizationService.DetectSystemLanguageCode = _detectSystemLanguageCode;
+         ThemeService.DetectSystemLightTheme = static () => false;
          _ = ThemeService.Apply(ThemeService.DarkCode);
          _ = LocalizationService.Apply(_culture.TwoLetterISOLanguageName);
          ThemeService.Shutdown();
          Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Theme = null;
          GuiTestServices.Reset();
-      }
-
-      [TestMethod]
-      public void AppSettings_Theme_PreviewsAtOnce_AndRevertsWithoutSave()
-      {
-         AppSettingsViewModel vm = new();
-
-         vm.SelectedTheme = ThemeService.GetOptionOrDefault(ThemeService.LightCode);
-
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "the pick is shown before saving");
-
-         vm.EndPreview(saved: false);
-
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode);
-         _ = AppInfo.AppSettings.Theme.Should().Be(ThemeService.DarkCode, "the unsaved pick is dropped");
-      }
-
-      [TestMethod]
-      public void AppSettings_Theme_StaysAfterSave()
-      {
-         AppSettingsViewModel vm = new();
-
-         vm.SelectedTheme = ThemeService.GetOptionOrDefault(ThemeService.LightCode);
-         vm.EndPreview(saved: true);
-
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "a saved pick stays painted");
-      }
-
-      [TestMethod]
-      public void AppSettings_Language_PreviewsAtOnce_AndRevertsWithoutSave()
-      {
-         AppSettingsViewModel vm = new();
-
-         vm.SelectedLanguage = LocalizationService.GetLanguageOrDefault("fr");
-
-         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be("fr");
-
-         vm.EndPreview(saved: false);
-
-         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode);
-         _ = AppInfo.AppSettings.Language.Should().Be(LocalizationService.DefaultLanguageCode);
-      }
-
-      [TestMethod]
-      public void AppSettings_EndPreview_IsIdempotent()
-      {
-         AppSettingsViewModel vm = new();
-
-         vm.SelectedTheme = ThemeService.GetOptionOrDefault(ThemeService.LightCode);
-         vm.EndPreview(saved: true);
-         vm.EndPreview(saved: false);
-
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "a second close must not undo a save");
       }
 
       [TestMethod]
@@ -115,26 +55,27 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          vm.SelectedTheme = vm.Themes.First(t => t.Code == ThemeService.LightCode);
          vm.SelectedLanguage = vm.Languages.First(l => l.Code == "fr");
 
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
+         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "the pick is shown before saving");
          _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be("fr");
 
          vm.EndPreview();
 
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode, "back to the application theme");
-         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode);
+         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode, "no vault is open: back to Windows' theme");
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode, "and Windows' language");
       }
 
       [TestMethod]
-      public void UserSettings_FollowAppTheme_PreviewsTheAppTheme()
+      public void UserSettings_SystemTheme_PreviewsWindowsTheme()
       {
-         AppInfo.AppSettings.Theme = ThemeService.LightCode;
+         ThemeService.DetectSystemLightTheme = static () => true;
          UserSettingsViewModel vm = new();
+         _ = vm.SelectedTheme.Code.Should().Be(ThemeService.SystemCode, "without a theme of its own, Windows' shows");
 
          vm.SelectedTheme = vm.Themes.First(t => t.Code == ThemeService.DarkCode);
          _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.DarkCode);
 
-         vm.SelectedTheme = vm.Themes[0]; // "Use application theme"
-         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode);
+         vm.SelectedTheme = vm.Themes[0];
+         _ = ThemeService.CurrentAppearance.Should().Be(ThemeService.LightCode, "System follows Windows");
 
          vm.EndPreview();
       }

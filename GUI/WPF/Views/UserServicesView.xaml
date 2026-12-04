@@ -85,6 +85,7 @@
       <KeyBinding Key="OemComma" Modifiers="Control+Shift" Command="{Binding UserSettingsCommand}"/>
       <KeyBinding Key="P" Modifiers="Control" Command="{Binding GeneratePasswordCommand}"/>
       <KeyBinding Key="A" Modifiers="Control+Shift" Command="{Binding ShowActivitiesCommand}"/>
+      <KeyBinding Key="OemComma" Modifiers="Control" Command="{Binding AppSettingsCommand}"/>
       <KeyBinding Key="L" Modifiers="Control+Shift" Command="{Binding CopyIdentifierCommand}"/>
       <KeyBinding Key="P" Modifiers="Control+Shift" Command="{Binding CopyPasswordCommand}"/>
       <KeyBinding Key="F" Modifiers="Control" Command="{Binding FocusFilterCommand}"/>
@@ -276,6 +277,18 @@
                                      Margin="8,0,0,0"
                                      Visibility="{DynamicResource RightChipVisibility}"
                                      Content="Ctrl Shift ,"/>
+                  </StackPanel>
+               </Button>
+               <Button Style="{StaticResource GhostButton}"
+                       Margin="0,0,6,0"
+                       ToolTip="Ctrl+,"
+                       Command="{Binding AppSettingsCommand}">
+                  <StackPanel Orientation="Horizontal">
+                     <TextBlock VerticalAlignment="Center" Text="{loc:Loc Label_AppSettingsShort}"/>
+                     <ContentControl Style="{StaticResource KeyChip}"
+                                     Margin="8,0,0,0"
+                                     Visibility="{DynamicResource RightChipVisibility}"
+                                     Content="Ctrl ,"/>
                   </StackPanel>
                </Button>
                <Button Margin="0"

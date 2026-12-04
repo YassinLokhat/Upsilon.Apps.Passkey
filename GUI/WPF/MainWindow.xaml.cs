@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
-using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
@@ -314,10 +313,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
          bool stayOpen = UserServicesView.ShowUser();
 
-         // ShowUser is modal: EndSession may have applied the app language/theme
+         // ShowUser is modal: EndSession may have applied the Windows language/theme
          // while this window was still hidden under the dialog, so Loc bindings
          // can miss the refresh. Re-apply after the modal returns, then show the login UI.
-         _restoreAppPreferences();
+         _restoreLoginPreferences();
          _viewModel.Reset();
 
          if (stayOpen)
@@ -347,24 +346,17 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          Close();
       }
 
-      private static void _restoreAppPreferences()
+      private static void _restoreLoginPreferences()
       {
          // forceRefresh: EndSession may already have switched culture/theme while
          // MainWindow was hidden under the modal; Loc bindings still need a nudge.
-         // While a vault session is still attached, honour the user's
-         // language/theme/accent override — never stomp it with app-only Apply.
+         // While a vault session is still attached, honour its own language,
+         // theme and accent; otherwise Windows' (empty or unknown values fall
+         // back to Windows and the default accent).
          IUser? user = AppServices.Session.User;
-         _ = LocalizationService.ApplyEffective(
-            AppInfo.AppSettings.Language,
-            user?.Settings.Language,
-            forceRefresh: true);
-         _ = ThemeService.ApplyAccent(AccentPreferences.ResolveEffective(
-            AppInfo.AppSettings.Accent,
-            user?.Settings.Accent));
-         _ = ThemeService.ApplyEffective(
-            AppInfo.AppSettings.Theme,
-            user?.Settings.Theme,
-            forceRefresh: true);
+         _ = LocalizationService.Apply(user?.Settings.Language, forceRefresh: true);
+         _ = ThemeService.ApplyAccent(user?.Settings.Accent);
+         _ = ThemeService.Apply(user?.Settings.Theme, forceRefresh: true);
       }
 
       private void _viewModel_CredentialsReset(object? sender, EventArgs e)

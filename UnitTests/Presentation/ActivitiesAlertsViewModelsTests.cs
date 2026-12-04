@@ -133,14 +133,15 @@ namespace UnitTests.Presentation
       {
          using SecuritySettingsAlertViewModel vm = new();
          List<string> events = [];
+         vm.OpenAppSettingsRequested += (s, e) => events.Add("app");
          vm.OpenUserSettingsRequested += (s, e) => events.Add("user");
          vm.CloseRequested += (s, e) => events.Add("close");
 
          vm.Issues.Should().BeEmpty();
+         vm.OpenAppSettingsCommand.Execute(null);
          vm.OpenUserSettingsCommand.Execute(null);
-         vm.OkCommand.Execute(null);
 
-         events.Should().Equal("user", "close", "close");
+         events.Should().Equal("app", "close", "user", "close");
       }
 
       private sealed class FakeActivity(DateTime dateTime, string itemId, ActivityEventType eventType, bool needsReview) : IActivity

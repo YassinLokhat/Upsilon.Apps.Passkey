@@ -207,7 +207,7 @@
                             DisplayMemberPath="NativeName"/>
                </Grid>
             </GroupBox>
-            <!-- The vault's own theme and accent color, or the application's:
+            <!-- The vault's own theme and accent color (System follows Windows),
                  each previewed at once when picked. The swatches go under their
                  label, which keeps this column, and the window, narrow. -->
             <GroupBox Grid.Row="1"

@@ -97,13 +97,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public int NumberOfMonthActivitiesToKeep { get; set; }
       public AlertKindList AlertsToNotify { get; set; } = AlertKindList.Default;
 
-      /// <summary>Empty = use application <c>config.json</c> language.</summary>
+      /// <summary>Empty = the client's default language (the one shown with no vault open).</summary>
       public string Language { get; set; } = string.Empty;
 
-      /// <summary>Empty = use application <c>config.json</c> theme.</summary>
+      /// <summary>Empty = the client's default theme (the one shown with no vault open).</summary>
       public string Theme { get; set; } = string.Empty;
 
-      /// <summary>Empty = use application <c>config.json</c> accent color.</summary>
+      /// <summary>Empty = the client's default accent color (the one shown with no vault open).</summary>
       public string Accent { get; set; } = string.Empty;
 
       /// <summary>

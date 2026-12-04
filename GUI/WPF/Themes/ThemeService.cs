@@ -10,9 +10,8 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 {
    /// <summary>
-   /// Resolves the effective UI theme (app default, optional user override,
-   /// System → OS light/dark), swaps the color resource dictionary and paints the
-   /// accent chosen in App Settings over it.
+   /// Resolves the UI theme (the open vault's own, else System → OS light/dark),
+   /// swaps the color resource dictionary and paints the accent over it.
    /// </summary>
    internal static class ThemeService
    {
@@ -39,7 +38,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
 
       /// <summary>
       /// Theme preferences the client knows how to apply. Order is display order
-      /// in App Settings.
+      /// in User settings.
       /// </summary>
       public static IReadOnlyList<AppThemeOption> Supported => ThemePreferences.Options;
 
@@ -105,26 +104,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
       }
 
       /// <summary>
-      /// User override when non-empty and supported; otherwise the application theme.
-      /// Result is still a preference (<c>System</c>/<c>Light</c>/<c>Dark</c>), not
-      /// a resolved appearance.
-      /// </summary>
-      public static string ResolveEffectivePreference(string? appTheme, string? userThemeOverride)
-      {
-         if (!string.IsNullOrWhiteSpace(userThemeOverride))
-         {
-            AppThemeOption? match = Supported.FirstOrDefault(t =>
-               string.Equals(t.Code, userThemeOverride, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-               return match.Code;
-            }
-         }
-
-         return GetThemeOrDefault(appTheme);
-      }
-
-      /// <summary>
       /// Maps a preference to <see cref="LightCode"/> or <see cref="DarkCode"/>.
       /// </summary>
       public static string ResolveAppearance(string? preference)
@@ -132,15 +111,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
          string code = GetThemeOrDefault(preference);
          return string.Equals(code, SystemCode, StringComparison.OrdinalIgnoreCase) ? DetectSystemLightTheme() ? LightCode : DarkCode : code;
       }
-
-      /// <summary>
-      /// Applies <see cref="ResolveEffectivePreference"/> then paints that appearance.
-      /// </summary>
-      public static bool ApplyEffective(
-         string? appTheme,
-         string? userThemeOverride,
-         bool forceRefresh = false)
-         => Apply(ResolveEffectivePreference(appTheme, userThemeOverride), forceRefresh);
 
       /// <summary>
       /// Swaps the color dictionary, syncs code-behind brushes, and updates

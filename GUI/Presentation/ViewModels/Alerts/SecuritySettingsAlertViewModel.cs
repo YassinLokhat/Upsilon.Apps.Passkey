@@ -23,6 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       }
 
       public ICommand OpenUserSettingsCommand { get; }
+      public ICommand OpenAppSettingsCommand { get; }
       public ICommand OkCommand { get; }
 
       public event EventHandler? CloseRequested;
@@ -30,11 +31,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       /// <summary>Host opens the user settings view; raised before <see cref="CloseRequested"/>.</summary>
       public event EventHandler? OpenUserSettingsRequested;
 
+      /// <summary>Host opens the application settings view; raised before <see cref="CloseRequested"/>.</summary>
+      public event EventHandler? OpenAppSettingsRequested;
+
       public SecuritySettingsAlertViewModel()
       {
          OpenUserSettingsCommand = new RelayCommand(() =>
          {
             OpenUserSettingsRequested?.Invoke(this, EventArgs.Empty);
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+         });
+         OpenAppSettingsCommand = new RelayCommand(() =>
+         {
+            OpenAppSettingsRequested?.Invoke(this, EventArgs.Empty);
             CloseRequested?.Invoke(this, EventArgs.Empty);
          });
          OkCommand = new RelayCommand(() => CloseRequested?.Invoke(this, EventArgs.Empty));
@@ -52,6 +61,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
          AppServices.Session.Alerts.NotifiedAlertsChanged -= _alerts_NotifiedAlertsChanged;
          CloseRequested = null;
          OpenUserSettingsRequested = null;
+         OpenAppSettingsRequested = null;
       }
 
       private void _alerts_NotifiedAlertsChanged(object? sender, EventArgs e)

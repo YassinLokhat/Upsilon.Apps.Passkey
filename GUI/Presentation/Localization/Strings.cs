@@ -116,6 +116,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_AlertSecuritySettings => Get(nameof(Label_AlertSecuritySettings));
       public static string Label_AlertWeak => Get(nameof(Label_AlertWeak));
       public static string Label_Alphabet => Get(nameof(Label_Alphabet));
+      public static string Label_AppSettingsShort => Get(nameof(Label_AppSettingsShort));
       public static string Label_Browse => Get(nameof(Label_Browse));
       public static string Label_BuildUpdate => Get(nameof(Label_BuildUpdate));
       public static string Label_CheckIfLeaked => Get(nameof(Label_CheckIfLeaked));
@@ -178,11 +179,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_TypeShortUsername => Get(nameof(Label_TypeShortUsername));
       public static string Label_UnsavedOnly => Get(nameof(Label_UnsavedOnly));
       public static string Label_UrlShort => Get(nameof(Label_UrlShort));
-      public static string Label_UseAppLanguage => Get(nameof(Label_UseAppLanguage));
       public static string Label_Theme => Get(nameof(Label_Theme));
-      public static string Label_UseAppTheme => Get(nameof(Label_UseAppTheme));
       public static string Label_Accent => Get(nameof(Label_Accent));
-      public static string Label_UseAppAccent => Get(nameof(Label_UseAppAccent));
       public static string Label_Appearance => Get(nameof(Label_Appearance));
       public static string Label_Length => Get(nameof(Label_Length));
       public static string Label_LimitActivityHistory => Get(nameof(Label_LimitActivityHistory));

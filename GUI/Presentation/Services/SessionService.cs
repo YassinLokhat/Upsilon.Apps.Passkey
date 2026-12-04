@@ -279,10 +279,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             AppServices.Log.Info("Session ended.");
             UiThread.Post(() =>
             {
-               AppSettings? settings = AppServices.Settings?.Current;
-               _ = LocalizationService.Apply(settings?.Language);
-               AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(settings?.Accent, null));
-               AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings?.Theme, null));
+               // Back to the login screen's look: Windows' language (English when
+               // it is not shipped) and theme, with the default accent.
+               _ = LocalizationService.Apply(LocalizationService.SystemCode);
+               AppServices.Theme?.ApplyAccent(AccentPreferences.DefaultCode);
+               AppServices.Theme?.Apply(ThemePreferences.SystemCode);
                SessionChanged?.Invoke(this, EventArgs.Empty);
             });
          }
@@ -338,20 +339,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       }
 
       private void _applySessionLanguage()
-      {
-         _ = LocalizationService.ApplyEffective(
-            AppServices.Settings?.Current.Language,
-            User?.Settings.Language);
-      }
+         => _ = LocalizationService.Apply(User?.Settings.Language);
 
       private void _applySessionTheme()
       {
-         AppServices.Theme?.ApplyAccent(AccentPreferences.ResolveEffective(
-            AppServices.Settings?.Current.Accent,
-            User?.Settings.Accent));
-         AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(
-            AppServices.Settings?.Current.Theme,
-            User?.Settings.Theme));
+         AppServices.Theme?.ApplyAccent(AccentPreferences.GetCodeOrDefault(User?.Settings.Accent));
+         AppServices.Theme?.Apply(ThemePreferences.GetCodeOrDefault(User?.Settings.Theme));
       }
 
       private void _attachClipboard()
