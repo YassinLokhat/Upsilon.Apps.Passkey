@@ -198,9 +198,6 @@
   <data name="Label_Accent" xml:space="preserve">
     <value>Couleur d'accent :</value>
   </data>
-  <data name="Label_Appearance" xml:space="preserve">
-    <value>Apparence</value>
-  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Parcourir</value>
   </data>

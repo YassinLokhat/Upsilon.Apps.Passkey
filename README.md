@@ -884,9 +884,9 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 *   **QR codes**: identifiers and passwords can be shown as a QR matrix generated
     in-process (`Core/Utils/QrCode.cs`, no network). The window closes after
     `ISettings.ShowPasswordDelay` milliseconds when that setting is non-zero.
-*   **Theme**: each vault user picks `System` / `Light` / `Dark` under User
-    settings > Appearance; `System` follows Windows light/dark and is what the
-    login screen uses. Light and dark WPF dictionaries plus matching immersive
+*   **Theme**: each vault user picks `System` / `Light` / `Dark` in User
+    settings; `System` follows Windows light/dark and is what the login screen
+    uses. Light and dark WPF dictionaries plus matching immersive
     title bars. The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`,
     `Pink`, `Lime`) sits next to it, with its own tone in each theme; the login
     screen paints `Mint`.
