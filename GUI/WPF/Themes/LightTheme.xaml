@@ -69,7 +69,7 @@
     <sys:Double x:Key="Glow.WarningStrength">0.12</sys:Double>
     <sys:Double x:Key="CoreGlowOpacity">0.10</sys:Double>
 
-    <!-- Accent choices (App Settings), as each one paints in this theme: deep
+    <!-- Accent choices (User settings), as each one paints in this theme: deep
          tones that keep the white AccentForegroundBrush readable on them and
          read as text on every layer (at least as well as the mint). Red, amber
          and green are left to danger, warning and success. ThemeService paints

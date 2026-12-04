@@ -18,8 +18,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       /// <summary>The Strata accent, painted until another one is chosen.</summary>
       public const string DefaultCode = MintCode;
 
-      private static readonly string[] _codes = [MintCode, SkyCode, BlueCode, VioletCode, PinkCode, LimeCode];
-
       /// <summary>
       /// Accent choices in settings display order: around the colour wheel,
       /// starting from the default.
@@ -52,7 +50,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
          return Options.First(o => string.Equals(o.Code, known, StringComparison.Ordinal));
       }
 
+      // The codes are those of Options: one list to keep in step.
       private static string? _known(string? code)
-         => _codes.FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));
+         => Options.Select(o => o.Code).FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));
    }
 }

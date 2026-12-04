@@ -12,9 +12,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       public string DefaultDatabaseDirectory { get; set; } = string.Empty;
 
       // No language, theme or accent here: with no vault open the client follows
-      // Windows, and each vault picks its own in its user settings. Older
-      // config.json files that still carry them load unchanged (unknown
-      // properties are skipped).
+      // Windows, and each vault picks its own in its user settings. A 2.0.0
+      // config.json that still carries a language or theme loads unchanged
+      // (unknown properties are skipped).
 
       public const int DEFAULT_LOGIN_IDLE_TIMEOUT_SECONDS = 5;
 

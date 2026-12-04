@@ -801,8 +801,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          where TRequest : IViewRequest<bool>
       {
          await _showAsync(request).ConfigureAwait(true);
-         // Re-assert effective culture/theme after the modal: nested dialogs and
-         // MainWindow restore paths can briefly apply the app preference alone.
+         // Re-assert the vault's culture/theme after the modal: nested dialogs and
+         // MainWindow restore paths can briefly apply the login screen's (Windows')
+         // language or theme alone.
          AppServices.Session.ApplySessionLanguage();
          AppServices.Session.ApplySessionTheme();
          RefreshFilters();

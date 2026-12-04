@@ -43,9 +43,9 @@ namespace UnitTests.Presentation
       [TestMethod]
       public void Load_ConfigWithTheFormerAppearance_LoadsAndDropsItOnSave()
       {
-         // config.json written before language, theme and accent left App Settings.
+         // config.json written by 2.0.0, which kept the language and theme there.
          FakeAppPaths paths = new(_directory);
-         File.WriteAllText(paths.ConfigFilePath, """{ "Language": "fr", "Theme": "Dark", "Accent": "Pink", "LoginIdleTimeoutSeconds": 42 }""");
+         File.WriteAllText(paths.ConfigFilePath, """{ "Language": "fr", "Theme": "Dark", "LoginIdleTimeoutSeconds": 42 }""");
          JsonAppSettingsStore store = new(paths);
 
          store.Load().Should().BeTrue();
@@ -53,7 +53,7 @@ namespace UnitTests.Presentation
 
          store.Save();
          string saved = File.ReadAllText(paths.ConfigFilePath);
-         saved.Should().NotContain("\"Language\"").And.NotContain("\"Theme\"").And.NotContain("\"Accent\"");
+         saved.Should().NotContain("\"Language\"").And.NotContain("\"Theme\"");
          saved.Should().Contain("\"LoginIdleTimeoutSeconds\": 42");
       }
 

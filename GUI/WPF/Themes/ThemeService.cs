@@ -86,22 +86,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
       }
 
       /// <summary>
-      /// Known preference or <see cref="SystemCode"/>.
+      /// Known preference (any case, surrounding spaces ignored) or
+      /// <see cref="SystemCode"/>: the same reading as the session's, so an
+      /// imported <c>" Dark "</c> is Dark everywhere.
       /// </summary>
       public static string GetThemeOrDefault(string? code)
-      {
-         if (!string.IsNullOrWhiteSpace(code))
-         {
-            AppThemeOption? match = Supported.FirstOrDefault(t =>
-               string.Equals(t.Code, code, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-               return match.Code;
-            }
-         }
-
-         return SystemCode;
-      }
+         => ThemePreferences.GetCodeOrDefault(code);
 
       /// <summary>
       /// Maps a preference to <see cref="LightCode"/> or <see cref="DarkCode"/>.
@@ -178,7 +168,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
          }
 
          CurrentAccent = code;
-         if (CurrentAppearance.Length > 0)
+         // The preference, not the appearance: a failed theme switch empties
+         // the appearance, and this paint is then the retry that recovers.
+         if (CurrentPreference.Length > 0)
          {
             // Same path as a theme change: the dictionary is swapped with the
             // accent painted in, open windows crossfade and get notified.

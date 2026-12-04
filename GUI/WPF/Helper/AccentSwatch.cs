@@ -7,7 +7,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
    /// <summary>
    /// Fills a shape with the colour an accent choice paints in the current theme
    /// (the <c>AccentChoice.*</c> entries of the theme dictionaries) and follows
-   /// theme changes: the swatches of the App Settings accent picker.
+   /// theme changes: the swatches of the accent picker in User settings.
    /// </summary>
    internal static class AccentSwatch
    {

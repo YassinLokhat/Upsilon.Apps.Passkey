@@ -34,8 +34,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       public static string GetCodeOrDefault(string? code)
          => _known(code) ?? SystemCode;
 
+      // The codes are those of Options: one list to keep in step.
       private static string? _known(string? code)
-         => new[] { SystemCode, LightCode, DarkCode }
-            .FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));
+         => Options.Select(o => o.Code).FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));
    }
 }

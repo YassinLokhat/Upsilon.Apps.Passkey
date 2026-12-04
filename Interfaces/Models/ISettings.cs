@@ -34,23 +34,22 @@
       const string FollowAppCode = "app";
 
       /// <summary>
-      /// UI language of this vault (<c>System</c>, <c>en</c>, <c>fr</c>, …). Empty
-      /// means the client's default, the one shown with no vault open (the
-      /// system language in the WPF client).
+      /// UI language of this vault: a code the client defines and reads (a
+      /// culture name such as <c>en</c> or <c>fr</c>, for instance). Empty means
+      /// the client's default, the one it shows with no vault open.
       /// </summary>
       string Language { get; set; }
 
       /// <summary>
-      /// UI theme of this vault (<c>System</c>, <c>Light</c>, <c>Dark</c>). Empty
-      /// means the client's default, the one shown with no vault open (the
-      /// system theme in the WPF client).
+      /// UI theme of this vault: an opaque code the client defines and reads.
+      /// Empty means the client's default, the one it shows with no vault open.
       /// </summary>
       string Theme { get; set; }
 
       /// <summary>
-      /// UI accent color of this vault (<c>Mint</c>, <c>Sky</c>, <c>Blue</c>,
-      /// <c>Violet</c>, <c>Pink</c>, <c>Lime</c>). Empty means the client's default
-      /// accent, the one shown with no vault open.
+      /// UI accent color of this vault: an opaque code the client defines and
+      /// reads; a client treats a code it does not know as its default. Empty
+      /// means the client's default, the one it shows with no vault open.
       /// </summary>
       string Accent { get; set; }
    }

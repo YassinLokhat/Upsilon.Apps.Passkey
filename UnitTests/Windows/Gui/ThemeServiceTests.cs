@@ -33,6 +33,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = ThemeService.GetThemeOrDefault(string.Empty).Should().Be(ThemeService.SystemCode);
          _ = ThemeService.GetThemeOrDefault("not-a-theme").Should().Be(ThemeService.SystemCode);
          _ = ThemeService.GetThemeOrDefault("light").Should().Be(ThemeService.LightCode);
+         _ = ThemeService.GetThemeOrDefault(" Dark ").Should().Be(ThemeService.DarkCode, "the session reads it as Dark too");
       }
 
       [TestMethod]
