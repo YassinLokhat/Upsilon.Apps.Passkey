@@ -200,6 +200,9 @@
   <data name="Label_Accent" xml:space="preserve">
     <value>Accent color:</value>
   </data>
+  <data name="Msg_VaultUsesOwnTheme" xml:space="preserve">
+    <value>The open vault has its own theme, shown instead of this one until it closes. To make it follow the application theme, choose "{0}" in its user settings.</value>
+  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Browse</value>
   </data>

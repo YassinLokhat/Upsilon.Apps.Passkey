@@ -200,6 +200,9 @@
   <data name="Label_Accent" xml:space="preserve">
     <value>Couleur d'accent :</value>
   </data>
+  <data name="Msg_VaultUsesOwnTheme" xml:space="preserve">
+    <value>Le coffre ouvert a son propre thème, affiché à la place de celui-ci jusqu'à sa fermeture. Pour qu'il suive le thème de l'application, choisissez « {0} » dans ses paramètres utilisateur.</value>
+  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Parcourir</value>
   </data>

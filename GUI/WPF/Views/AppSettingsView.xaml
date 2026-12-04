@@ -56,6 +56,7 @@
                   <RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/>
                   <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
                </Grid.RowDefinitions>
                <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto"/>
@@ -77,10 +78,22 @@
                          SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
                          DisplayMemberPath="DisplayName"
                          IsEnabled="{Binding OfflineLeakFilterIdle}"/>
+               <!-- An open vault with a theme of its own keeps it, whatever is
+                    picked above: said under the theme, as nothing then changes
+                    on screen until the vault closes. -->
+               <TextBlock Grid.Row="1"
+                          Grid.Column="2"
+                          Grid.ColumnSpan="2"
+                          Margin="4,0,4,4"
+                          FontSize="12"
+                          TextWrapping="Wrap"
+                          Foreground="{DynamicResource MutedForegroundBrush}"
+                          Text="{Binding VaultThemeNote}"
+                          Visibility="{Binding VaultUsesOwnTheme, Converter={StaticResource BoolToVisibility}}"/>
                <!-- Accent: one swatch per choice, in the colour it paints in the
                     current theme. Picking one shows it at once, like the theme;
                     Save keeps it. -->
-               <StackPanel Grid.Row="1"
+               <StackPanel Grid.Row="2"
                            Grid.ColumnSpan="4"
                            Orientation="Horizontal">
                   <Label Content="{loc:Loc Label_Accent}"/>
@@ -90,7 +103,7 @@
                            AutomationProperties.Name="{loc:Loc Label_Accent}"
                            IsEnabled="{Binding OfflineLeakFilterIdle}"/>
                </StackPanel>
-               <StackPanel Grid.Row="2"
+               <StackPanel Grid.Row="3"
                            Grid.ColumnSpan="4"
                            Orientation="Horizontal">
                 <Label Content="{loc:Loc Label_LoginIdleTimeout}"/>

@@ -183,6 +183,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Label_Theme => Get(nameof(Label_Theme));
       public static string Label_UseAppTheme => Get(nameof(Label_UseAppTheme));
       public static string Label_Accent => Get(nameof(Label_Accent));
+      public static string Msg_VaultUsesOwnTheme => Get(nameof(Msg_VaultUsesOwnTheme));
       public static string Label_Length => Get(nameof(Label_Length));
       public static string Label_LimitActivityHistory => Get(nameof(Label_LimitActivityHistory));
       public static string Label_LimitPasswordHistory => Get(nameof(Label_LimitPasswordHistory));

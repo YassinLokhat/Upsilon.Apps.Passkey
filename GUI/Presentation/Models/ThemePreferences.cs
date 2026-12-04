@@ -30,6 +30,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       public static string ResolveEffective(string? appTheme, string? userThemeOverride)
          => _known(userThemeOverride) ?? _known(appTheme) ?? SystemCode;
 
+      /// <summary>
+      /// Whether <paramref name="userThemeOverride"/> is a theme of its own, which
+      /// then wins over the application's (<see cref="ResolveEffective"/>); empty
+      /// or unknown, the application's theme applies.
+      /// </summary>
+      public static bool IsOverride(string? userThemeOverride)
+         => _known(userThemeOverride) is not null;
+
       private static string? _known(string? code)
          => new[] { SystemCode, LightCode, DarkCode }
             .FirstOrDefault(x => string.Equals(x, code?.Trim(), StringComparison.OrdinalIgnoreCase));

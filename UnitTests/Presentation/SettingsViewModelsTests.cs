@@ -314,6 +314,41 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public void ThemeOverride_IsAKnownThemeOnly()
+      {
+         ThemePreferences.IsOverride(ThemePreferences.LightCode).Should().BeTrue();
+         ThemePreferences.IsOverride(" system ").Should().BeTrue();
+         ThemePreferences.IsOverride(string.Empty).Should().BeFalse("empty follows the application theme");
+         ThemePreferences.IsOverride(null).Should().BeFalse();
+         ThemePreferences.IsOverride("nope").Should().BeFalse("an unknown code is ignored, the application theme applies");
+      }
+
+      [TestMethod]
+      public void AppSettings_SaysWhenTheOpenVaultKeepsItsOwnTheme()
+      {
+         _ = _startSession(out IDatabase database);
+         AppServices.Settings = new FakeSettingsStore();
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppSettingsViewModel followingVault = new();
+         followingVault.VaultUsesOwnTheme.Should().BeFalse("a new vault follows the application theme");
+         followingVault.VaultThemeNote.Should().BeEmpty();
+
+         database.User!.Settings.Theme = ThemePreferences.LightCode;
+
+         AppSettingsViewModel vm = new();
+         vm.VaultUsesOwnTheme.Should().BeTrue();
+         vm.VaultThemeNote.Should().Contain(Strings.Label_UseAppTheme);
+
+         vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
+         theme.Themes.Should().ContainSingle().Which.Should().Be(ThemePreferences.LightCode, "the vault's own theme still wins while it is open");
+
+         AppServices.Session.EndSession();
+         new AppSettingsViewModel().VaultUsesOwnTheme.Should().BeFalse("no vault is open any more");
+      }
+
+      [TestMethod]
       public void AccentOptions_StartWithTheMintDefault_AndUnknownCodesFallBackToIt()
       {
          AccentPreferences.Options.Select(o => o.Code).Should().Equal(

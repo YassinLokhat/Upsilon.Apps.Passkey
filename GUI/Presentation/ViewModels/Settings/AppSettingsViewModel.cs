@@ -22,6 +22,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          _loadFrom(_store.Current);
          RefreshOfflineLeakFilterStatus();
+         VaultThemeNote = _vaultThemeNote();
          _previewReady = true;
 
          SaveCommand = new RelayCommand(_ => _close(Save), _ => OfflineLeakFilterIdle);
@@ -131,6 +132,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             }
          }
       } = ThemePreferences.Options[0];
+
+      /// <summary>
+      /// The open vault has a theme of its own (user settings), which wins over
+      /// the one picked here while it stays open: picking one then changes
+      /// nothing on screen, so the view says why (<see cref="VaultThemeNote"/>).
+      /// </summary>
+      public bool VaultUsesOwnTheme { get; } = ThemePreferences.IsOverride(AppServices.Session.User?.Settings.Theme);
+
+      /// <summary>Why the theme picked here does not show while the vault is open; empty when it does.</summary>
+      public string VaultThemeNote
+      {
+         get;
+         private set => SetProperty(ref field, value);
+      } = string.Empty;
 
       public AppAccentOption SelectedAccent
       {
@@ -286,6 +301,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          SelectedLanguage = LocalizationService.GetLanguageOrDefault(languageCode);
          SelectedTheme = ThemePreferences.GetOptionOrDefault(themeCode);
          SelectedAccent = AccentPreferences.GetOptionOrDefault(accentCode);
+         VaultThemeNote = _vaultThemeNote();
          OnPropertyChanged(nameof(OfflineLeakFilterBuildButtonText));
          RefreshOfflineLeakFilterStatus();
       }
@@ -621,6 +637,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          LeakFilterQualityOptions = _qualityOptions();
          SelectedLeakFilterQuality = _qualityOptionOrDefault(settings.LocalLeakDatabaseQuality);
       }
+
+      private string _vaultThemeNote()
+         => VaultUsesOwnTheme
+            ? Strings.Format(nameof(Strings.Msg_VaultUsesOwnTheme), Strings.Label_UseAppTheme)
+            : string.Empty;
 
       private static bool _persistAndApply()
       {
