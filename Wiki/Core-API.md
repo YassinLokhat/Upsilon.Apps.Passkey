@@ -109,8 +109,9 @@ IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string p
 | `NumberOfOldPasswordToKeep` | count | Password history cap |
 | `NumberOfMonthActivitiesToKeep` | months | Activity retention |
 | `AlertsToNotify` | `AlertKindList` (kind ids) | Which alerts to surface — [[Alerts and Activity]] |
-| `Language` | IETF tag / `System` or empty | UI language override. Empty = follow the WPF `config.json` language. `System` follows the OS UI language. |
-| `Theme` | `System` / `Light` / `Dark` or empty | UI theme override. Empty = follow the WPF `config.json` theme. |
+| `Language` | IETF tag / `System` or empty | UI language of this vault. `System` follows the OS UI language. Empty = the client's default (in WPF, `System`: the OS UI language, English when it is not shipped). |
+| `Theme` | `System` / `Light` / `Dark` or empty | UI theme of this vault. Empty = the client's default (in WPF, `System`: Windows light/dark). |
+| `Accent` | `Mint` / `Sky` / `Blue` / `Violet` / `Pink` / `Lime` or empty | UI accent color of this vault. Empty = the client's default (in WPF, `Mint`). |
 
 Any mutation that is not yet `Save()`d is kept in the `autosave` ZIP entry.
 

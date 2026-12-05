@@ -393,6 +393,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          public AlertKindList AlertsToNotify { get; set; } = new([]);
          public string Language { get; set; } = string.Empty;
          public string Theme { get; set; } = string.Empty;
+         public string Accent { get; set; } = string.Empty;
       }
    }
 }

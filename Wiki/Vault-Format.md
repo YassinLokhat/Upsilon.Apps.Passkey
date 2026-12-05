@@ -94,6 +94,8 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 `Undefined` is the default before the handler chooses. The GUI should always set an explicit behaviour.
 
+**Older clients and the autosave:** a saved `database` with a setting an older Core does not know (such as `ISettings.Accent`) still opens there; the field is ignored. A pending `autosave` is stricter: Core 2.0.0 refuses a settings change it does not know, so merging an autosave that holds an `Accent` change (an accent picked, then the process killed before `Save()`) throws `InvalidDataException` ("FieldName not valid") at login. Open the vault once with a current client to merge or discard that autosave first.
+
 ## Related offline format (not part of `.pku`)
 
 Leak checks may use a separate application-level HIBP Bloom filter (`.pkbf` + `.pkbf.ranges` sidecar) next to the executable (`pwned-ntlm.pkbf` in the WPF host). That file is **not** inside the vault ZIP. See [[Security]] and [[WPF Client]].

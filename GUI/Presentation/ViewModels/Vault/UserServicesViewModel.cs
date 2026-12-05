@@ -199,6 +199,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          {
             bool needsAttention = flagged.Any(service.Holds);
             changed |= service.NeedsAttention != needsAttention;
+
+            // The service being fixed stays shown until another is chosen: it
+            // does not vanish from under the user the moment its alert clears.
+            if (AttentionOnly && service.NeedsAttention && !needsAttention
+               && service.Service.ItemId == SelectedService?.Service.ItemId)
+            {
+               _keptServiceId = service.Service.ItemId;
+            }
+
             service.NeedsAttention = needsAttention;
          }
 
@@ -334,6 +343,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          {
             if (SetProperty(ref field, value))
             {
+               // Turning the filter on starts afresh: a service without an
+               // alert is not kept just because it is the selected one.
+               _keptServiceId = null;
                _scheduleRefresh();
             }
          }
@@ -348,6 +360,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       }
 
       private readonly Dictionary<string, ServiceViewModel> _serviceViewModelsById = new(StringComparer.Ordinal);
+
+      /// <summary>
+      /// The service the "needs attention" filter still shows although its alert
+      /// cleared, because it was selected at that moment (the user is fixing it).
+      /// </summary>
+      private string? _keptServiceId;
 
       public ICommand SaveCommand { get; }
       public ICommand UndoCommand { get; }
@@ -518,7 +536,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer.Tick -= _onFilterDebounceElapsed;
          _filterDebounceTimer.Dispose();
 
-         // Drop UI listeners so EndSession's app language/theme Apply cannot
+         // Drop UI listeners so EndSession's Windows language/theme Apply cannot
          // refresh a closing UserServicesView (alerts menu reorder would throw).
          if (AppServices.Session.Database is { } database)
          {
@@ -744,11 +762,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          _ensureServiceViewModels(user);
 
+         // The service kept while it was being fixed goes once another is chosen.
+         if (_keptServiceId != SelectedService?.Service.ItemId)
+         {
+            _keptServiceId = null;
+         }
+
          ServiceViewModel[] visible = [.. _serviceViewModelsById.Values
             .Where(x => x.Service.MeetsFilterConditions(ServiceFilter, IdentifierFilter, TextFilter, ChangedItemsOnly, Type))
-            // The service being fixed stays shown until another is chosen: it
-            // does not vanish from under the user the moment its alert clears.
-            .Where(x => !AttentionOnly || x.NeedsAttention || x.Service.ItemId == SelectedService?.Service.ItemId)
+            // Under the "needs attention" filter, a service without an alert is
+            // shown only while it is being fixed (see ApplyAlerts), never just
+            // because it is selected.
+            .Where(x => !AttentionOnly || x.NeedsAttention || x.Service.ItemId == _keptServiceId)
             .OrderBy(x => x.Service.ServiceName)];
 
          foreach (ServiceViewModel serviceViewModel in visible)
@@ -776,10 +801,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          where TRequest : IViewRequest<bool>
       {
          await _showAsync(request).ConfigureAwait(true);
-         // Re-assert effective culture/theme after the modal: nested dialogs and
-         // MainWindow restore paths can briefly apply the app preference alone.
+         // Re-assert the vault's culture/theme after the modal: nested dialogs and
+         // MainWindow restore paths can briefly apply the login screen's (Windows')
+         // language or theme alone.
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          RefreshFilters();
       }
 

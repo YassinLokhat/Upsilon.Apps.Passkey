@@ -76,6 +76,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          set => Theme = _write(nameof(Theme), needsReview: false, Theme, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
       }
 
+      string ISettings.Accent
+      {
+         get => _read(Accent);
+         set => Accent = _write(nameof(Accent), needsReview: false, Accent, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+      }
+
       #endregion
 
       internal User User
@@ -91,11 +97,14 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public int NumberOfMonthActivitiesToKeep { get; set; }
       public AlertKindList AlertsToNotify { get; set; } = AlertKindList.Default;
 
-      /// <summary>Empty = use application <c>config.json</c> language.</summary>
+      /// <summary>Empty = the client's default language (the one shown with no vault open).</summary>
       public string Language { get; set; } = string.Empty;
 
-      /// <summary>Empty = use application <c>config.json</c> theme.</summary>
+      /// <summary>Empty = the client's default theme (the one shown with no vault open).</summary>
       public string Theme { get; set; } = string.Empty;
+
+      /// <summary>Empty = the client's default accent color (the one shown with no vault open).</summary>
+      public string Accent { get; set; } = string.Empty;
 
       /// <summary>
       /// Replays an autosaved settings change (merge on reopen). Returns
@@ -128,6 +137,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
                return true;
             case nameof(Theme):
                Theme = newValue.DeserializeTo<string>(serializationCenter);
+               return true;
+            case nameof(Accent):
+               Accent = newValue.DeserializeTo<string>(serializationCenter);
                return true;
             default:
                return false;

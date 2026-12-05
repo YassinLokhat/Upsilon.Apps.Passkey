@@ -308,7 +308,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return [];
          }
 
-         int count = ((IUser)User).Passkeys.Count();
+         int count = User.Passkeys.Count();
          return count >= AlertKinds.RecommendedPasskeyCount
             ? []
             : [
@@ -328,7 +328,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          SecretQualityIssue combined = SecretQualityIssue.None;
          int index = 0;
 
-         foreach (string passkey in ((IUser)User).Passkeys)
+         foreach (string passkey in _revealPasskeys(User))
          {
             SecretQualityIssue issues = SecretQuality.Evaluate(passkey, username);
             if (issues != SecretQualityIssue.None)
@@ -352,7 +352,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return [];
          }
 
-         string[] passkeys = [.. ((IUser)User).Passkeys];
+         string[] passkeys = [.. _revealPasskeys(User)];
          List<int> leakedIndexes = [];
 
          for (int offset = 0; offset < passkeys.Length; offset += MAX_CONCURRENT_LEAK_CHECKS)
@@ -403,7 +403,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return [];
          }
 
-         HashSet<string> passkeys = new(((IUser)User).Passkeys, StringComparer.Ordinal);
+         HashSet<string> passkeys = new(_revealPasskeys(User), StringComparer.Ordinal);
          Account[] reused = [.. User.Services
             .SelectMany(x => x.Accounts)
             .Where(a => passkeys.Contains(a.Password))];
@@ -415,5 +415,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
                AlertSeverity.Critical,
                reused)];
       }
+
+      /// <summary>
+      /// The passkeys in clear, read from the model. <see cref="IUser.Passkeys"/>
+      /// would count as vault activity and restart the idle and clipboard
+      /// countdowns from this background scan, as if the user had just acted.
+      /// </summary>
+      private static IEnumerable<string> _revealPasskeys(User user)
+         => user.Passkeys.Select(static x => x.Reveal());
    }
 }

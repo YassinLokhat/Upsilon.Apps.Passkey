@@ -130,6 +130,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
             }
          };
 
+         // A window sized to its content takes its first size while it still has
+         // the Windows frame, which the chrome then removes: it would stay larger
+         // than its content by that frame (empty bands on the right and at the
+         // bottom). Measuring it again once its handle exists drops the frame.
+         window.SourceInitialized += static (sender, _) =>
+         {
+            if (sender is Window { SizeToContent: not SizeToContent.Manual } sized)
+            {
+               sized.InvalidateMeasure();
+            }
+         };
+
          _ = window.CommandBindings.Add(new CommandBinding(
             SystemCommands.CloseWindowCommand,
             (_, _) => SystemCommands.CloseWindow(window)));

@@ -516,5 +516,30 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          database.Close();
          UnitTestsHelper.ClearTestEnvironment();
       }
+
+      [TestMethod]
+      /*
+       * A scan is background work, not user activity: reading the passkeys for
+       * the passkey alerts must not restart the idle countdown.
+      */
+      public void Case13_AlertScan_DoesNotResetTheIdleCountdown()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         database.User!.Settings.LogoutTimeout = 5;
+
+         // With Core's 1 s tick stopped, only a vault read can move the value.
+         User user = (User)database.User;
+         user.StopTimer();
+         user.SessionLeftTime = 120;
+
+         _ = UnitTestsHelper.WaitForAlerts(database, database.RefreshAlerts);
+
+         _ = user.SessionLeftTime.Should().Be(120, "a scan reads the passkeys in the background, which is not user activity");
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
    }
 }

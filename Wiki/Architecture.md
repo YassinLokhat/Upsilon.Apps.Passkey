@@ -184,6 +184,7 @@ classDiagram
             +FollowAppCode string$
             +string Language
             +string Theme
+            +string Accent
         }
 
         class IEditHistory {

@@ -263,14 +263,12 @@ namespace UnitTests.Presentation
          vm.LoginIdleTimeoutSeconds.Should().Be(30);
 
          vm.LoginIdleTimeoutSeconds = 0;
-         vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
          store.Current.LoginIdleTimeoutSeconds.Should().Be(30);
          store.SaveCount.Should().Be(0);
 
-         _ = vm.Save();
+         vm.Save();
 
          store.Current.LoginIdleTimeoutSeconds.Should().Be(0);
-         store.Current.Theme.Should().Be(ThemePreferences.DarkCode);
          store.SaveCount.Should().Be(1);
       }
 
@@ -311,6 +309,158 @@ namespace UnitTests.Presentation
       {
          ThemePreferences.Options.Select(o => o.Code).Should().Equal(ThemePreferences.SystemCode, ThemePreferences.LightCode, ThemePreferences.DarkCode);
          ThemePreferences.GetOptionOrDefault("nope").Code.Should().Be(ThemePreferences.SystemCode);
+      }
+
+      [TestMethod]
+      public void AccentCode_IsKnownOnlyForAnAccent_ElseTheDefaultShows()
+      {
+         AccentPreferences.IsKnown(AccentPreferences.PinkCode).Should().BeTrue();
+         AccentPreferences.IsKnown(" lime ").Should().BeTrue();
+         AccentPreferences.IsKnown(string.Empty).Should().BeFalse("an empty vault accent color shows the default");
+         AccentPreferences.IsKnown(null).Should().BeFalse();
+         AccentPreferences.IsKnown("nope").Should().BeFalse("an unknown code is ignored, the default accent color shows");
+
+         AccentPreferences.GetCodeOrDefault(string.Empty).Should().Be(AccentPreferences.DefaultCode);
+      }
+
+      [TestMethod]
+      public async Task UserSettings_AccentIsPreviewed_RevertedWithoutSaving_AndSavedOnTheVault()
+      {
+         _ = _startSession(out IDatabase database);
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.Accents.Select(a => a.Code).Should().Equal(AccentPreferences.Options.Select(o => o.Code), "there is no application accent color to follow");
+            vm.SelectedAccent.Code.Should().Be(AccentPreferences.DefaultCode, "a new vault shows the default accent color");
+            theme.Accents.Should().BeEmpty("opening the dialog previews nothing");
+
+            vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.PinkCode);
+            theme.Accents.Should().Equal(AccentPreferences.PinkCode);
+
+            vm.EndPreview();
+         }
+
+         theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "closed without saving, the saved accent color is painted again");
+         database.User!.Settings.Accent.Should().BeEmpty();
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.VioletCode);
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         ((FakeDialogService)AppServices.Dialogs!).LastError.Should().BeNull();
+         database.User!.Settings.Accent.Should().Be(AccentPreferences.VioletCode);
+         theme.Accents[^1].Should().Be(AccentPreferences.VioletCode, "a saved accent color stays painted");
+
+         using UserSettingsViewModel reopened = new();
+         reopened.SelectedAccent.Code.Should().Be(AccentPreferences.VioletCode);
+      }
+
+      [TestMethod]
+      public async Task UserSettings_Save_KeepsAnEmptyAppearanceUntilAnotherIsPicked()
+      {
+         _ = _startSession(out IDatabase database);
+         AppServices.Theme = new RecordingThemePlatform();
+         ISettings settings = database.User!.Settings;
+         settings.Language.Should().BeEmpty();
+         settings.Theme.Should().BeEmpty();
+         settings.Accent.Should().BeEmpty();
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.SelectedLanguage.Code.Should().Be(LocalizationService.SystemCode, "an empty vault language shows as Windows'");
+            vm.SelectedTheme.Code.Should().Be(ThemePreferences.SystemCode, "an empty vault theme shows as Windows'");
+            vm.SelectedAccent.Code.Should().Be(AccentPreferences.DefaultCode);
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         ((FakeDialogService)AppServices.Dialogs!).LastError.Should().BeNull();
+         settings.Language.Should().BeEmpty("saving records no language change nobody made");
+         settings.Theme.Should().BeEmpty();
+         settings.Accent.Should().BeEmpty();
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         settings.Theme.Should().Be(ThemePreferences.DarkCode);
+
+         using (UserSettingsViewModel vm = new())
+         {
+            vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.SystemCode);
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         settings.Theme.Should().Be(ThemePreferences.SystemCode, "a picked value is stored as picked");
+         settings.Language.Should().BeEmpty();
+         settings.Accent.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public void Session_PaintsTheVaultAppearance_ThenWindowsOnceItEnds()
+      {
+         _ = _startSession(out IDatabase database);
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+
+         AppServices.Session.ApplySessionAppearance();
+         theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "a new vault shows the default accent color");
+         theme.Themes[^1].Should().Be(ThemePreferences.SystemCode, "and Windows' theme");
+
+         database.User!.Settings.Accent = AccentPreferences.LimeCode;
+         database.User!.Settings.Theme = ThemePreferences.DarkCode;
+         AppServices.Session.ApplySessionAppearance();
+         theme.Accents[^1].Should().Be(AccentPreferences.LimeCode);
+         theme.Themes[^1].Should().Be(ThemePreferences.DarkCode);
+
+         int painted = theme.Themes.Count;
+         AppServices.Session.EndSession();
+         theme.Themes.Should().HaveCount(painted + 1, "theme and accent go back together, in one repaint");
+         theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "once the vault closes, the login screen's default accent color is back");
+         theme.Themes[^1].Should().Be(ThemePreferences.SystemCode, "and Windows' theme");
+      }
+
+      [TestMethod]
+      public void AccentOptions_StartWithTheMintDefault_AndUnknownCodesFallBackToIt()
+      {
+         AccentPreferences.Options.Select(o => o.Code).Should().Equal(
+            AccentPreferences.MintCode,
+            AccentPreferences.SkyCode,
+            AccentPreferences.BlueCode,
+            AccentPreferences.VioletCode,
+            AccentPreferences.PinkCode,
+            AccentPreferences.LimeCode);
+         AccentPreferences.DefaultCode.Should().Be(AccentPreferences.MintCode);
+
+         AccentPreferences.GetCodeOrDefault(" violet ").Should().Be(AccentPreferences.VioletCode);
+         AccentPreferences.GetCodeOrDefault("nope").Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.GetCodeOrDefault(null).Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.GetOptionOrDefault("nope").Code.Should().Be(AccentPreferences.DefaultCode);
+         AccentPreferences.Options.Should().OnlyContain(o => !string.IsNullOrWhiteSpace(o.DisplayName));
+      }
+
+      private sealed class RecordingThemePlatform : IThemePlatform
+      {
+         public List<string> Themes { get; } = [];
+
+         public List<string> Accents { get; } = [];
+
+         public event EventHandler? SystemThemeChanged { add { } remove { } }
+
+         public void Apply(string themePreference, string accent, bool forceRefresh = false)
+         {
+            Themes.Add(themePreference);
+            Accents.Add(accent);
+         }
       }
 
       private sealed class SilentLifecycle : IAppLifecycle

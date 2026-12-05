@@ -31,9 +31,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       protected override void OnClosed(EventArgs e)
       {
-         // Live preview of theme / language: kept when saved, reverted otherwise.
-         _viewModel.EndPreview(saved: DialogResult == true);
-
          // Closing settings never cancels a background build; only Cancel or app exit does.
          _viewModel.Dispose();
          base.OnClosed(e);

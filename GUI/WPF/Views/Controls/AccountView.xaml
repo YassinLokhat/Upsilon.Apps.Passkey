@@ -273,12 +273,14 @@
                                 Text="{Binding [Label_PasswordGroup], Source={x:Static ploc:LocalizationCatalog.Instance}, Converter={StaticResource UpperCaseConverter}}"/>
                   </StackPanel>
                </GroupBox.Header>
-               <!-- Content sized to itself and capped in width; when the window is
+               <!-- Content fills the core width from the left, capped by its only
+                    column (a maximized window widens it too); when the window is
                     short, the history list is what shrinks, so the core never
                     needs a scroll bar. The clipboard strip stays at the bottom. -->
-               <Grid Margin="{DynamicResource CorePadding}"
-                     MaxWidth="760"
-                     HorizontalAlignment="Left">
+               <Grid Margin="{DynamicResource CorePadding}">
+                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="760"/>
+                     </Grid.ColumnDefinitions>
                      <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -426,18 +428,23 @@
                                                Foreground="{DynamicResource AccentBrush}"
                                                Visibility="Hidden"
                                                Text="{loc:Loc Label_Current}"/>
+                                    <!-- Icons, as on the identifier rows. -->
                                     <Button Grid.Column="3"
-                                            Style="{StaticResource SmallGhostButton}"
+                                            Style="{StaticResource SmallIconButton}"
                                             Margin="4,0,0,0"
-                                            Content="{loc:Loc Label_Copy}"
                                             ToolTip="{loc:Loc Tooltip_CopyPassword}"
-                                            Command="{Binding CopyCommand}"/>
+                                            AutomationProperties.Name="{loc:Loc Tooltip_CopyPassword}"
+                                            Command="{Binding CopyCommand}">
+                                       <Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Copy}"/>
+                                    </Button>
                                     <Button Grid.Column="4"
-                                            Style="{StaticResource SmallGhostButton}"
+                                            Style="{StaticResource SmallIconButton}"
                                             Margin="2,0,0,0"
-                                            Content="{loc:Loc Label_Qr}"
                                             ToolTip="{loc:Loc Tooltip_ShowQrCodePassword}"
-                                            Command="{Binding ShowQrCodeCommand}"/>
+                                            AutomationProperties.Name="{loc:Loc Tooltip_ShowQrCodePassword}"
+                                            Command="{Binding ShowQrCodeCommand}">
+                                       <Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Qr}"/>
+                                    </Button>
                                  </Grid>
                               </Border>
                               <DataTemplate.Triggers>

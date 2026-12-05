@@ -192,11 +192,12 @@
   <data name="Label_Language" xml:space="preserve">
     <value>Langue :</value>
   </data>
-  <data name="Label_UseAppLanguage" xml:space="preserve"><value>Utiliser la langue de l'application</value></data>
   <data name="Label_Theme" xml:space="preserve">
     <value>Thème :</value>
   </data>
-  <data name="Label_UseAppTheme" xml:space="preserve"><value>Utiliser le thème de l'application</value></data>
+  <data name="Label_Accent" xml:space="preserve">
+    <value>Couleur d'accent :</value>
+  </data>
   <data name="Label_Browse" xml:space="preserve">
     <value>Parcourir</value>
   </data>
@@ -1070,6 +1071,9 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
   <data name="FieldName_Theme" xml:space="preserve">
     <value>thème</value>
   </data>
+  <data name="FieldName_Accent" xml:space="preserve">
+    <value>couleur d'accent</value>
+  </data>
   <data name="EnumValue_Theme_System" xml:space="preserve">
     <value>Identique au système</value>
   </data>
@@ -1079,8 +1083,26 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
   <data name="EnumValue_Theme_Dark" xml:space="preserve">
     <value>Sombre</value>
   </data>
+  <data name="EnumValue_Accent_Mint" xml:space="preserve">
+    <value>Menthe</value>
+  </data>
+  <data name="EnumValue_Accent_Sky" xml:space="preserve">
+    <value>Bleu ciel</value>
+  </data>
+  <data name="EnumValue_Accent_Blue" xml:space="preserve">
+    <value>Bleu</value>
+  </data>
+  <data name="EnumValue_Accent_Violet" xml:space="preserve">
+    <value>Violet</value>
+  </data>
+  <data name="EnumValue_Accent_Pink" xml:space="preserve">
+    <value>Rose</value>
+  </data>
+  <data name="EnumValue_Accent_Lime" xml:space="preserve">
+    <value>Citron vert</value>
+  </data>
   <data name="EnumValue_FollowApp" xml:space="preserve">
-    <value>Identique à l'application</value>
+    <value>Par défaut</value>
   </data>
   <data name="Activity_DateTimeFormat" xml:space="preserve">
     <value>dd/MM/yyyy HH:mm</value>

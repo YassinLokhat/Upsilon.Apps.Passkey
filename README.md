@@ -21,7 +21,7 @@ independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.jso
 *   **Password generation**: CSPRNG over a configurable alphabet
 *   **Leak detection**: opt-in Have I Been Pwned checks, then XposedOrNot failover, then an optional local HIBP Bloom filter (k-anonymity / offline; see [SECURITY.md](SECURITY.md))
 *   **Import / Export**: plaintext JSON (settings + services) or CSV (services only; import accepts comma- or tab-delimited)
-*   **WPF client** (Windows): System / Light / Dark theme, QR codes, copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P), auto-logout, clipboard cleaning
+*   **WPF client** (Windows): System / Light / Dark theme with a choice of accent colors, QR codes, copy shortcuts (Ctrl+Shift+L / Ctrl+Shift+P), auto-logout, clipboard cleaning
 
 **Architecture**
 ----------------
@@ -336,6 +336,7 @@ classDiagram
         + FollowAppCode string$
         + Language : string
         + Theme : string
+        + Accent : string
     }
     class IUser {
         + Username : string
@@ -849,7 +850,7 @@ deliberate rebuild costs a full re-download.
 The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 (`AppServices`) instead of a DI container, so ViewModels stay unit-testable.
 
-*   **Localization**: English + French; app default in `config.json` is `System` (follow OS UI language when a satellite ships), per-user override in User settings. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
+*   **Localization**: English + French, picked per vault in User settings; `System` follows the OS UI language when a satellite ships, otherwise English. With no vault open (login screen) the client uses `System`. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
 *   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). Success and failure dialogs are generic; the localized reason appears in the Activities grid.
 *   **Vault files**: new users go under **App Settings → Default database directory**
     (`DefaultDatabaseDirectory`, default `<exe>/raw`) as `{GetHash(username)}.pku`,
@@ -870,7 +871,10 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     anti-mistype only — see [SECURITY.md](SECURITY.md) and
     [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
 *   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
-    `Ctrl+P` password generator. While the services window is open,
+    `Ctrl+P` password generator (while a vault is open, each password you
+    generate is copied to the clipboard at once and cleared after the vault's
+    delay; with no vault open, or a vault that never clears the clipboard,
+    use **Copy**). While the services window is open,
     **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
     the selected password to the clipboard (no automatic paste; the clipboard
     still auto-clears).
@@ -883,9 +887,12 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 *   **QR codes**: identifiers and passwords can be shown as a QR matrix generated
     in-process (`Core/Utils/QrCode.cs`, no network). The window closes after
     `ISettings.ShowPasswordDelay` milliseconds when that setting is non-zero.
-*   **Theme**: App Settings default (`System` / `Light` / `Dark`, stored in
-    `config.json`); each vault user can override it. `System` follows Windows
-    light/dark. Light and dark WPF dictionaries plus matching immersive title bars.
+*   **Theme**: each vault user picks `System` / `Light` / `Dark` in User
+    settings; `System` follows Windows light/dark and is what the login screen
+    uses. Light and dark WPF dictionaries plus matching immersive
+    title bars. The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`,
+    `Pink`, `Lime`) sits next to it, with its own tone in each theme; the login
+    screen paints `Mint`.
 *   **Logs**: rolling daily files under `%LocalAppData%\Passkey\logs`.
 
 **Testing**
@@ -937,6 +944,10 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 10. Show a password as a QR code and confirm the window closes after the configured delay.
 11. Close while an offline leak-database build/update is running: Yes / No / Cancel
     (finish after vault lock, cancel, or stay open).
+12. Password generator (`Ctrl+P`) with a vault open: the password shown on
+    opening is not copied; **Regenerate** puts the new one in the clipboard,
+    absent from `Win+V` history and cleared after the timeout. With no vault
+    open, **Regenerate** copies nothing and **Copy** does.
 
 **CI**
 ------

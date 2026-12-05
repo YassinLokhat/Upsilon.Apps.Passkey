@@ -324,7 +324,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          // Drop any PasswordBox / history plaintext before tearing down the session.
          _service_SV.SetDataContext(null);
 
-         // Dispose the VM before EndSession: Apply(app language/theme) would
+         // Dispose the VM before EndSession: Apply(Windows language/theme) would
          // otherwise raise LanguageRefreshed/ThemeRefreshed and try to reorder
          // the alerts MenuItems on an already-unloaded window.
          _viewModel.Dispose();

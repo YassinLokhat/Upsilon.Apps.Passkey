@@ -32,8 +32,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          ExportCsvCommand = new AsyncRelayCommand(() => ExportAsync(json: false), () => !IsBusy && !IsNewUser);
          ViewActivitiesCommand = new AsyncRelayCommand(_viewActivitiesAsync, () => !IsNewUser);
 
-         SelectedLanguage = _languageFromSettings(user?.Settings.Language);
-         SelectedTheme = _themeFromSettings(user?.Settings.Theme);
+         // An empty or unknown value shows as System (Windows) or the default accent.
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(user?.Settings.Language);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(user?.Settings.Theme);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(user?.Settings.Accent);
 
          if (user is null)
          {
@@ -64,15 +66,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       }
 
       // Live preview: once the dialog's values are loaded, picking a language,
-      // theme or alert switch shows it at once. Nothing is written to the vault:
-      // language and theme go through the same effective-value rules as a save,
-      // alerts through the broker's preview mask. Ended by EndPreview.
+      // theme, accent color or alert switch shows it at once. Nothing is written
+      // to the vault: language, theme and accent are painted as picked, alerts
+      // go through the broker's preview mask. Ended by EndPreview.
       private bool _previewing;
       private bool _saved;
 
       /// <summary>
       /// Ends the live preview when the dialog closes. Without a save, the
-      /// language, theme and alerts shown go back to the saved user settings.
+      /// language, theme, accent color and alerts shown go back to the saved
+      /// user settings.
       /// </summary>
       public void EndPreview()
       {
@@ -88,25 +91,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         // Back to the saved values: the application's, overridden by the vault's own.
+         // Back to the saved values: the vault's own, else Windows' and the default
+         // accent; theme and accent in one repaint.
          ISettings? saved = AppServices.Session.User?.Settings;
-         _ = LocalizationService.ApplyEffective(AppServices.Settings?.Current.Language, saved?.Language);
-         AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(AppServices.Settings?.Current.Theme, saved?.Theme));
+         _ = LocalizationService.Apply(saved?.Language);
+         AppServices.Theme?.Apply(
+            ThemePreferences.GetCodeOrDefault(saved?.Theme),
+            AccentPreferences.GetCodeOrDefault(saved?.Accent));
       }
 
       private void _previewLanguage()
       {
          if (_previewing)
          {
-            _ = LocalizationService.ApplyEffective(AppServices.Settings?.Current.Language, SelectedLanguage.Code);
+            _ = LocalizationService.Apply(SelectedLanguage.Code);
          }
       }
 
-      private void _previewTheme()
+      // A theme or an accent picked: both are painted as picked, and only what
+      // changed is repainted.
+      private void _previewAppearance()
       {
          if (_previewing)
          {
-            AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(AppServices.Settings?.Current.Theme, SelectedTheme.Code));
+            AppServices.Theme?.Apply(SelectedTheme.Code, SelectedAccent.Code);
          }
       }
 
@@ -298,7 +306,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          get;
          private set => SetProperty(ref field, value);
-      } = _buildLanguages();
+      } = LocalizationService.Supported;
 
       public AppLanguage SelectedLanguage
       {
@@ -324,7 +332,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          get;
          private set => SetProperty(ref field, value);
-      } = _buildThemes();
+      } = ThemePreferences.Options;
 
       public AppThemeOption SelectedTheme
       {
@@ -338,7 +346,31 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                _ = SetProperty(ref field, value);
                if (picked)
                {
-                  _previewTheme();
+                  _previewAppearance();
+               }
+            }
+         }
+      }
+
+      public IReadOnlyList<AppAccentOption> Accents
+      {
+         get;
+         private set => SetProperty(ref field, value);
+      } = AccentPreferences.Options;
+
+      public AppAccentOption SelectedAccent
+      {
+         get;
+         set
+         {
+            if (value is not null)
+            {
+               AppAccentOption? previous = field;
+               bool picked = previous is null || !string.Equals(previous.Code, value.Code, StringComparison.Ordinal);
+               _ = SetProperty(ref field, value);
+               if (picked)
+               {
+                  _previewAppearance();
                }
             }
          }
@@ -613,11 +645,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          string languageCode = SelectedLanguage.Code;
          string themeCode = SelectedTheme.Code;
+         string accentCode = SelectedAccent.Code;
          Title = _buildTitle();
-         Languages = _buildLanguages();
-         Themes = _buildThemes();
-         SelectedLanguage = _languageFromSettings(languageCode);
-         SelectedTheme = _themeFromSettings(themeCode);
+         Languages = LocalizationService.Supported;
+         Themes = ThemePreferences.Options;
+         Accents = AccentPreferences.Options;
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(languageCode);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(themeCode);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(accentCode);
       }
 
       public void OnThemeChanged() => Passkeys.OnThemeChanged();
@@ -802,7 +837,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          string oldUsername = user.Username;
          string[] oldPasskeys = [.. user.Passkeys];
-         (int, int, int, int, int, string, string, AlertKindList) oldSettings = (
+         (int, int, int, int, int, string, string, string, AlertKindList) oldSettings = (
             settings.LogoutTimeout,
             settings.CleaningClipboardTimeout,
             settings.ShowPasswordDelay,
@@ -810,6 +845,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.NumberOfMonthActivitiesToKeep,
             settings.Language,
             settings.Theme,
+            settings.Accent,
             settings.AlertsToNotify);
 
          try
@@ -821,8 +857,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.ShowPasswordDelay = ShowPasswordDelay;
             settings.NumberOfOldPasswordToKeep = NumberOfOldPasswordToKeep;
             settings.NumberOfMonthActivitiesToKeep = NumberOfMonthActivitiesToKeep;
-            settings.Language = SelectedLanguage.Code;
-            settings.Theme = SelectedTheme.Code;
+            settings.Language = _keptOrPicked(settings.Language, SelectedLanguage.Code, static c => LocalizationService.GetLanguageOrDefault(c).Code);
+            settings.Theme = _keptOrPicked(settings.Theme, SelectedTheme.Code, ThemePreferences.GetCodeOrDefault);
+            settings.Accent = _keptOrPicked(settings.Accent, SelectedAccent.Code, AccentPreferences.GetCodeOrDefault);
             settings.AlertsToNotify = alertsToNotify;
 
             await database.SaveAsync().ConfigureAwait(true);
@@ -839,6 +876,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                settings.NumberOfMonthActivitiesToKeep,
                settings.Language,
                settings.Theme,
+               settings.Accent,
                settings.AlertsToNotify) = oldSettings;
 
             await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, ErrorText.Describe(ex)), Strings.Title_Error).ConfigureAwait(true);
@@ -854,7 +892,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _saved = true;
          AppServices.Session.Alerts.RefreshSavedMask();
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          return true;
       }
 
@@ -884,28 +922,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             ? Strings.Format(nameof(Strings.Title_NewUser), AppServices.Info.Title)
             : Strings.Format(nameof(Strings.Title_UserSettings), AppServices.Info.Title);
 
-      private static IReadOnlyList<AppLanguage> _buildLanguages()
-         =>
-         [
-            new(string.Empty, Strings.Label_UseAppLanguage),
-            .. LocalizationService.Supported,
-         ];
-
-      private static IReadOnlyList<AppThemeOption> _buildThemes()
-         =>
-         [
-            new(string.Empty, Strings.Label_UseAppTheme),
-            .. ThemePreferences.Options,
-         ];
-
-      private AppLanguage _languageFromSettings(string? code)
-         => string.IsNullOrWhiteSpace(code)
-            ? Languages[0]
-            : Languages.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase)) ?? Languages[0];
-
-      private AppThemeOption _themeFromSettings(string? code)
-         => string.IsNullOrWhiteSpace(code)
-            ? Themes[0]
-            : Themes.FirstOrDefault(t => string.Equals(t.Code, code, StringComparison.OrdinalIgnoreCase)) ?? Themes[0];
+      /// <summary>
+      /// The stored value when it already shows as <paramref name="picked"/> (an empty
+      /// one shows as System or the default accent), so saving other settings records
+      /// no change nobody made; otherwise <paramref name="picked"/>.
+      /// </summary>
+      private static string _keptOrPicked(string stored, string picked, Func<string?, string> shownAs)
+         => string.Equals(shownAs(stored), picked, StringComparison.OrdinalIgnoreCase) ? stored : picked;
    }
 }

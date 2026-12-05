@@ -306,17 +306,17 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       private void _showVault()
       {
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
 
          Hide();
          _clearCredentials();
 
          bool stayOpen = UserServicesView.ShowUser();
 
-         // ShowUser is modal: EndSession may have applied the app language/theme
+         // ShowUser is modal: EndSession may have applied the Windows language/theme
          // while this window was still hidden under the dialog, so Loc bindings
          // can miss the refresh. Re-apply after the modal returns, then show the login UI.
-         _restoreAppPreferences();
+         _restoreLoginPreferences();
          _viewModel.Reset();
 
          if (stayOpen)
@@ -346,21 +346,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          Close();
       }
 
-      private static void _restoreAppPreferences()
+      private static void _restoreLoginPreferences()
       {
          // forceRefresh: EndSession may already have switched culture/theme while
          // MainWindow was hidden under the modal; Loc bindings still need a nudge.
-         // While a vault session is still attached, honour the user's
-         // language/theme override — never stomp it with app-only Apply.
-         IUser? user = AppServices.Session.User;
-         _ = LocalizationService.ApplyEffective(
-            AppInfo.AppSettings.Language,
-            user?.Settings.Language,
-            forceRefresh: true);
-         _ = ThemeService.ApplyEffective(
-            AppInfo.AppSettings.Theme,
-            user?.Settings.Theme,
-            forceRefresh: true);
+         // While a vault session is still attached, honour its own language,
+         // theme and accent; otherwise Windows' (empty or unknown values fall
+         // back to Windows and the default accent).
+         _ = LocalizationService.Apply(AppServices.Session.User?.Settings.Language, forceRefresh: true);
+         AppServices.Session.ApplySessionAppearance(forceRefresh: true);
       }
 
       private void _viewModel_CredentialsReset(object? sender, EventArgs e)

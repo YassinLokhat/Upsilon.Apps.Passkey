@@ -92,16 +92,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       Task<VaultRenameOutcome> EndSessionAndRenameAsync(string newFileName);
 
       /// <summary>
-      /// Applies the effective UI language for the current session (user override
-      /// when logged in, otherwise the application language).
+      /// Applies the UI language for the current session: the vault's own when
+      /// logged in, otherwise (or when it has none) the Windows language.
       /// </summary>
       void ApplySessionLanguage();
 
       /// <summary>
-      /// Applies the effective UI theme for the current session (user override
-      /// when logged in, otherwise the application theme).
+      /// Applies the UI theme and accent color for the current session, in one
+      /// repaint: the vault's own when logged in, otherwise (or when it has
+      /// none) the Windows theme and the default accent.
       /// </summary>
-      void ApplySessionTheme();
+      /// <param name="forceRefresh">Repaint and notify open windows even when nothing changed.</param>
+      void ApplySessionAppearance(bool forceRefresh = false);
    }
 
    /// <param name="Renamed">The durable vault now has the requested name.</param>
