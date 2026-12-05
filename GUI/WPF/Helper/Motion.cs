@@ -378,20 +378,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
          IdleWarmup.StartAfterFirstFrame(window);
 
-         // The surface under the content takes the window's background colour
-         // before the first frame, so the zoom and fade never flash white.
-         window.SourceInitialized += static (sender, _) =>
+         // WPF draws a window's first frame before Loaded: a zoom and fade started
+         // there would show the finished window for a frame, then hide it and fade
+         // it back in (a flash). They start here instead, before that frame, held
+         // on their first values (invisible) until it is drawn; the frame shows
+         // only the surface, cleared to the window's background colour (not white).
+         window.SourceInitialized += static (sender, args) =>
          {
-            if (sender is Window initialized)
+            if (sender is not Window initialized)
             {
-               WindowReveal.Prepare(initialized);
+               return;
             }
-         };
-         window.Loaded += static (sender, args) =>
-         {
-            if (sender is Window loaded
-               && VisualTreeHelper.GetChildrenCount(loaded) > 0
-               && VisualTreeHelper.GetChild(loaded, 0) is FrameworkElement root)
+
+            WindowReveal.Prepare(initialized);
+            _ = initialized.ApplyTemplate();
+            if (VisualTreeHelper.GetChildrenCount(initialized) > 0
+               && VisualTreeHelper.GetChild(initialized, 0) is FrameworkElement root)
             {
                _ = Open(root);
             }

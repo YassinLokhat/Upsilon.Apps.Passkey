@@ -2557,7 +2557,10 @@
          inside the bar opt into hit-testing with IsHitTestVisibleInChrome.
          StrataWindow: main windows (login strip, vault). StrataDialogWindow: all
          other windows, title + close. Title stays the Window.Title (taskbar,
-         Alt+Tab); the bar shows it without the app-name prefix. -->
+         Alt+Tab); the bar shows it without the app-name prefix. The 1 px glass
+         frame (GlassFrameThickness) brings back the native drop shadow, so
+         Windows 11 rounds these windows' corners and clips the square 1 px edge
+         there; Windows 10 keeps them square. -->
     <helper:WindowTitleConverter x:Key="WindowTitleConverter"/>
 
     <Style x:Key="ChromeButton" TargetType="Button">
