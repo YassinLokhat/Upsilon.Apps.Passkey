@@ -4,7 +4,7 @@ The Windows desktop app lives in `GUI/WPF`. It is MVVM with a small service loca
 
 **MVVM conventions:** feature ViewModels live in the host-agnostic `GUI/Presentation` project (the login window binds the shared `LoginViewModel`; `VisiblePasswordBox` keeps its hold-to-reveal state in the shared `SecretField`). They inherit `ObservableObject` (`SetProperty` / `OnPropertyChanged`) and expose `RelayCommand` for user actions. Prefer `{Binding}` / `ItemsSource="{Binding …}"` over code-behind assignments. Keep code-behind for focus, list selection, and secret lifecycle (`VisiblePasswordBox`, `SetDataContext`). Marshal worker-thread callbacks with the shared Presentation `UiThread.Post` / `UiThread.Send`. Session, alerts and clipboard (`IClipboardService`) come from the shared Presentation `AppServices`. Busy UI uses bindable `IsBusy` on shells (e.g. `LoginViewModel`) plus `WindowHelper.SetIsBusy` wait-cursor for modal save/import flows. Field dirty/unchanged brushes live in `FieldStateBrushes` (synced from the active theme).
 
-Target framework: `net10.0-windows10.0.18362.0`. Light and dark WPF resource dictionaries, with Windows immersive title bars matching the active appearance.
+Target framework: `net10.0-windows10.0.18362.0`. Light and dark WPF resource dictionaries; the app draws its own title bars (`StrataChrome`), which follow the active appearance.
 
 ## Localization
 
@@ -18,7 +18,7 @@ UI strings live in the shared `GUI/Presentation/Localization/`:
 
 `GUI/WPF/Localization/` keeps only the WPF-specific pieces (`LocExtension`, `ILanguageAware`, `LanguageAwareNotify`).
 
-**Live-refresh contract:** every dialog `Window` implements `ILanguageAware` and, in `OnLanguageChanged`, forwards to its DataContext (`this.ForwardToDataContext()` or the typed ViewModel) before rebuilding any code-behind snapshots (combo `ItemsSource`, progress text, immersive title). Static XAML text should use `{loc:Loc …}` so it does not depend on that walk. `LanguageAwareNotify` isolates failures so one window cannot skip the others.
+**Live-refresh contract:** every dialog `Window` implements `ILanguageAware` and, in `OnLanguageChanged`, forwards to its DataContext (`this.ForwardToDataContext()` or the typed ViewModel) before rebuilding any code-behind snapshots (combo `ItemsSource`, progress text, window title). Static XAML text should use `{loc:Loc …}` so it does not depend on that walk. `LanguageAwareNotify` isolates failures so one window cannot skip the others.
 
 **Session vs login language:** while a vault session is open, UI culture must follow the vault's language (`ApplySessionLanguage`, from `user.Settings.Language`). Never call `LocalizationService.Apply(LocalizationService.SystemCode)` alone over an active session (that ignores the vault language and leaves the combo on `fr` while labels stay English). `MainWindow._restoreLoginPreferences` therefore applies the attached session's language when there is one, Windows' otherwise; post-settings re-apply goes through `ApplySessionLanguage`.
 
@@ -26,7 +26,7 @@ Language is a **vault** setting, under **User settings** (`ISettings.Language`: 
 
 ## Theme
 
-Color brushes live in `GUI/WPF/Themes/DarkTheme.xaml` and `LightTheme.xaml` (same keys). Control styles in `Controls.xaml` use `{DynamicResource}` so a dictionary swap repaints open windows — **no restart required**. `ThemeService.Apply` also updates immersive title bars and notifies `IThemeAware` surfaces (code-behind brushes on account/service fields).
+Color brushes live in `GUI/WPF/Themes/DarkTheme.xaml` and `LightTheme.xaml` (same keys). Control styles in `Controls.xaml` use `{DynamicResource}` so a dictionary swap repaints open windows — **no restart required**. `ThemeService.Apply` also notifies `IThemeAware` surfaces (code-behind brushes on account/service fields); the title bars, part of each window's template, repaint with the rest.
 
 Theme is a **vault** setting, under **User settings** > **Settings** (`ISettings.Theme`: `System`, `Light`, or `Dark`). `System` follows Windows `AppsUseLightTheme`. With no vault open (login screen, after logout) the client uses `System`; an empty or unknown vault theme does the same and shows as **System**. On login the client applies the vault's theme; on logout it goes back to Windows'. If the preference in use is `System`, an OS light/dark change is applied live.
 

@@ -889,8 +889,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     `ISettings.ShowPasswordDelay` milliseconds when that setting is non-zero.
 *   **Theme**: each vault user picks `System` / `Light` / `Dark` in User
     settings; `System` follows Windows light/dark and is what the login screen
-    uses. Light and dark WPF dictionaries plus matching immersive
-    title bars. The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`,
+    uses. Light and dark WPF dictionaries; the title bars, drawn by the app,
+    follow the theme. The accent color (`Mint` by default, `Sky`, `Blue`, `Violet`,
     `Pink`, `Lime`) sits next to it, with its own tone in each theme; the login
     screen paints `Mint`.
 *   **Logs**: rolling daily files under `%LocalAppData%\Passkey\logs`.
