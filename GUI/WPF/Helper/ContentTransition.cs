@@ -425,15 +425,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       {
          DpiScale dpi = VisualTreeHelper.GetDpi(content);
          Rect area = new(content.RenderSize);
+         // Layout rounding puts the size on whole device pixels; the product can land
+         // a hair above (at 175 %), and a ceiling then adds a pixel the overlay
+         // squeezes back into the element (Stretch.Fill), blurring the copy.
          RenderTargetBitmap bitmap = new(
-            Math.Max(1, (int)Math.Ceiling(area.Width * dpi.DpiScaleX)),
-            Math.Max(1, (int)Math.Ceiling(area.Height * dpi.DpiScaleY)),
+            Math.Max(1, (int)Math.Round(area.Width * dpi.DpiScaleX)),
+            Math.Max(1, (int)Math.Round(area.Height * dpi.DpiScaleY)),
             dpi.PixelsPerInchX,
             dpi.PixelsPerInchY,
             PixelFormats.Pbgra32);
 
-         // A VisualBrush with an absolute viewbox draws the element exactly at its
-         // layout rect (RenderTargetBitmap.Render alone would apply its offset).
+         // A VisualBrush draws the element where it sits in its parent, offset
+         // included, as RenderTargetBitmap.Render does (a maximized window's frame
+         // sits 7 px in). The viewbox starts at that offset, so the bitmap holds the
+         // element from its own top-left corner, where the overlay lays it: from
+         // (0, 0) the copy came out shifted by the offset, and a maximized window
+         // seemed to jump when the theme changed.
          DrawingVisual drawing = new();
          using (DrawingContext context = drawing.RenderOpen())
          {
@@ -441,7 +448,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
             {
                Stretch = Stretch.Fill,
                ViewboxUnits = BrushMappingMode.Absolute,
-               Viewbox = area,
+               Viewbox = Rect.Offset(area, VisualTreeHelper.GetOffset(content)),
                ViewportUnits = BrushMappingMode.Absolute,
                Viewport = area,
             }, null, area);
