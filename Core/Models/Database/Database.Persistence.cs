@@ -165,23 +165,32 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // from operating on the disposed FileLocker.
          User?.StopTimer();
 
-         // Drop undo/redo secret-bearing JSON with the session (never persisted).
-         EditHistory.Clear();
-
-         AutoSave.Dispose();
-         ActivityCenter.Dispose();
-
-         User = null;
-         Username = string.Empty;
-         Passkeys = [];
-         lock (_alertScanGate)
+         // Clear raises HistoryChanged into host code, possibly on the session
+         // timer thread (auto-logout). A throwing subscriber must not abort the
+         // teardown: the user would stay decrypted with the timer already stopped,
+         // and DatabaseClosed would never reach the host.
+         try
          {
-            _coreAlerts.Clear();
+            // Drop undo/redo secret-bearing JSON with the session (never persisted).
+            EditHistory.Clear();
          }
+         finally
+         {
+            AutoSave.Dispose();
+            ActivityCenter.Dispose();
 
-         FileLocker.Dispose();
+            User = null;
+            Username = string.Empty;
+            Passkeys = [];
+            lock (_alertScanGate)
+            {
+               _coreAlerts.Clear();
+            }
 
-         DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
+            FileLocker.Dispose();
+
+            DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
+         }
       }
 
       private void _handleAutoSave(AutoSaveMergeBehavior mergeAutoSave)

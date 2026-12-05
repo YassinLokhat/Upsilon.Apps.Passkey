@@ -167,7 +167,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       private DateTime? _clipboardDeadlineUtc;
 
       // The timer fires on a ThreadPool thread, so a tick can run concurrently
-      // with CloseOnSessionTimeout on the UI thread. This gate serializes both: a
+      // with a Close from the host (logout, Delete). This gate serializes both: a
       // tick already in progress completes before StopTimer disposes the timer,
       // and a late tick that wins the race observes _timerStopped and bails out
       // before touching the now-disposed vault. The lock is re-entrant, so the
@@ -221,7 +221,16 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
                   // Close stops and disposes this timer through StopTimer, so the
                   // tick must not touch the timer or the host afterwards.
-                  Host.CloseOnSessionTimeout();
+                  // System.Timers.Timer swallows exceptions from Elapsed: trace
+                  // a failed auto-logout instead of losing it silently.
+                  try
+                  {
+                     Host.CloseOnSessionTimeout();
+                  }
+                  catch (Exception ex) when (_traceSessionTimeoutFailure(ex))
+                  {
+                     // Unreachable: the filter only traces and returns false.
+                  }
 
                   return;
                }
@@ -246,6 +255,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             _ = _scrubClipboardHistoryAsync(clipboardManager, clipboardScrubList);
          }
+      }
+
+      private static bool _traceSessionTimeoutFailure(Exception ex)
+      {
+         System.Diagnostics.Trace.TraceError($"Session timeout close failed: {ex}");
+         return false;
       }
 
       private async Task _scrubClipboardHistoryAsync(IClipboardManager clipboardManager, IEnumerable<string> removeList)

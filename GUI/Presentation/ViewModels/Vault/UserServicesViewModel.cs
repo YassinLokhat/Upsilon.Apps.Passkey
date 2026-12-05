@@ -867,8 +867,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _raiseHistoryCommands();
       }
 
+      // HistoryChanged can come from the session timer thread (auto-logout clears
+      // the history while closing): command re-queries must run on the UI thread.
       private void _onEditHistoryChanged(object? sender, EventArgs e)
-         => _raiseHistoryCommands();
+         => UiThread.Post(_raiseHistoryCommands);
 
       private void _addService()
          => SelectedService = AddService();
