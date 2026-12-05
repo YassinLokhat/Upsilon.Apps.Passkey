@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 {
    /// <summary>
-   /// Window chrome: wait cursor, immersive title bar, tab order, and closing a modal
+   /// Window chrome: wait cursor, theme brushes, tab order, and closing a modal
    /// vault window when the session ends.
    /// </summary>
    internal static class WindowHelper
@@ -30,8 +30,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       }
 
       /// <summary>
-      /// Applies immersive title-bar coloring and a depth-first tab order after Loaded
-      /// (the HWND is not available in the constructor).
+      /// Binds the window's background and foreground to the theme brushes and sets a
+      /// depth-first tab order after Loaded (the visual tree it walks exists by then).
       /// </summary>
       public static void PostLoadSetup(this Window window)
       {

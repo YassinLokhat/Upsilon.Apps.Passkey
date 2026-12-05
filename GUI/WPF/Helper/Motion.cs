@@ -45,7 +45,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          _useDisplayFrameRate();
          _applyDurations();
          SystemParameters.StaticPropertyChanged += _systemParameters_StaticPropertyChanged;
-         PopupGhost.Initialize();
       }
 
       /// <summary>
@@ -156,17 +155,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       public static Visibility GetAnimateVisibility(DependencyObject element) => (Visibility)_notNull(element).GetValue(AnimateVisibilityProperty);
 
       public static void SetAnimateVisibility(DependencyObject element, Visibility value) => _notNull(element).SetValue(AnimateVisibilityProperty, value);
-
-      /// <summary>
-      /// On a popup (a drop-down, menu or calendar): when it closes, a click-through
-      /// copy of its last frame fades out where it was (see <see cref="PopupGhost"/>).
-      /// </summary>
-      public static readonly DependencyProperty FadeOnCloseProperty = DependencyProperty.RegisterAttached(
-         "FadeOnClose", typeof(bool), typeof(Motion), new PropertyMetadata(false, _onFadeOnCloseChanged));
-
-      public static bool GetFadeOnClose(DependencyObject element) => (bool)_notNull(element).GetValue(FadeOnCloseProperty);
-
-      public static void SetFadeOnClose(DependencyObject element, bool value) => _notNull(element).SetValue(FadeOnCloseProperty, value);
 
       /// <summary>Fades in and drops 6 px each time the element becomes visible (menus, popups).</summary>
       public static readonly DependencyProperty DropInWhenShownProperty = DependencyProperty.RegisterAttached(
@@ -390,22 +378,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
          IdleWarmup.StartAfterFirstFrame(window);
 
-         // Kept invisible (cloaked by the compositor) until its first frame is
-         // fully drawn, so a window never shows half built or as a blank flash;
-         // its zoom and fade then start from that finished first frame.
-         window.SourceInitialized += static (sender, _) =>
+         // WPF draws a window's first frame before Loaded: a zoom and fade started
+         // there would show the finished window for a frame, then hide it and fade
+         // it back in (a flash). They start here instead, before that frame, held
+         // on their first values (invisible) until it is drawn; the frame shows
+         // only the surface, cleared to the window's background colour (not white).
+         window.SourceInitialized += static (sender, args) =>
          {
-            if (sender is Window initialized)
+            if (sender is not Window initialized)
             {
-               WindowReveal.Prepare(initialized);
+               return;
             }
-         };
-         window.Loaded += static (sender, args) =>
-         {
-            if (sender is Window loaded
-               && !WindowReveal.HoldsOpen(loaded)
-               && VisualTreeHelper.GetChildrenCount(loaded) > 0
-               && VisualTreeHelper.GetChild(loaded, 0) is FrameworkElement root)
+
+            WindowReveal.Prepare(initialized);
+            _ = initialized.ApplyTemplate();
+            if (VisualTreeHelper.GetChildrenCount(initialized) > 0
+               && VisualTreeHelper.GetChild(initialized, 0) is FrameworkElement root)
             {
                _ = Open(root);
             }
@@ -427,14 +415,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
                _ = FadeIn(shown);
             }
          };
-      }
-
-      private static void _onFadeOnCloseChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-      {
-         if (d is System.Windows.Controls.Primitives.Popup popup && e.NewValue is true)
-         {
-            PopupGhost.Attach(popup);
-         }
       }
 
       private static void _onAnimateVisibilityChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -588,7 +568,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          return storyboard;
       }
 
-      /// <summary>Exit motion (popups closing, parts hiding): fade out and rise 4 px.</summary>
+      /// <summary>Exit motion (parts hiding): fade out and rise 4 px.</summary>
       internal static Storyboard Leave(FrameworkElement element, Action completed)
       {
          ArgumentNullException.ThrowIfNull(completed);

@@ -281,7 +281,6 @@
                           Data="M 0 0 L 3.5 3.5 L 7 0"/>
                 </StackPanel>
                 <Popup x:Name="PART_Popup"
-                       helper:Motion.FadeOnClose="True"
                        Placement="Bottom"
                        VerticalOffset="4"
                        IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
@@ -383,7 +382,6 @@
                       StrokeThickness="1.2"
                       Data="M 0 0 L 3.5 3.5 L 0 7"/>
                 <Popup x:Name="PART_Popup"
-                       helper:Motion.FadeOnClose="True"
                        Placement="Right"
                        VerticalOffset="-5"
                        IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
@@ -1615,7 +1613,6 @@
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                           ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
                         <Popup x:Name="PART_Popup"
-                               helper:Motion.FadeOnClose="True"
                                Placement="Bottom"
                                VerticalOffset="2"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
@@ -1762,7 +1759,6 @@
                                 <Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Calendar}"/>
                             </Button>
                             <Popup x:Name="PART_Popup"
-                                   helper:Motion.FadeOnClose="True"
                                    AllowsTransparency="True"
                                    Placement="Bottom"
                                    VerticalOffset="2"
@@ -2433,7 +2429,6 @@
                                   ContentSource="Header"
                                   RecognizesAccessKey="True"/>
                 <Popup x:Name="PART_Popup"
-                       helper:Motion.FadeOnClose="True"
                        Placement="Bottom"
                        HorizontalOffset="0"
                        VerticalOffset="6"
@@ -2562,7 +2557,10 @@
          inside the bar opt into hit-testing with IsHitTestVisibleInChrome.
          StrataWindow: main windows (login strip, vault). StrataDialogWindow: all
          other windows, title + close. Title stays the Window.Title (taskbar,
-         Alt+Tab); the bar shows it without the app-name prefix. -->
+         Alt+Tab); the bar shows it without the app-name prefix. The 1 px glass
+         frame (GlassFrameThickness) brings back the native drop shadow, so
+         Windows 11 rounds these windows' corners and clips the square 1 px edge
+         there; Windows 10 keeps them square. -->
     <helper:WindowTitleConverter x:Key="WindowTitleConverter"/>
 
     <Style x:Key="ChromeButton" TargetType="Button">

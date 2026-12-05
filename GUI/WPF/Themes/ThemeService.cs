@@ -104,10 +104,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
       }
 
       /// <summary>
-      /// Swaps the color dictionary (with the current accent painted in), syncs
-      /// code-behind brushes, and updates immersive title bars. When the
-      /// culture-independent appearance actually changes (or
-      /// <paramref name="forceRefresh"/> is set), notifies open
+      /// Swaps the color dictionary (with the current accent painted in) and syncs
+      /// code-behind brushes. When the culture-independent appearance actually
+      /// changes (or <paramref name="forceRefresh"/> is set), notifies open
       /// <see cref="IThemeAware"/> surfaces.
       /// </summary>
       /// <returns><see langword="true"/> when the painted appearance changed.</returns>
