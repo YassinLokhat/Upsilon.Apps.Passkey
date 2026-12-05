@@ -45,7 +45,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          _useDisplayFrameRate();
          _applyDurations();
          SystemParameters.StaticPropertyChanged += _systemParameters_StaticPropertyChanged;
-         PopupGhost.Initialize();
       }
 
       /// <summary>
@@ -156,17 +155,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       public static Visibility GetAnimateVisibility(DependencyObject element) => (Visibility)_notNull(element).GetValue(AnimateVisibilityProperty);
 
       public static void SetAnimateVisibility(DependencyObject element, Visibility value) => _notNull(element).SetValue(AnimateVisibilityProperty, value);
-
-      /// <summary>
-      /// On a popup (a drop-down, menu or calendar): when it closes, a click-through
-      /// copy of its last frame fades out where it was (see <see cref="PopupGhost"/>).
-      /// </summary>
-      public static readonly DependencyProperty FadeOnCloseProperty = DependencyProperty.RegisterAttached(
-         "FadeOnClose", typeof(bool), typeof(Motion), new PropertyMetadata(false, _onFadeOnCloseChanged));
-
-      public static bool GetFadeOnClose(DependencyObject element) => (bool)_notNull(element).GetValue(FadeOnCloseProperty);
-
-      public static void SetFadeOnClose(DependencyObject element, bool value) => _notNull(element).SetValue(FadeOnCloseProperty, value);
 
       /// <summary>Fades in and drops 6 px each time the element becomes visible (menus, popups).</summary>
       public static readonly DependencyProperty DropInWhenShownProperty = DependencyProperty.RegisterAttached(
@@ -390,9 +378,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
          IdleWarmup.StartAfterFirstFrame(window);
 
-         // Kept invisible (cloaked by the compositor) until its first frame is
-         // fully drawn, so a window never shows half built or as a blank flash;
-         // its zoom and fade then start from that finished first frame.
+         // The surface under the content takes the window's background colour
+         // before the first frame, so the zoom and fade never flash white.
          window.SourceInitialized += static (sender, _) =>
          {
             if (sender is Window initialized)
@@ -403,7 +390,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          window.Loaded += static (sender, args) =>
          {
             if (sender is Window loaded
-               && !WindowReveal.HoldsOpen(loaded)
                && VisualTreeHelper.GetChildrenCount(loaded) > 0
                && VisualTreeHelper.GetChild(loaded, 0) is FrameworkElement root)
             {
@@ -427,14 +413,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
                _ = FadeIn(shown);
             }
          };
-      }
-
-      private static void _onFadeOnCloseChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-      {
-         if (d is System.Windows.Controls.Primitives.Popup popup && e.NewValue is true)
-         {
-            PopupGhost.Attach(popup);
-         }
       }
 
       private static void _onAnimateVisibilityChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -588,7 +566,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          return storyboard;
       }
 
-      /// <summary>Exit motion (popups closing, parts hiding): fade out and rise 4 px.</summary>
+      /// <summary>Exit motion (parts hiding): fade out and rise 4 px.</summary>
       internal static Storyboard Leave(FrameworkElement element, Action completed)
       {
          ArgumentNullException.ThrowIfNull(completed);
