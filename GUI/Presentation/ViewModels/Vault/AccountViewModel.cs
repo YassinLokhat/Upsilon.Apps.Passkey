@@ -212,20 +212,28 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          get => Account.PasswordUpdateReminderDelay;
          set
          {
-            if (Account.PasswordUpdateReminderDelay != value)
+            // The vault refuses a delay out of its bounds: keep within them, and
+            // show the bounded value when it differs from what was typed.
+            int bounded = Math.Clamp(value, 0, IAccount.MaxPasswordUpdateReminderDelay);
+
+            if (Account.PasswordUpdateReminderDelay != bounded)
             {
-               Account.PasswordUpdateReminderDelay = value;
+               Account.PasswordUpdateReminderDelay = bounded;
 
                OnPropertyChanged(nameof(RemindPasswordUpdateDelay));
                OnPropertyChanged(nameof(RemindPasswordUpdate));
                AppServices.Session.Database?.RefreshAlerts();
+            }
+            else if (bounded != value)
+            {
+               OnPropertyChanged(nameof(RemindPasswordUpdateDelay));
             }
          }
       }
 
       public bool RemindPasswordUpdate
       {
-         get => RemindPasswordUpdateDelay != 0;
+         get => RemindPasswordUpdateDelay > 0;
          set
          {
             if (RemindPasswordUpdate != value)

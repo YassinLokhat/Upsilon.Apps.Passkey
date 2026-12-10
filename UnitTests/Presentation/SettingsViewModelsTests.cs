@@ -406,6 +406,58 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * The numeric settings stay within their bounds: a value above the bound
+       * takes the bound, a negative one turns the feature off. When the bound
+       * leaves the stored value as it was, the property is still raised so the
+       * view shows the bound rather than what was typed. Saving stores the bounds.
+      */
+      public async Task UserSettings_NumericValues_StayWithinBoundsAndSave()
+      {
+         _ = _startSession(out IDatabase database);
+         AppServices.Theme = new RecordingThemePlatform();
+
+         using (UserSettingsViewModel vm = new())
+         {
+            (string Name, Action<int> Set, Func<int> Get, int Max)[] bounded =
+            [
+               (nameof(vm.LogoutTimeout), x => vm.LogoutTimeout = x, () => vm.LogoutTimeout, ISettings.MaxLogoutTimeout),
+               (nameof(vm.CleaningClipboardTimeout), x => vm.CleaningClipboardTimeout = x, () => vm.CleaningClipboardTimeout, ISettings.MaxCleaningClipboardTimeout),
+               (nameof(vm.ShowPasswordDelay), x => vm.ShowPasswordDelay = x, () => vm.ShowPasswordDelay, ISettings.MaxShowPasswordDelay),
+               (nameof(vm.NumberOfOldPasswordToKeep), x => vm.NumberOfOldPasswordToKeep = x, () => vm.NumberOfOldPasswordToKeep, ISettings.MaxNumberOfOldPasswordToKeep),
+               (nameof(vm.NumberOfMonthActivitiesToKeep), x => vm.NumberOfMonthActivitiesToKeep = x, () => vm.NumberOfMonthActivitiesToKeep, ISettings.MaxNumberOfMonthActivitiesToKeep),
+            ];
+            List<string?> changed = [];
+            vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            foreach ((string name, Action<int> set, Func<int> get, int max) in bounded)
+            {
+               set(-1);
+               get().Should().Be(0, name);
+
+               set(max + 1);
+               get().Should().Be(max, name);
+
+               changed.Clear();
+               set(int.MaxValue);
+               get().Should().Be(max, name);
+               changed.Should().Contain(name, "the view shows the bound, not what was typed");
+            }
+
+            await vm.SaveAsync();
+            vm.EndPreview();
+         }
+
+         ((FakeDialogService)AppServices.Dialogs!).LastError.Should().BeNull();
+         ISettings settings = database.User!.Settings;
+         settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
+         settings.CleaningClipboardTimeout.Should().Be(ISettings.MaxCleaningClipboardTimeout);
+         settings.ShowPasswordDelay.Should().Be(ISettings.MaxShowPasswordDelay);
+         settings.NumberOfOldPasswordToKeep.Should().Be(ISettings.MaxNumberOfOldPasswordToKeep);
+         settings.NumberOfMonthActivitiesToKeep.Should().Be(ISettings.MaxNumberOfMonthActivitiesToKeep);
+      }
+
+      [TestMethod]
       public void Session_PaintsTheVaultAppearance_ThenWindowsOnceItEnds()
       {
          _ = _startSession(out IDatabase database);

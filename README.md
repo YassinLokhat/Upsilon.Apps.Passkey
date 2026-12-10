@@ -143,6 +143,7 @@ classDiagram
         BlankService
         ExportFileAlreadyExists
         SecurityTimeoutsDisabled
+        ValueOutOfRange
     }
     class KdfAlgorithm {
         Pbkdf2HmacSha256

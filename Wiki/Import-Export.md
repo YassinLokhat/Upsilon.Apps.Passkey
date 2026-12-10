@@ -118,9 +118,14 @@ Core records failures as `ImportingDataFailed` / `ExportingDataFailed` activitie
 | Broken JSON | `ImportFileDeserializationFailed` | import file deserialization failed |
 | Broken CSV cells | `IncorrectCSVFormat` | the CSV format is incorrect |
 | Settings would set `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0` | `SecurityTimeoutsDisabled` | imported settings would disable session security timeouts |
+| A numeric setting, or an account's `PasswordUpdateReminderDelay`, is negative or above its maximum | `ValueOutOfRange` | an imported value is out of range |
 | Export destination already exists | `ExportFileAlreadyExists` | export file already exists |
 
-JSON import **refuses** settings that disable session exposure controls (`LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` equal to `0`). Those values may still be set manually in the UI (with security alerts); crafted import files cannot apply them. When this error is returned, settings are not applied and services from the same file are not imported.
+JSON import **refuses** settings that disable session exposure controls (`LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` equal to `0`). Those values may still be set manually in the UI (with security alerts); crafted import files cannot apply them.
+
+Import also **refuses** a value out of its bounds (`ValueOutOfRange`): each numeric setting and `PasswordUpdateReminderDelay` accept `0` up to the `Max*` constant on `ISettings` / `IAccount` (`LogoutTimeout` 1 440 minutes, `CleaningClipboardTimeout` 3 600 seconds, `ShowPasswordDelay` 3 600 000 ms, `NumberOfOldPasswordToKeep` 1 000, `NumberOfMonthActivitiesToKeep` and `PasswordUpdateReminderDelay` 1 200 months).
+
+Import checks the whole file before changing the vault: whatever the error, no setting is applied and no service is imported.
 
 URL handling on import: a service URL is kept only if it is an **absolute `http` or `https`** URI (`ServiceUrlHelper`); otherwise `Url` is `null`. Relative paths, `file:`, UNC, and custom schemes are dropped. The WPF client uses the same allowlist when opening a URL in the browser (`https` direct; `http` after confirmation).
 

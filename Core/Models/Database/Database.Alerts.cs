@@ -267,17 +267,17 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
          SecuritySettingsIssue issues = SecuritySettingsIssue.None;
 
-         if (User.Settings.LogoutTimeout == 0)
+         if (User.Settings.LogoutTimeout <= 0)
          {
             issues |= SecuritySettingsIssue.AutoLogoutDisabled;
          }
 
-         if (User.Settings.CleaningClipboardTimeout == 0)
+         if (User.Settings.CleaningClipboardTimeout <= 0)
          {
             issues |= SecuritySettingsIssue.ClipboardCleaningDisabled;
          }
 
-         if (User.Settings.ShowPasswordDelay == 0)
+         if (User.Settings.ShowPasswordDelay <= 0)
          {
             issues |= SecuritySettingsIssue.QrAutoCloseDisabled;
          }
