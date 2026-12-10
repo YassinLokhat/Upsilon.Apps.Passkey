@@ -461,18 +461,39 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
       }
 
+      /// <summary>
+      /// Swaps two of the listed accounts. Accounts hidden by the filters keep
+      /// their place in the service: only the places the listed accounts hold
+      /// change hands. Returns <see langword="false"/> for an index out of the
+      /// list, or when the list no longer matches the service (nothing moves).
+      /// </summary>
       public bool MoveAccount(int oldIndex, int newIndex)
       {
          if (oldIndex < 0
+            || oldIndex >= Accounts.Count
             || newIndex < 0
             || newIndex >= Accounts.Count)
          {
             return false;
          }
 
+         IAccount[] accounts = [.. Service.Accounts];
+         HashSet<IAccount> listed = new(Accounts.Select(x => x.Account), ReferenceEqualityComparer.Instance);
+         int[] listedPlaces = [.. Enumerable.Range(0, accounts.Length).Where(i => listed.Contains(accounts[i]))];
+
+         if (listedPlaces.Length != Accounts.Count)
+         {
+            return false;
+         }
+
          (Accounts[newIndex], Accounts[oldIndex]) = (Accounts[oldIndex], Accounts[newIndex]);
 
-         Service.Accounts = [.. Accounts.Select(x => x.Account)];
+         for (int i = 0; i < listedPlaces.Length; i++)
+         {
+            accounts[listedPlaces[i]] = Accounts[i].Account;
+         }
+
+         Service.Accounts = accounts;
 
          _notify("Account");
 

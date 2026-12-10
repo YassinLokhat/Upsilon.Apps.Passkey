@@ -446,6 +446,39 @@ namespace UnitTests.Presentation
          _ = (await vm.AddAccountAsync()).Should().BeNull();
       }
 
+      [TestMethod]
+      /*
+       * Moving an account while a filter hides others keeps the hidden ones in
+       * the service, at their place; a list out of step with the service
+       * moves nothing.
+      */
+      public void Case09_MoveAccount_UnderAFilter_KeepsTheHiddenAccounts()
+      {
+         IService service = _user.AddService("Filtered");
+         IAccount alpha = service.AddAccount("Alpha", UnitTestsHelper.Ids("alpha@test"), "a");
+         IAccount beta = service.AddAccount("Beta", UnitTestsHelper.Ids("beta@test"), "b");
+         IAccount gamma = service.AddAccount("Gamma", UnitTestsHelper.Ids("gamma@test"), "c");
+         alpha.Notes = "pinned";
+         gamma.Notes = "pinned";
+         using ServiceViewModel vm = new(service);
+         vm.ApplyFilters(string.Empty, "pinned", false, IdentifierViewModel.AllIdentifierType);
+         _ = vm.Accounts.Select(a => a.Account).Should().Equal(alpha, gamma);
+
+         _ = vm.MoveAccount(1, 0).Should().BeTrue();
+
+         _ = vm.Accounts.Select(a => a.Account).Should().Equal(gamma, alpha);
+         _ = service.Accounts.Should().Equal(gamma, beta, alpha);
+
+         _ = vm.MoveAccount(5, 0).Should().BeFalse("the old index is out of the list");
+         _ = vm.MoveAccount(-1, 0).Should().BeFalse();
+
+         // An account deleted behind the view model: the list no longer matches.
+         service.DeleteAccount(alpha);
+         _ = vm.MoveAccount(0, 1).Should().BeFalse();
+         _ = service.Accounts.Should().Equal(gamma, beta);
+         _ = vm.Accounts.Select(a => a.Account).Should().Equal(gamma, alpha);
+      }
+
       private sealed class RecordingLauncher : ILauncher
       {
          public List<Uri> Opened { get; } = [];
