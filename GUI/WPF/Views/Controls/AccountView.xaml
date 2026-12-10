@@ -221,6 +221,7 @@
                                     TextChanged="_value_TextBox_TextChanged"
                                     PreviewTextInput="_value_TextBox_PreviewTextInput"
                                     DataObject.Pasting="_value_TextBox_Pasting"
+                                    MaxLength="4"
                                     Text="{Binding RemindPasswordUpdateDelay, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                            <TextBlock VerticalAlignment="Center"
                                       FontSize="13"

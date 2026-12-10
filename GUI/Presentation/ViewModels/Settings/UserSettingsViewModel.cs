@@ -176,7 +176,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxLogoutTimeout, nameof(LogoutTimeout)))
             {
                OnPropertyChanged(nameof(LogoutTimeoutChecked));
             }
@@ -185,7 +185,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool LogoutTimeoutChecked
       {
-         get => LogoutTimeout != 0;
+         get => LogoutTimeout > 0;
          set
          {
             if (LogoutTimeoutChecked != value)
@@ -200,7 +200,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxCleaningClipboardTimeout, nameof(CleaningClipboardTimeout)))
             {
                OnPropertyChanged(nameof(CleaningClipboardTimeoutChecked));
             }
@@ -209,7 +209,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool CleaningClipboardTimeoutChecked
       {
-         get => CleaningClipboardTimeout != 0;
+         get => CleaningClipboardTimeout > 0;
          set
          {
             if (CleaningClipboardTimeoutChecked != value)
@@ -224,7 +224,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxShowPasswordDelay, nameof(ShowPasswordDelay)))
             {
                OnPropertyChanged(nameof(ShowPasswordDelayChecked));
             }
@@ -233,7 +233,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool ShowPasswordDelayChecked
       {
-         get => ShowPasswordDelay != 0;
+         get => ShowPasswordDelay > 0;
          set
          {
             if (ShowPasswordDelayChecked != value)
@@ -248,7 +248,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfOldPasswordToKeep, nameof(NumberOfOldPasswordToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfOldPasswordToKeepChecked));
             }
@@ -257,7 +257,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfOldPasswordToKeepChecked
       {
-         get => NumberOfOldPasswordToKeep != 0;
+         get => NumberOfOldPasswordToKeep > 0;
          set
          {
             if (NumberOfOldPasswordToKeepChecked != value)
@@ -272,7 +272,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfMonthActivitiesToKeep, nameof(NumberOfMonthActivitiesToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfMonthActivitiesToKeepChecked));
             }
@@ -281,7 +281,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfMonthActivitiesToKeepChecked
       {
-         get => NumberOfMonthActivitiesToKeep != 0;
+         get => NumberOfMonthActivitiesToKeep > 0;
          set
          {
             if (NumberOfMonthActivitiesToKeepChecked != value)
@@ -864,7 +864,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             await database.SaveAsync().ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+         // ArgumentException: a setting refused by the vault (out of its bounds).
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
          {
             AppServices.Log.Error($"User settings save failed: {ErrorText.ForLog(ex)}");
             user.Username = oldUsername;
@@ -916,6 +917,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          => AppServices.Session.User is { } user
             ? _dialogs.ShowAsync(new ActivitiesRequest(NeedsReview: false, SearchCriteria: user.ItemId))
             : Task.CompletedTask;
+
+      /// <summary>
+      /// Stores <paramref name="value"/> brought within [0, <paramref name="max"/>].
+      /// When the bound changes the value, the property is raised even if the
+      /// stored value stays the same, so the view shows the bounded value
+      /// rather than what was typed.
+      /// </summary>
+      private bool _setBounded(ref int field, int value, int max, string propertyName)
+      {
+         int bounded = Math.Clamp(value, 0, max);
+
+         if (SetProperty(ref field, bounded, propertyName))
+         {
+            return true;
+         }
+
+         if (bounded != value)
+         {
+            OnPropertyChanged(propertyName);
+         }
+
+         return false;
+      }
 
       private static string _buildTitle()
          => AppServices.Session.Database?.User is null

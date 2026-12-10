@@ -489,6 +489,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string EnumValue_ImportExportError_BlankService => Get(nameof(EnumValue_ImportExportError_BlankService));
       public static string EnumValue_ImportExportError_ExportFileAlreadyExists => Get(nameof(EnumValue_ImportExportError_ExportFileAlreadyExists));
       public static string EnumValue_ImportExportError_SecurityTimeoutsDisabled => Get(nameof(EnumValue_ImportExportError_SecurityTimeoutsDisabled));
+      public static string EnumValue_ImportExportError_ValueOutOfRange => Get(nameof(EnumValue_ImportExportError_ValueOutOfRange));
       public static string Tooltip_AttentionOnly => Get(nameof(Tooltip_AttentionOnly));
       public static string Tooltip_Close => Get(nameof(Tooltip_Close));
       public static string Tooltip_CopyItemId => Get(nameof(Tooltip_CopyItemId));

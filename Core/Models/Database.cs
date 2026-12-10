@@ -101,6 +101,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             User.Host = this;
 
+            // A vault written by another build, or by hand, can hold settings
+            // out of their bounds: bring them back before anything reads them.
+            User.NormalizeSettings();
+
             ActivityCenter.LoadStringActivities();
 
             // Assert the log's sealed portion is intact now that the private key

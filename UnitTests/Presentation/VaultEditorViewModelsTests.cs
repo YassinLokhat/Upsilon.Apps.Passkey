@@ -479,6 +479,36 @@ namespace UnitTests.Presentation
          _ = vm.Accounts.Select(a => a.Account).Should().Equal(gamma, alpha);
       }
 
+      [TestMethod]
+      /*
+       * The reminder delay stays within its bounds: a value above the bound takes
+       * the bound, a negative one turns the reminder off. When the bound leaves
+       * the stored value as it was, the property is still raised so the view
+       * shows the bound rather than what was typed.
+      */
+      public void Case10_RemindPasswordUpdateDelay_StaysWithinBounds()
+      {
+         IService service = _user.AddService("Bounds");
+         IAccount account = service.AddAccount("Work", UnitTestsHelper.Ids("bounds@test"), "pw-1");
+
+         using AccountViewModel vm = new(account);
+         List<string?> changed = [];
+         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+         vm.RemindPasswordUpdateDelay = IAccount.MaxPasswordUpdateReminderDelay + 1;
+         _ = account.PasswordUpdateReminderDelay.Should().Be(IAccount.MaxPasswordUpdateReminderDelay);
+         _ = vm.RemindPasswordUpdate.Should().BeTrue();
+
+         changed.Clear();
+         vm.RemindPasswordUpdateDelay = int.MaxValue;
+         _ = account.PasswordUpdateReminderDelay.Should().Be(IAccount.MaxPasswordUpdateReminderDelay);
+         _ = changed.Should().Contain(nameof(vm.RemindPasswordUpdateDelay));
+
+         vm.RemindPasswordUpdateDelay = -4;
+         _ = account.PasswordUpdateReminderDelay.Should().Be(0);
+         _ = vm.RemindPasswordUpdate.Should().BeFalse();
+      }
+
       private sealed class RecordingLauncher : ILauncher
       {
          public List<Uri> Opened { get; } = [];

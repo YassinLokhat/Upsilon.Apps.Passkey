@@ -201,7 +201,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             DateTime utcNow = DateTime.UtcNow;
 
-            if (Settings.LogoutTimeout != 0
+            if (Settings.LogoutTimeout > 0
                && _sessionDeadlineUtc is { } sessionDeadline)
             {
                int left = (int)Math.Ceiling((sessionDeadline - utcNow).TotalSeconds);
@@ -236,7 +236,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                }
             }
 
-            if (Settings.CleaningClipboardTimeout != 0
+            if (Settings.CleaningClipboardTimeout > 0
                && _clipboardDeadlineUtc is { } clipboardDeadline
                && utcNow >= clipboardDeadline)
             {
@@ -292,14 +292,32 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public void ResetTimer()
       {
          DateTime utcNow = DateTime.UtcNow;
-         int logoutSeconds = Settings.LogoutTimeout * 60;
-         SessionLeftTime = logoutSeconds;
-         _sessionDeadlineUtc = Settings.LogoutTimeout == 0
-            ? null
-            : utcNow.AddSeconds(logoutSeconds);
-         _clipboardDeadlineUtc = Settings.CleaningClipboardTimeout == 0
-            ? null
-            : utcNow.AddSeconds(Settings.CleaningClipboardTimeout);
+         // Bounded again here: this runs on every vault read, and a value out of
+         // range would overflow the countdown or throw on each of them.
+         TimeSpan logout = TimeSpan.FromMinutes(Math.Clamp(Settings.LogoutTimeout, 0, ISettings.MaxLogoutTimeout));
+         int clipboardSeconds = Math.Clamp(Settings.CleaningClipboardTimeout, 0, ISettings.MaxCleaningClipboardTimeout);
+         SessionLeftTime = (int)logout.TotalSeconds;
+         _sessionDeadlineUtc = logout > TimeSpan.Zero
+            ? utcNow + logout
+            : null;
+         _clipboardDeadlineUtc = clipboardSeconds > 0
+            ? utcNow.AddSeconds(clipboardSeconds)
+            : null;
+      }
+
+      /// <summary>
+      /// Brings the numeric settings and every account's reminder delay back
+      /// within their bounds (see <see cref="Settings.Normalize"/>). Values
+      /// changed here are written at the next Save.
+      /// </summary>
+      internal void NormalizeSettings()
+      {
+         Settings.Normalize();
+
+         foreach (Account account in Services.SelectMany(static x => x.Accounts))
+         {
+            account.PasswordUpdateReminderDelay = Math.Clamp(account.PasswordUpdateReminderDelay, 0, IAccount.MaxPasswordUpdateReminderDelay);
+         }
       }
 
       internal void StopTimer()

@@ -209,6 +209,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             case AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile:
                AutoSave.ApplyChanges(deleteFile: true);
+               // Merged changes can rebuild services and accounts wholesale.
+               User.NormalizeSettings();
                // Apply may rename the user; sync before logging so the merge
                // activity carries the post-merge username. Log before _save so
                // the event is sealed with that save and visible to Login's
@@ -227,6 +229,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                break;
             case AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile:
                AutoSave.ApplyChanges(deleteFile: false);
+               User.NormalizeSettings();
                Username = User.Username;
                ActivityCenter.AddActivity(itemId: string.Empty,
                   Username,

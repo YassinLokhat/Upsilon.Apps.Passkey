@@ -197,5 +197,136 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          merged.Close();
          UnitTestsHelper.ClearTestEnvironment();
       }
+
+      [TestMethod]
+      /*
+       * The numeric settings and the account's reminder delay accept 0 (off) up
+       * to their bound. Their setters refuse a negative value or one above the
+       * bound, and the value stays as it was.
+      */
+      public void Case07_NumericSettings_RefuseValuesOutOfBounds()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+         ISettings settings = database.User!.Settings;
+         IAccount account = database.User.AddService("BoundsService")
+            .AddAccount("Account", UnitTestsHelper.Ids("id@test"), "p0");
+
+         (string Name, Action<int> Set, Func<int> Get, int Max)[] bounded =
+         [
+            (nameof(ISettings.LogoutTimeout), x => settings.LogoutTimeout = x, () => settings.LogoutTimeout, ISettings.MaxLogoutTimeout),
+            (nameof(ISettings.CleaningClipboardTimeout), x => settings.CleaningClipboardTimeout = x, () => settings.CleaningClipboardTimeout, ISettings.MaxCleaningClipboardTimeout),
+            (nameof(ISettings.ShowPasswordDelay), x => settings.ShowPasswordDelay = x, () => settings.ShowPasswordDelay, ISettings.MaxShowPasswordDelay),
+            (nameof(ISettings.NumberOfOldPasswordToKeep), x => settings.NumberOfOldPasswordToKeep = x, () => settings.NumberOfOldPasswordToKeep, ISettings.MaxNumberOfOldPasswordToKeep),
+            (nameof(ISettings.NumberOfMonthActivitiesToKeep), x => settings.NumberOfMonthActivitiesToKeep = x, () => settings.NumberOfMonthActivitiesToKeep, ISettings.MaxNumberOfMonthActivitiesToKeep),
+            (nameof(IAccount.PasswordUpdateReminderDelay), x => account.PasswordUpdateReminderDelay = x, () => account.PasswordUpdateReminderDelay, IAccount.MaxPasswordUpdateReminderDelay),
+         ];
+
+         foreach ((string name, Action<int> set, Func<int> get, int max) in bounded)
+         {
+            set(max);
+            _ = get().Should().Be(max, name);
+            set(0);
+            _ = get().Should().Be(0, name);
+            set(1);
+
+            int[] refusedValues = [-1, max + 1, int.MinValue, int.MaxValue];
+
+            foreach (int refused in refusedValues)
+            {
+               _ = FluentActions.Invoking(() => set(refused)).Should().Throw<ArgumentOutOfRangeException>(name);
+               _ = get().Should().Be(1, name);
+            }
+         }
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A vault file can hold any number: the serializer fills the properties
+       * directly (a file from another build, or edited by hand). Login brings each
+       * numeric setting and each reminder delay back within its bounds: a negative
+       * value turns the feature off, a value above the bound takes the bound.
+      */
+      public void Case08_StoredValuesOutOfBounds_AreBoundedAtLogin()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         IService service = database.User!.AddService("BoundsService");
+         Account low = (Account)service.AddAccount("Low", UnitTestsHelper.Ids("low@test"), "p0");
+         Account high = (Account)service.AddAccount("High", UnitTestsHelper.Ids("high@test"), "p1");
+
+         Settings stored = ((Database)database).User!.Settings;
+         stored.LogoutTimeout = int.MaxValue;
+         stored.CleaningClipboardTimeout = -1;
+         stored.ShowPasswordDelay = int.MinValue;
+         stored.NumberOfOldPasswordToKeep = int.MaxValue;
+         stored.NumberOfMonthActivitiesToKeep = -5;
+         low.PasswordUpdateReminderDelay = -3;
+         high.PasswordUpdateReminderDelay = int.MaxValue;
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         ISettings settings = reopened.User!.Settings;
+         _ = settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
+         _ = settings.CleaningClipboardTimeout.Should().Be(0);
+         _ = settings.ShowPasswordDelay.Should().Be(0);
+         _ = settings.NumberOfOldPasswordToKeep.Should().Be(ISettings.MaxNumberOfOldPasswordToKeep);
+         _ = settings.NumberOfMonthActivitiesToKeep.Should().Be(0);
+         _ = reopened.SessionLeftTime.Should().BeInRange((ISettings.MaxLogoutTimeout * 60) - 60, ISettings.MaxLogoutTimeout * 60);
+
+         IAccount[] accounts = [.. reopened.User.Services.Single().Accounts];
+         _ = accounts.Single(x => x.Label == "Low").PasswordUpdateReminderDelay.Should().Be(0);
+         _ = accounts.Single(x => x.Label == "High").PasswordUpdateReminderDelay.Should().Be(IAccount.MaxPasswordUpdateReminderDelay);
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An autosave written by another build can hold values out of bounds:
+       * merging it brings them back within their bounds, as a login does.
+      */
+      public void Case09_AutoSavedValuesOutOfBounds_AreBoundedOnMerge()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         IAccount account = database.User!.AddService("BoundsService")
+            .AddAccount("Account", UnitTestsHelper.Ids("id@test"), "p0");
+         database.Save();
+
+         Database core = (Database)database;
+         _ = core.AutoSave.UpdateValue(core.User!.ItemId,
+            fieldName: nameof(ISettings.LogoutTimeout),
+            needsReview: false,
+            oldValue: core.User.Settings.LogoutTimeout,
+            newValue: int.MaxValue,
+            readableValue: "out of bounds");
+         _ = core.AutoSave.UpdateValue(account.ItemId,
+            fieldName: nameof(IAccount.PasswordUpdateReminderDelay),
+            needsReview: false,
+            oldValue: account.PasswordUpdateReminderDelay,
+            newValue: -7,
+            readableValue: "out of bounds");
+         database.Close();
+
+         IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
+         _ = merged.User!.Settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
+         _ = merged.User.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
+         merged.Close();
+
+         IDatabase saved = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+         _ = saved.User!.Settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
+         _ = saved.User.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
+
+         saved.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
    }
 }
