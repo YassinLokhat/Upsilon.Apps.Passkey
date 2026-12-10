@@ -27,9 +27,13 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Runs inside <see cref="ConfirmAsync"/>, before the answer is returned.</summary>
       public Action? Confirming { get; set; }
 
+      /// <summary>The token passed to the last <see cref="ConfirmAsync"/> call.</summary>
+      public CancellationToken LastConfirmToken { get; private set; }
+
       public Task<DialogResult> ConfirmAsync(string text, string title, DialogButtons buttons = DialogButtons.YesNo, DialogIcon icon = DialogIcon.Question, CancellationToken cancellationToken = default)
       {
          ConfirmCount++;
+         LastConfirmToken = cancellationToken;
          Confirming?.Invoke();
          return Task.FromResult(ConfirmAnswer);
       }
