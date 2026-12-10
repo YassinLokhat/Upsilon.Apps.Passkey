@@ -543,6 +543,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             database.EditHistory.HistoryChanged -= _onEditHistoryChanged;
          }
 
+         _disposeServiceViewModels();
+
          LanguageRefreshed = null;
          ThemeRefreshed = null;
          FiltersRefreshed = null;
@@ -737,6 +739,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _ = Services.Remove(serviceViewModel);
          _ = _serviceViewModelsById.Remove(serviceViewModel.Service.ItemId);
          AppServices.Session.User?.DeleteService(serviceViewModel.Service);
+         serviceViewModel.Dispose();
 
          return index < Services.Count ? index : Services.Count - 1;
       }
@@ -754,7 +757,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          if (AppServices.Session.User is not { } user)
          {
             Services.Clear();
-            _serviceViewModelsById.Clear();
+            _disposeServiceViewModels();
             SelectedService = null;
             FiltersRefreshed?.Invoke(this, EventArgs.Empty);
             return;
@@ -891,22 +894,43 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _ensureServiceViewModels(IUser user)
       {
-         HashSet<string> liveIds = [.. user.Services.Select(x => x.ItemId)];
-
-         foreach (string id in _serviceViewModelsById.Keys.Where(k => !liveIds.Contains(k)).ToList())
-         {
-            _ = _serviceViewModelsById.Remove(id);
-         }
-
+         // The first service holding an ItemId owns its view model.
+         Dictionary<string, IService> live = new(StringComparer.Ordinal);
          foreach (IService service in user.Services)
          {
-            if (_serviceViewModelsById.ContainsKey(service.ItemId))
-            {
-               continue;
-            }
-
-            _serviceViewModelsById[service.ItemId] = new ServiceViewModel(service);
+            _ = live.TryAdd(service.ItemId, service);
          }
+
+         foreach ((string id, ServiceViewModel serviceViewModel) in _serviceViewModelsById.ToList())
+         {
+            // A service rebuilt under the same ItemId (undo, autosave replay)
+            // gets a new view model: the old one would edit an instance that is
+            // no longer in the vault.
+            if (!live.TryGetValue(id, out IService? service)
+               || !ReferenceEquals(serviceViewModel.Service, service))
+            {
+               _ = _serviceViewModelsById.Remove(id);
+               serviceViewModel.Dispose();
+            }
+         }
+
+         foreach ((string id, IService service) in live)
+         {
+            if (!_serviceViewModelsById.ContainsKey(id))
+            {
+               _serviceViewModelsById[id] = new ServiceViewModel(service);
+            }
+         }
+      }
+
+      private void _disposeServiceViewModels()
+      {
+         foreach (ServiceViewModel serviceViewModel in _serviceViewModelsById.Values)
+         {
+            serviceViewModel.Dispose();
+         }
+
+         _serviceViewModelsById.Clear();
       }
 
       private void _scheduleRefresh()

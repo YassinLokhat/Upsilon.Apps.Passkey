@@ -12,7 +12,7 @@ using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 {
-   internal sealed class ServiceViewModel : ObservableObject
+   internal sealed class ServiceViewModel : ObservableObject, IDisposable
    {
       public readonly IService Service;
 
@@ -284,7 +284,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          _ = Accounts.Remove(accountViewModel);
          Service.DeleteAccount(accountViewModel.Account);
-         _removeAccountViewModel(accountViewModel);
+         _removeAccountViewModel(accountViewModel.Account.ItemId, accountViewModel);
 
          _notify(string.Empty);
          AppServices.Session.Database?.RefreshAlerts();
@@ -294,31 +294,70 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _syncAccountViewModels()
       {
-         HashSet<string> liveIds = [.. Service.Accounts.Select(x => x.ItemId)];
-
-         foreach (string id in _accountViewModelsById.Keys.Where(k => !liveIds.Contains(k)).ToList())
-         {
-            _removeAccountViewModel(_accountViewModelsById[id]);
-         }
-
+         // The first account holding an ItemId owns its view model.
+         Dictionary<string, IAccount> live = new(StringComparer.Ordinal);
          foreach (IAccount account in Service.Accounts)
          {
-            if (_accountViewModelsById.ContainsKey(account.ItemId))
-            {
-               continue;
-            }
+            _ = live.TryAdd(account.ItemId, account);
+         }
 
-            AccountViewModel accountViewModel = new(account);
-            accountViewModel.PropertyChanged += _accountViewModel_PropertyChanged;
-            _accountViewModelsById[account.ItemId] = accountViewModel;
+         foreach ((string id, AccountViewModel accountViewModel) in _accountViewModelsById.ToList())
+         {
+            if (!live.TryGetValue(id, out IAccount? account))
+            {
+               _removeAccountViewModel(id, accountViewModel);
+            }
+            else if (!ReferenceEquals(accountViewModel.Account, account))
+            {
+               // Undo/Redo of a reorder rebuilds the accounts under the same
+               // ItemIds: a view model left on the old instance would edit an
+               // account that is no longer in the vault, and Save would drop
+               // the edit.
+               _replaceAccountViewModel(id, accountViewModel, account);
+            }
+         }
+
+         foreach ((string id, IAccount account) in live)
+         {
+            if (!_accountViewModelsById.ContainsKey(id))
+            {
+               _ = _addAccountViewModel(id, account);
+            }
          }
       }
 
-      private void _removeAccountViewModel(AccountViewModel accountViewModel)
+      private AccountViewModel _addAccountViewModel(string id, IAccount account)
+      {
+         AccountViewModel accountViewModel = new(account);
+         accountViewModel.PropertyChanged += _accountViewModel_PropertyChanged;
+         _accountViewModelsById[id] = accountViewModel;
+         return accountViewModel;
+      }
+
+      private void _replaceAccountViewModel(string id, AccountViewModel stale, IAccount account)
+      {
+         AccountViewModel fresh = _addAccountViewModel(id, account);
+
+         int index = Accounts.IndexOf(stale);
+         if (index >= 0)
+         {
+            Accounts[index] = fresh;
+         }
+
+         if (ReferenceEquals(SelectedAccount, stale))
+         {
+            SelectedAccount = fresh;
+         }
+
+         stale.PropertyChanged -= _accountViewModel_PropertyChanged;
+         stale.Dispose();
+      }
+
+      private void _removeAccountViewModel(string id, AccountViewModel accountViewModel)
       {
          accountViewModel.PropertyChanged -= _accountViewModel_PropertyChanged;
          accountViewModel.Dispose();
-         _ = _accountViewModelsById.Remove(accountViewModel.Account.ItemId);
+         _ = _accountViewModelsById.Remove(id);
       }
 
       private void _accountViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -438,6 +477,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _notify("Account");
 
          return true;
+      }
+
+      /// <summary>Releases the account view models (they listen to the alert broker).</summary>
+      public void Dispose()
+      {
+         foreach ((string id, AccountViewModel accountViewModel) in _accountViewModelsById.ToList())
+         {
+            _removeAccountViewModel(id, accountViewModel);
+         }
       }
 
       public override string ToString() => $"{(Service.HasChanged() ? "* " : string.Empty)}{Service}";
