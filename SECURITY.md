@@ -382,9 +382,17 @@ login:
   ETags for incremental updates. If no offline filter is attached, the check
   **fails open** (reports "not leaked") so a network problem never blocks the
   user. These remote calls are the **only** outbound network traffic; the
-  feature is opt-in per account. Failed remote checks are **not** cached: only
-  successful answers are kept in process (HIBP ranges by 5-character prefix,
-  XON yes/no by 10-character prefix; both bounded, never persisted). Empty HIBP
+  check is on by default and can be turned off per account
+  (`WarnIfPasswordLeaked`). **Master passkeys are never checked online**: for
+  an attacker holding the `.pku`, a 5-character NTLM or 10-character Keccak
+  prefix would narrow the passkey search enough to defeat the slow hash. They
+  are checked against the offline filter only
+  (`IPasswordFactory.PasswordLeakedOffline`), and so is any account password
+  equal to a passkey; without a filter no passkey leak check runs (the client
+  reports the missing filter as a host security setting). Failed remote
+  checks are **not** cached: only successful answers are kept in process
+  (HIBP ranges by 5-character prefix, XON yes/no by 10-character prefix; both
+  bounded, never persisted). Empty HIBP
   range bodies (HTTP 200 with no suffixes) are **not** cached and are treated
   like an unreachable provider so a truncated or forged empty response cannot
   pin "not leaked". A full Bloom build that inserts **zero** hashes is refused
