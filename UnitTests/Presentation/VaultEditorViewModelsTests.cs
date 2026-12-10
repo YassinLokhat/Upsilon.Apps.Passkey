@@ -293,7 +293,7 @@ namespace UnitTests.Presentation
       {
          IService service = _user.AddService("Shop");
          _database!.Save();
-         ServiceViewModel vm = new(service);
+         using ServiceViewModel vm = new(service);
          List<string?> changed = [];
          vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -338,7 +338,7 @@ namespace UnitTests.Presentation
       public async Task Case07_OpenUrl_FollowsTheSchemePolicy()
       {
          IService service = _user.AddService("Web");
-         ServiceViewModel vm = new(service);
+         using ServiceViewModel vm = new(service);
          AsyncRelayCommand open = (AsyncRelayCommand)vm.OpenUrlCommand;
 
          await open.ExecuteAsync(null);
@@ -377,7 +377,7 @@ namespace UnitTests.Presentation
          IService service = _user.AddService("Social");
          IAccount alpha = service.AddAccount("Alpha", UnitTestsHelper.Ids("alpha@test"), "a");
          _ = service.AddAccount("Beta", UnitTestsHelper.Ids("beta"), "b");
-         ServiceViewModel vm = new(service);
+         using ServiceViewModel vm = new(service);
          vm.ApplyFilters(string.Empty, string.Empty, false, IdentifierViewModel.AllIdentifierType);
          _ = vm.Accounts.Should().HaveCount(2);
          _ = vm.SelectedAccount.Should().Be(vm.Accounts[0]);
