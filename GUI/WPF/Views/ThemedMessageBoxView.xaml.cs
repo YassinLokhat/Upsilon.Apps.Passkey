@@ -15,6 +15,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed partial class ThemedMessageBoxView : Window, ILanguageAware
    {
       private MessageBoxButton _buttons = MessageBoxButton.OK;
+      private bool _cancelRequested;
+      private bool _answered;
 
       public MessageBoxResult Result { get; private set; } = MessageBoxResult.None;
 
@@ -22,14 +24,27 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       {
          InitializeComponent();
          Loaded += (_, _) => this.PostLoadSetup();
+         ContentRendered += (_, _) =>
+         {
+            if (_cancelRequested)
+            {
+               _closeWith(MessageBoxResult.Cancel);
+            }
+         };
       }
 
+      /// <summary>Shows the message modally and returns the button the user chose.</summary>
+      /// <param name="cancellationToken">
+      /// Closes the message with <see cref="MessageBoxResult.Cancel"/> when
+      /// cancelled, from any thread (for example when the session ends).
+      /// </param>
       public static MessageBoxResult Show(
          Window? owner,
          string text,
          string title,
          MessageBoxButton buttons = MessageBoxButton.OK,
-         MessageBoxImage image = MessageBoxImage.None)
+         MessageBoxImage image = MessageBoxImage.None,
+         CancellationToken cancellationToken = default)
       {
          ThemedMessageBoxView dialog = new()
          {
@@ -46,6 +61,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          dialog._messageText.Text = text.Trim();
          dialog._configureIcon(image);
          dialog._configureButtons(buttons);
+
+         using CancellationTokenRegistration cancellation = cancellationToken.Register(
+            () => _ = dialog.Dispatcher.BeginInvoke(dialog._cancel));
+
          _ = dialog.ShowDialog();
          return dialog.Result;
       }
@@ -128,8 +147,36 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       private void _closeWith(MessageBoxResult result)
       {
+         // A cancellation can land right after a click: the first answer wins,
+         // and DialogResult cannot be set again on a closing window.
+         if (_answered)
+         {
+            return;
+         }
+
+         _answered = true;
          Result = result;
          DialogResult = true;
+      }
+
+      /// <summary>
+      /// Runs on the dialog's thread. DialogResult can only be set while the
+      /// dialog is shown: a cancellation that arrives earlier is applied once
+      /// the content is rendered.
+      /// </summary>
+      private void _cancel()
+      {
+         if (_cancelRequested)
+         {
+            return;
+         }
+
+         _cancelRequested = true;
+
+         if (IsVisible)
+         {
+            _closeWith(MessageBoxResult.Cancel);
+         }
       }
 
       private static Brush _brush(string key)
