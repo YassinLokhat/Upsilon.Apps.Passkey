@@ -198,15 +198,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // An account password that is also a master passkey is checked
          // offline only, like the passkeys (see _lookAtPasskeyLeakedAlerts).
          HashSet<string> passkeys = new(_revealPasskeys(User), StringComparer.Ordinal);
-         HashSet<string> leakedPasswords = [];
-
-         foreach (string password in passwordsToCheck.Where(passkeys.Contains))
-         {
-            if (PasswordFactory.PasswordLeakedOffline(password) == true)
-            {
-               _ = leakedPasswords.Add(password);
-            }
-         }
+         HashSet<string> leakedPasswords = [.. passwordsToCheck
+            .Where(x => passkeys.Contains(x) && PasswordFactory.PasswordLeakedOffline(x) == true)];
 
          foreach (string[] batch in passwordsToCheck.Where(x => !passkeys.Contains(x)).Chunk(MAX_CONCURRENT_LEAK_CHECKS))
          {
