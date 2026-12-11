@@ -36,8 +36,10 @@ dotnet test Upsilon.Apps.Passkey.Windows.slnx --settings coverage.runsettings
 dotnet test Upsilon.Apps.Passkey.Linux.slnx
 ```
 
-Windows and Linux CI enforce **90% line coverage of `Upsilon.Apps.Passkey.Core`**.
-Coverage is scoped in `coverage.runsettings` to the Core assembly; Utils and the
+Windows and Linux CI enforce **90% line coverage** of `Upsilon.Apps.Passkey.Core`
+**and** of `Upsilon.Apps.Passkey.GUI.Presentation`: `scripts/Test-Coverage.ps1`
+gates each assembly on its own, so one cannot hide the other.
+Coverage is scoped in `coverage.runsettings` to both assemblies; Utils and the
 WPF assembly are excluded. Do not lower that gate without an explicit discussion
 in the PR. Coverage reports from `run_code_coverage.bat` / Windows CI land in
 `_testResult/` (gitignored).

@@ -1,7 +1,7 @@
 name: Release
 
 # Publish a per-component GitHub Release when a version tag is pushed.
-# Tags: interfaces-v*, utils-v*, core-v*, wpf-v* (legacy v* aliases to wpf).
+# Tags: interfaces-v*, utils-v*, core-v*, wpf-v*.
 # versions.json is the source of truth for versions, dependency ranges, and asset names.
 # Uses only GitHub-owned actions plus the runner's gh CLI (no third-party release action).
 
@@ -47,7 +47,7 @@ jobs:
           $version = $Matches[2]
         }
         else {
-          Write-Error "Tag '$tag' must look like wpf-v1.2.3 or legacy v1.2.3."
+          Write-Error "Tag '$tag' must look like interfaces-v1.2.3, utils-v1.2.3, core-v1.2.3 or wpf-v1.2.3."
           exit 1
         }
 
