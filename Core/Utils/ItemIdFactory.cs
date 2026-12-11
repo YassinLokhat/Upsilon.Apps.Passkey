@@ -43,7 +43,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
          foreach (T item in items)
          {
-            if (!item.ItemId.StartsWith(prefix) || !taken.Add(item.ItemId))
+            // The first item holding a well-formed id keeps it. The test records
+            // the id as taken, so it runs here, in order, not in a Where.
+            bool keepsItsId = item.ItemId.StartsWith(prefix) && taken.Add(item.ItemId);
+
+            if (!keepsItsId)
             {
                others.Add(item);
             }
