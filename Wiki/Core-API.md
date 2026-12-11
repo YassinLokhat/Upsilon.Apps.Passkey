@@ -113,6 +113,8 @@ IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string p
 | `Theme` | `System` / `Light` / `Dark` or empty | UI theme of this vault. Empty = the client's default (in WPF, `System`: Windows light/dark). |
 | `Accent` | `Mint` / `Sky` / `Blue` / `Violet` / `Pink` / `Lime` or empty | UI accent color of this vault. Empty = the client's default (in WPF, `Mint`). |
 
+Each numeric setting accepts `0` up to its `Max*` constant on `ISettings` (`MaxLogoutTimeout` 1 440, `MaxCleaningClipboardTimeout` 3 600, `MaxShowPasswordDelay` 3 600 000, `MaxNumberOfOldPasswordToKeep` 1 000, `MaxNumberOfMonthActivitiesToKeep` 1 200), and `IAccount.PasswordUpdateReminderDelay` up to `IAccount.MaxPasswordUpdateReminderDelay` (1 200). The setters throw `ArgumentOutOfRangeException` outside that range. A value out of range in a vault or an autosave (written by another build, or by hand) is brought back within it at login; the next `Save()` writes it.
+
 Any mutation that is not yet `Save()`d is kept in the `autosave` ZIP entry.
 
 ## Crypto, passwords, clipboard
