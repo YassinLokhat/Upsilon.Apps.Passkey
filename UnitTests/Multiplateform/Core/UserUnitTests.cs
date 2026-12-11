@@ -550,6 +550,44 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * The activity that records a discarded autosave reaches the file before
+       * the autosave is deleted: a crash right after that login (nothing
+       * pending is written) keeps the trace of the lost changes.
+      */
+      public void Case11_DiscardedAutoSave_IsTracedBeforeItIsDeleted()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         _ = database.User!.AddService("Saved");
+         database.Close();
+         string staleAutoSave = UnitTestsHelper.ReadFileZipEntry(databaseFile, "autosave");
+
+         IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+         merged.User!.Passkeys = newPasskeys;
+         merged.Save();
+         merged.Close();
+         UnitTestsHelper.WriteFileZipEntry(databaseFile, "autosave", staleAutoSave);
+
+         IDatabase crashed = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = crashed.User.Should().NotBeNull();
+         ((Database)crashed).Close(logCloseEvent: false, loginTimeoutReached: false);
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         Database core = (Database)reopened;
+
+         _ = core.FileLocker.Exists(core.AutoSaveFileEntry).Should().BeFalse();
+         _ = reopened.Activities!.Should().ContainSingle(x => x.EventType == ActivityEventType.AutoSaveDiscarded && x.NeedsReview);
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static readonly AlertKindList _dupAndReminderNotify = new(
       [
          AlertKinds.DuplicatedPasswords,

@@ -95,7 +95,7 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 `Undefined` is the default before the handler chooses. The GUI should always set an explicit behaviour.
 
-An `autosave` entry the session's keys cannot read (damaged, or sealed with other passkeys: an earlier version could leave one when it was interrupted while saving new passkeys) is deleted at login instead: `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity records that its unsaved changes are lost.
+An `autosave` entry the session cannot read is deleted at login instead: a damaged one, one sealed with other passkeys (an earlier version could leave one when it was interrupted while saving new passkeys), or one in a form this version does not read (written by a newer version). `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity, written to the file before the entry is deleted, records that its unsaved changes are lost.
 
 **Ids shared by older vaults:** services and accounts used to take an id hashed from the service name, or from the account label and identifiers, so two items made alike could share one. Login gives every later holder an id derived from the shared one, before the autosave is replayed and again after each replayed change. The same vault always gets the same ids, so the changes kept in its autosave still find their item. The next `Save()` writes the new ids; activities already logged keep the shared one.
 
