@@ -348,5 +348,43 @@ namespace UnitTests.Presentation
          _ = _database.User.Settings.AlertsToNotify.Should().BeEmpty();
          _ = AppServices.Session.Alerts.GetNotifiedAlerts(AlertKinds.DuplicatedPasswords).Should().BeEmpty();
       }
+
+      [TestMethod]
+      /*
+       * After an import, the editor shows the imported settings: saving it
+       * keeps them instead of writing back those it opened with.
+      */
+      public async Task Case09_ImportThenSave_KeepsTheImportedSettings()
+      {
+         using UserSettingsViewModel vm = new();
+         string json = Path.Join(_exchangeDirectory, "settings.json");
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.SaveFileAnswer = json;
+         await vm.ExportAsync(json: true);
+         JsonObject export = JsonNode.Parse(File.ReadAllText(json))!.AsObject();
+         JsonNode settings = export["Settings"]!;
+         settings["LogoutTimeout"] = 7;
+         settings["CleaningClipboardTimeout"] = 45;
+         settings["ShowPasswordDelay"] = 600;
+         settings["AlertsToNotify"] = JsonNode.Parse(UnitTestsHelper.SerializationCenter.Serialize(new AlertKindList([AlertKinds.PasswordLeaked])));
+         _ = export.Remove("Services");
+         File.WriteAllText(json, export.ToJsonString());
+
+         _dialogs.OpenFileAnswer = json;
+         await vm.ImportAsync();
+
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = vm.LogoutTimeout.Should().Be(7);
+         _ = vm.NotifyPasswordLeaked.Should().BeTrue();
+         _ = vm.NotifyDuplicatedPasswords.Should().BeFalse();
+
+         await vm.SaveAsync();
+
+         ISettings saved = _database!.User!.Settings;
+         _ = saved.LogoutTimeout.Should().Be(7);
+         _ = saved.CleaningClipboardTimeout.Should().Be(45);
+         _ = saved.ShowPasswordDelay.Should().Be(600);
+         _ = saved.AlertsToNotify.Should().Equal([AlertKinds.PasswordLeaked]);
+      }
    }
 }

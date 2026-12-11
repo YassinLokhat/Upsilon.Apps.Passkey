@@ -32,25 +32,37 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          ExportCsvCommand = new AsyncRelayCommand(() => ExportAsync(json: false), () => !IsBusy && !IsNewUser);
          ViewActivitiesCommand = new AsyncRelayCommand(_viewActivitiesAsync, () => !IsNewUser);
 
-         // An empty or unknown value shows as System (Windows) or the default accent.
-         SelectedLanguage = LocalizationService.GetLanguageOrDefault(user?.Settings.Language);
-         SelectedTheme = ThemePreferences.GetOptionOrDefault(user?.Settings.Theme);
-         SelectedAccent = AccentPreferences.GetOptionOrDefault(user?.Settings.Accent);
+         _showSettings(user?.Settings);
 
-         if (user is null)
+         if (user is not null)
          {
-            _previewing = true;
+            Username = user.Username;
+         }
+
+         _previewing = true;
+      }
+
+      // Shows the vault's settings, or a new vault's defaults: when the dialog
+      // opens, and again after an import, since a save writes what it shows.
+      private void _showSettings(ISettings? settings)
+      {
+         // An empty or unknown value shows as System (Windows) or the default accent.
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(settings?.Language);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(settings?.Theme);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(settings?.Accent);
+
+         if (settings is null)
+         {
             return;
          }
 
-         Username = user.Username;
-         LogoutTimeout = user.Settings.LogoutTimeout;
-         CleaningClipboardTimeout = user.Settings.CleaningClipboardTimeout;
-         ShowPasswordDelay = user.Settings.ShowPasswordDelay;
-         NumberOfOldPasswordToKeep = user.Settings.NumberOfOldPasswordToKeep;
-         NumberOfMonthActivitiesToKeep = user.Settings.NumberOfMonthActivitiesToKeep;
+         LogoutTimeout = settings.LogoutTimeout;
+         CleaningClipboardTimeout = settings.CleaningClipboardTimeout;
+         ShowPasswordDelay = settings.ShowPasswordDelay;
+         NumberOfOldPasswordToKeep = settings.NumberOfOldPasswordToKeep;
+         NumberOfMonthActivitiesToKeep = settings.NumberOfMonthActivitiesToKeep;
 
-         AlertKindList notify = user.Settings.AlertsToNotify;
+         AlertKindList notify = settings.AlertsToNotify;
          NotifyActivityReview = notify.Contains(AlertKinds.ActivityReview);
          NotifyPasswordUpdateReminder = notify.Contains(AlertKinds.PasswordUpdateReminder);
          NotifyDuplicatedPasswords = notify.Contains(AlertKinds.DuplicatedPasswords);
@@ -62,7 +74,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          NotifyPasskeyLeaked = notify.Contains(AlertKinds.PasskeyLeaked);
          NotifyWeakAccountPassword = notify.Contains(AlertKinds.WeakAccountPassword);
          NotifyPasskeyReusedAsAccountPassword = notify.Contains(AlertKinds.PasskeyReusedAsAccountPassword);
-         _previewing = true;
       }
 
       // Live preview: once the dialog's values are loaded, picking a language,
@@ -326,7 +337,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = LocalizationService.GetLanguageOrDefault(null);
 
       public IReadOnlyList<AppThemeOption> Themes
       {
@@ -350,7 +361,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = ThemePreferences.GetOptionOrDefault(null);
 
       public IReadOnlyList<AppAccentOption> Accents
       {
@@ -374,7 +385,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = AccentPreferences.GetOptionOrDefault(null);
 
       private static IDialogService _dialogs
          => AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
@@ -582,6 +593,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                // The import can replace the alerts to notify, and the broker
                // keeps the saved mask for the session: re-read it now.
                AppServices.Session.Alerts.RefreshSavedMask();
+
+               // The import replaced the settings: show them, or a save would
+               // write back those the dialog opened with.
+               _showSettings(database.User.Settings);
                await _dialogs.InfoAsync(Strings.Msg_ImportSuccess, Strings.Title_ImportSuccess).ConfigureAwait(true);
             }
             else
