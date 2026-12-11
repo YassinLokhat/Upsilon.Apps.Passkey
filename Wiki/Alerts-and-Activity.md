@@ -81,6 +81,7 @@ Numeric values are a **persistence contract** and must stay stable. Mapping from
 | Import / export | `ImportingDataStarted`, `ImportingDataSucceeded`, `ImportingDataFailed`, `ExportingDataStarted`, `ExportingDataSucceeded`, `ExportingDataFailed` |
 | Items | `ItemUpdated`, `ItemAdded`, `ItemDeleted` |
 | Integrity | `ActivityLogTampered` |
+| Autosave recovery | `AutoSaveDiscarded`: at login, an autosave entry the session's keys cannot read was deleted |
 
 ## How the log is protected
 

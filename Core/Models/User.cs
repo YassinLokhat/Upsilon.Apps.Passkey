@@ -34,7 +34,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => Host.Touch(Username);
          set
          {
-            CredentialChanged |= Username != value;
+            if (Username != value)
+            {
+               _markCredentialChanged();
+            }
 
             Username = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Username),
@@ -52,7 +55,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             IEnumerable<IProtectedSecret> newPasskeys = [.. value.Select(Host.SecretMemoryProtector.Protect)];
 
-            CredentialChanged |= Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys);
+            if (Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys))
+            {
+               _markCredentialChanged();
+            }
 
             Passkeys = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Passkeys),
@@ -149,6 +155,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public IEnumerable<IProtectedSecret> Passkeys { get; set; } = [];
       public bool CredentialChanged { get; set; }
+
+      // Bumped on every credential change and never persisted: a save that
+      // derived its keys from earlier credentials must not seal the vault
+      // with them.
+      internal int CredentialVersion { get; private set; }
 
       public Settings Settings { get; set; } = new();
 
@@ -320,6 +331,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
       }
 
+      private void _markCredentialChanged()
+      {
+         CredentialChanged = true;
+         CredentialVersion++;
+      }
+
       internal void StopTimer()
       {
          lock (_timerGate)
@@ -377,11 +394,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
                switch (change.FieldName)
                {
                   case nameof(Username):
-                     CredentialChanged = true;
+                     _markCredentialChanged();
                      Username = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
                      break;
                   case nameof(Passkeys):
-                     CredentialChanged = true;
+                     _markCredentialChanged();
                      Passkeys = change.NewValue.DeserializeTo<IEnumerable<IProtectedSecret>>(Host.SerializationCenter);
                      break;
                   case nameof(Services):

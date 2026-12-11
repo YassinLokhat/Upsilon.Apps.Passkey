@@ -44,6 +44,7 @@ namespace UnitTests.Presentation
             [ActivityEventType.ItemAdded] = ["User alice", null, null, null, "Service X", null],
             [ActivityEventType.ItemDeleted] = ["User alice", null, null, null, "Service X", null],
             [ActivityEventType.ActivityLogTampered] = ["alice", null, null, null, null, null],
+            [ActivityEventType.AutoSaveDiscarded] = ["alice", null, null, null, null, null],
             [ActivityEventType.None] = [null, null, null, null, "fallback", null],
          };
 
@@ -80,6 +81,10 @@ namespace UnitTests.Presentation
             ActivityEventType.ExportingDataFailed,
             needsReview: true));
          _ = exportFailed.Message.Should().Be(_expectedFailure(nameof(Strings.Activity_ExportingDataFailed), ImportExportError.ExportFileAlreadyExists));
+
+         ActivityViewModel autoSaveDiscarded = new(new Activity(DateTime.Now.Ticks, "id", "alice", null, null, null, null, null, ActivityEventType.AutoSaveDiscarded, needsReview: true));
+         string discarded = Strings.Format(nameof(Strings.Activity_AutoSaveDiscarded), "alice").Trim();
+         _ = autoSaveDiscarded.Message.Should().Be(discarded[..1].ToUpperInvariant() + discarded[1..]);
 
          ActivityViewModel loggedOutDirty = new(new Activity(DateTime.Now.Ticks, "id", "alice", null, null, "needsReview", "1", null, ActivityEventType.UserLoggedOut, needsReview: true));
          _ = loggedOutDirty.Message.Should().Contain("without saving");

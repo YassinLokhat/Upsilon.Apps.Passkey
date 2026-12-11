@@ -4,6 +4,7 @@ using Upsilon.Apps.Passkey.Interfaces;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 {
@@ -374,6 +375,122 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          assign.Should().Throw<InvalidCastException>();
 
          database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Saving new passkeys writes the database and removes the autosave in one
+       * commit: the file never holds an autosave sealed with the previous keys,
+       * and the vault reopens with the new passkeys with nothing to merge.
+      */
+      public void Case07_NewPasskeysSaved_LeaveNoAutoSave()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+         Database core = (Database)database;
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+
+         _ = database.User!.AddService("Pending");
+         database.FlushPendingChanges();
+         _ = core.FileLocker.Exists(core.AutoSaveFileEntry).Should().BeTrue();
+
+         database.User.Passkeys = newPasskeys;
+         database.Save();
+
+         _ = core.FileLocker.Exists(core.AutoSaveFileEntry).Should().BeFalse();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+         _ = reopened.Activities!.Should().NotContain(x => x.EventType == ActivityEventType.AutoSaveDiscarded);
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Earlier versions could leave the database sealed with new passkeys next
+       * to an autosave sealed with the previous ones (a crash between their two
+       * writes), and no login could read that autosave. Login now deletes it,
+       * records a reviewable activity, and opens the saved database.
+      */
+      public void Case08_AutoSaveSealedWithOtherPasskeys_IsDiscardedAtLogin()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         _ = database.User!.AddService("Saved");
+         database.Close();
+         string staleAutoSave = UnitTestsHelper.ReadFileZipEntry(databaseFile, "autosave");
+
+         IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+         merged.User!.Passkeys = newPasskeys;
+         merged.Save();
+         merged.Close();
+         UnitTestsHelper.WriteFileZipEntry(databaseFile, "autosave", staleAutoSave);
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         Database core = (Database)reopened;
+
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Saved");
+         _ = core.FileLocker.Exists(core.AutoSaveFileEntry).Should().BeFalse();
+         _ = reopened.Activities!.Should().Contain(x => x.EventType == ActivityEventType.AutoSaveDiscarded && x.NeedsReview);
+         _ = reopened.Activities!.Should().NotContain(x => x.EventType == ActivityEventType.DontMergeAndRemoveAutoSaveFile);
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A save that cannot write the vault leaves the session as it was: the
+       * same keys, so the autosave stays readable with the passkeys of the
+       * file, and the credential change still pending. The next save that can
+       * write seals the vault with the new passkeys.
+      */
+      public void Case09_FailedSave_KeepsTheCurrentKeys()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         IDatabase database = Database.Create(cryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         Database core = (Database)database;
+         string[] keys = [.. core.Passkeys];
+         cryptographyCenter.AllowedKeys = keys;
+
+         _ = database.User!.AddService("Pending");
+         database.User.Passkeys = newPasskeys;
+
+         _ = FluentActions.Invoking(database.Save).Should().Throw<IOException>();
+         _ = core.Passkeys.Should().Equal(keys);
+         _ = core.User!.CredentialChanged.Should().BeTrue();
+         _ = core.AutoSave.Any().Should().BeTrue();
+         database.FlushPendingChanges();
+
+         cryptographyCenter.AllowedKeys = null;
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+
+         reopened.Close();
          UnitTestsHelper.ClearTestEnvironment();
       }
 
