@@ -16,6 +16,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       public string Display => Glyph;
 
+      /// <summary>Short word for the Strata type button ("User ▾", "Mail ▾", …).</summary>
+      public string ShortLabel => Type switch
+      {
+         IdentifierType.Username => Strings.Label_TypeShortUsername,
+         IdentifierType.Email => Strings.Label_TypeShortEmail,
+         IdentifierType.PhoneNumber => Strings.Label_TypeShortPhone,
+         IdentifierType.Passkey => Strings.Label_TypeShortPasskey,
+         IdentifierType.AuthenticatorApp => Strings.Label_TypeShortAuthenticator,
+         _ => Strings.Label_TypeShortAll,
+      };
       public override string ToString() => Display;
    }
 

@@ -206,6 +206,18 @@ login:
   immediately afterwards. If `File.Move` still fails after retries (for example
   a sustained AV lock), Save **fails** and a complete sibling `.tmp` archive is
   left for recovery — the live `.pku` is not rewritten in place.
+- **Save is one commit**: `Save` writes the `header` and `database` entries and
+  removes the `autosave` entry in a single replace, and the session switches to
+  newly derived passkeys only once that replace succeeds. A crash therefore
+  never leaves a `database` sealed with new passkeys next to an `autosave`
+  sealed with the previous ones, and a Save that fails before the replace
+  keeps the current keys and the unsaved changes. Known limit: when the file
+  cannot be reopened right after a successful replace, Save still reports a
+  failure although the file now holds the new passkeys. At login, an
+  `autosave` the session cannot read (damaged, left sealed with other
+  passkeys by an earlier version, or in a form this version does not read)
+  is deleted instead of blocking the login, once a reviewable
+  `AutoSaveDiscarded` activity is written.
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
@@ -313,6 +325,18 @@ login:
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
   Ctrl+Shift+P shortcuts copy the selected identifier / password through the
   same clipboard path; they do not paste (no synthetic Ctrl+V).
+- **Password generator copies**: while a vault whose
+  `CleaningClipboardTimeout` is above `0` is open, a password generated on
+  request (Regenerate or an option change) is copied at once through the same
+  path, cleared after that vault's delay as read when the generation started.
+  The copy is skipped when the result lands after that vault closed (nothing
+  would clear it) or once the generator is no longer the active window (it
+  would replace what the user copied elsewhere). The password shown when the
+  generator opens is not copied, so a password copied earlier can still be
+  pasted into it to be checked. With no vault open, or a vault that never
+  clears the clipboard, the generator copies only on **Copy**; with no vault
+  open that copy is not auto-cleared and stays in the clipboard after the
+  application exits.
 - **Service URL storage (Core)**: `IService.Url` refuses absolute URIs that are
   not `http`/`https` (same allowlist as import/`ServiceUrlHelper`). Relative
   values may still be stored while typing; shell open re-validates.
@@ -370,9 +394,20 @@ login:
   ETags for incremental updates. If no offline filter is attached, the check
   **fails open** (reports "not leaked") so a network problem never blocks the
   user. These remote calls are the **only** outbound network traffic; the
-  feature is opt-in per account. Failed remote checks are **not** cached: only
-  successful answers are kept in process (HIBP ranges by 5-character prefix,
-  XON yes/no by 10-character prefix; both bounded, never persisted). Empty HIBP
+  check is on by default and can be turned off per account
+  (`WarnIfPasswordLeaked`). **The alert scan never checks master passkeys
+  online**: for an attacker holding the `.pku`, a 5-character NTLM or
+  10-character Keccak prefix would narrow the passkey search enough to defeat
+  the slow hash. They are checked against the offline filter only
+  (`IPasswordFactory.PasswordLeakedOffline`), and so is any account password
+  equal to a passkey; without a filter no passkey leak check runs (the client
+  reports the missing filter as a host security setting). The password
+  generator is not covered: with **Check if leaked** on, it checks the text of
+  its field online at every edit, like an account password, so never type or
+  paste a master passkey there. Failed remote
+  checks are **not** cached: only successful answers are kept in process
+  (HIBP ranges by 5-character prefix, XON yes/no by 10-character prefix; both
+  bounded, never persisted). Empty HIBP
   range bodies (HTTP 200 with no suffixes) are **not** cached and are treated
   like an unreachable provider so a truncated or forged empty response cannot
   pin "not leaked". A full Bloom build that inserts **zero** hashes is refused
@@ -448,6 +483,12 @@ These are conscious trade-offs, documented for transparency:
   `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0`
   (`ImportExportError.SecurityTimeoutsDisabled`); those controls may still be
   disabled deliberately in the UI, where security alerts surface the risk.
+  Import also refuses a numeric setting or reminder delay that is negative or
+  above its `Max*` bound on `ISettings` / `IAccount`
+  (`ImportExportError.ValueOutOfRange`), and it checks the whole file before
+  changing the vault: a refused import applies nothing. The setters enforce
+  the same bounds, and a vault file holding a value out of them is brought
+  back within them at login (a negative value turns the feature off).
 - **Leak check fails open**: if both Have I Been Pwned and XposedOrNot are
   unreachable (timeout, HTTP error, offline host) **and** no offline Bloom
   filter is attached (the `.pkbf` is absent, or disabled through

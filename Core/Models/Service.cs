@@ -83,7 +83,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Account account = new()
          {
             Service = this,
-            ItemId = "A" + Host.CryptographyCenter.GetHash(ItemId + label + _identifierHashMaterial(identifiers)),
+            ItemId = ItemIdFactory.New(ItemIdFactory.AccountPrefix, Host.CryptographyCenter),
             Label = label,
             Identifiers = _toIdentifierList(identifiers),
             Password = password,
@@ -162,7 +162,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Account account = new()
          {
             Service = this,
-            ItemId = "A" + Host.CryptographyCenter.GetHash(ItemId + label + _identifierHashMaterial(identifiers)),
+            ItemId = ItemIdFactory.New(ItemIdFactory.AccountPrefix, Host.CryptographyCenter),
             Label = label,
             Identifiers = _toIdentifierList(identifiers),
             Password = password,
@@ -234,9 +234,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public override string ToString() => ServiceName;
 
       public bool HasChanged() => Host.HasPendingChanges(ItemId) || Accounts.Any(x => x.HasChanged());
-
-      private static string _identifierHashMaterial(IEnumerable<IIdentifier> identifiers)
-         => string.Join(string.Empty, identifiers.Select(x => $"{x.Type}{x.Value}"));
 
       private static List<Identifier> _toIdentifierList(IEnumerable<IIdentifier> identifiers)
          => [.. identifiers.Select(x => x as Identifier ?? new Identifier(x.Type, x.Value))];

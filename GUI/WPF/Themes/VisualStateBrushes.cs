@@ -16,8 +16,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Themes
          => state switch
          {
             FieldVisualState.Dirty => FieldStateBrushes.ChangedBrush,
-            FieldVisualState.Weak => SemanticBrushes.Warning,
-            FieldVisualState.Leaked or FieldVisualState.WeakAndLeaked => SemanticBrushes.Danger,
+            FieldVisualState.Weak => SemanticBrushes.WarningField,
+            FieldVisualState.Leaked or FieldVisualState.WeakAndLeaked => SemanticBrushes.DangerField,
             _ => FieldStateBrushes.UnchangedBrush2,
          };
 

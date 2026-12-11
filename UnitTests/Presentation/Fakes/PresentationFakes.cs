@@ -27,9 +27,13 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Runs inside <see cref="ConfirmAsync"/>, before the answer is returned.</summary>
       public Action? Confirming { get; set; }
 
+      /// <summary>The token passed to the last <see cref="ConfirmAsync"/> call.</summary>
+      public CancellationToken LastConfirmToken { get; private set; }
+
       public Task<DialogResult> ConfirmAsync(string text, string title, DialogButtons buttons = DialogButtons.YesNo, DialogIcon icon = DialogIcon.Question, CancellationToken cancellationToken = default)
       {
          ConfirmCount++;
+         LastConfirmToken = cancellationToken;
          Confirming?.Invoke();
          return Task.FromResult(ConfirmAnswer);
       }
@@ -137,11 +141,22 @@ namespace UnitTests.Presentation.Fakes
 
       public string? LastText => Texts.LastOrDefault();
 
+      /// <summary>
+      /// Auto-clear delay of the last copy: <see langword="null"/> when it is
+      /// never cleared (a delay of 0 seconds or less, as in the WPF clipboard).
+      /// </summary>
+      public TimeSpan? LastAutoClearAfter { get; private set; }
+
       public void RaiseSecretCopied(string text) => SecretCopied?.Invoke(this, new ClipboardSecretCopiedEventArgs(text));
 
-      public void SetText(string text, TimeSpan? autoClearAfter = null) => Texts.Add(text);
+      public void SetText(string text, TimeSpan? autoClearAfter = null)
+      {
+         Texts.Add(text);
+         LastAutoClearAfter = autoClearAfter;
+      }
 
-      public void SetText(string text, int autoClearAfter) => Texts.Add(text);
+      public void SetText(string text, int autoClearAfter)
+         => SetText(text, autoClearAfter > 0 ? TimeSpan.FromSeconds(autoClearAfter) : null);
 
       public Task<int> RemoveAllOccurrenceAsync(IEnumerable<string> removeList, CancellationToken cancellationToken = default)
          => Task.FromResult(0);

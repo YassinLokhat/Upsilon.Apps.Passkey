@@ -1,4 +1,4 @@
-using Upsilon.Apps.Passkey.Core.Utils;
+﻿using Upsilon.Apps.Passkey.Core.Utils;
 using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
@@ -32,22 +32,37 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          ExportCsvCommand = new AsyncRelayCommand(() => ExportAsync(json: false), () => !IsBusy && !IsNewUser);
          ViewActivitiesCommand = new AsyncRelayCommand(_viewActivitiesAsync, () => !IsNewUser);
 
-         SelectedLanguage = _languageFromSettings(user?.Settings.Language);
-         SelectedTheme = _themeFromSettings(user?.Settings.Theme);
+         _showSettings(user?.Settings);
 
-         if (user is null)
+         if (user is not null)
+         {
+            Username = user.Username;
+         }
+
+         _previewing = true;
+      }
+
+      // Shows the vault's settings, or a new vault's defaults: when the dialog
+      // opens, and again after an import, since a save writes what it shows.
+      private void _showSettings(ISettings? settings)
+      {
+         // An empty or unknown value shows as System (Windows) or the default accent.
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(settings?.Language);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(settings?.Theme);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(settings?.Accent);
+
+         if (settings is null)
          {
             return;
          }
 
-         Username = user.Username;
-         LogoutTimeout = user.Settings.LogoutTimeout;
-         CleaningClipboardTimeout = user.Settings.CleaningClipboardTimeout;
-         ShowPasswordDelay = user.Settings.ShowPasswordDelay;
-         NumberOfOldPasswordToKeep = user.Settings.NumberOfOldPasswordToKeep;
-         NumberOfMonthActivitiesToKeep = user.Settings.NumberOfMonthActivitiesToKeep;
+         LogoutTimeout = settings.LogoutTimeout;
+         CleaningClipboardTimeout = settings.CleaningClipboardTimeout;
+         ShowPasswordDelay = settings.ShowPasswordDelay;
+         NumberOfOldPasswordToKeep = settings.NumberOfOldPasswordToKeep;
+         NumberOfMonthActivitiesToKeep = settings.NumberOfMonthActivitiesToKeep;
 
-         AlertKindList notify = user.Settings.AlertsToNotify;
+         AlertKindList notify = settings.AlertsToNotify;
          NotifyActivityReview = notify.Contains(AlertKinds.ActivityReview);
          NotifyPasswordUpdateReminder = notify.Contains(AlertKinds.PasswordUpdateReminder);
          NotifyDuplicatedPasswords = notify.Contains(AlertKinds.DuplicatedPasswords);
@@ -59,6 +74,67 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          NotifyPasskeyLeaked = notify.Contains(AlertKinds.PasskeyLeaked);
          NotifyWeakAccountPassword = notify.Contains(AlertKinds.WeakAccountPassword);
          NotifyPasskeyReusedAsAccountPassword = notify.Contains(AlertKinds.PasskeyReusedAsAccountPassword);
+      }
+
+      // Live preview: once the dialog's values are loaded, picking a language,
+      // theme, accent color or alert switch shows it at once. Nothing is written
+      // to the vault: language, theme and accent are painted as picked, alerts
+      // go through the broker's preview mask. Ended by EndPreview.
+      private bool _previewing;
+      private bool _saved;
+
+      /// <summary>
+      /// Ends the live preview when the dialog closes. Without a save, the
+      /// language, theme, accent color and alerts shown go back to the saved
+      /// user settings.
+      /// </summary>
+      public void EndPreview()
+      {
+         if (!_previewing)
+         {
+            return;
+         }
+
+         _previewing = false;
+         AppServices.Session.Alerts.SetPreviewMask(null);
+         if (_saved)
+         {
+            return;
+         }
+
+         // Back to the saved values: the vault's own, else Windows' and the default
+         // accent; theme and accent in one repaint.
+         ISettings? saved = AppServices.Session.User?.Settings;
+         _ = LocalizationService.Apply(saved?.Language);
+         AppServices.Theme?.Apply(
+            ThemePreferences.GetCodeOrDefault(saved?.Theme),
+            AccentPreferences.GetCodeOrDefault(saved?.Accent));
+      }
+
+      private void _previewLanguage()
+      {
+         if (_previewing)
+         {
+            _ = LocalizationService.Apply(SelectedLanguage.Code);
+         }
+      }
+
+      // A theme or an accent picked: both are painted as picked, and only what
+      // changed is repainted.
+      private void _previewAppearance()
+      {
+         if (_previewing)
+         {
+            AppServices.Theme?.Apply(SelectedTheme.Code, SelectedAccent.Code);
+         }
+      }
+
+      private void _previewAlerts()
+      {
+         if (_previewing && AppServices.Session.User is not null)
+         {
+            AppServices.Session.Alerts.SetPreviewMask(BuildAlertsToNotify());
+         }
       }
 
       public bool IsNewUser { get; private set; }
@@ -111,7 +187,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxLogoutTimeout, nameof(LogoutTimeout)))
             {
                OnPropertyChanged(nameof(LogoutTimeoutChecked));
             }
@@ -120,7 +196,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool LogoutTimeoutChecked
       {
-         get => LogoutTimeout != 0;
+         get => LogoutTimeout > 0;
          set
          {
             if (LogoutTimeoutChecked != value)
@@ -135,7 +211,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxCleaningClipboardTimeout, nameof(CleaningClipboardTimeout)))
             {
                OnPropertyChanged(nameof(CleaningClipboardTimeoutChecked));
             }
@@ -144,7 +220,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool CleaningClipboardTimeoutChecked
       {
-         get => CleaningClipboardTimeout != 0;
+         get => CleaningClipboardTimeout > 0;
          set
          {
             if (CleaningClipboardTimeoutChecked != value)
@@ -159,7 +235,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxShowPasswordDelay, nameof(ShowPasswordDelay)))
             {
                OnPropertyChanged(nameof(ShowPasswordDelayChecked));
             }
@@ -168,7 +244,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool ShowPasswordDelayChecked
       {
-         get => ShowPasswordDelay != 0;
+         get => ShowPasswordDelay > 0;
          set
          {
             if (ShowPasswordDelayChecked != value)
@@ -183,7 +259,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfOldPasswordToKeep, nameof(NumberOfOldPasswordToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfOldPasswordToKeepChecked));
             }
@@ -192,7 +268,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfOldPasswordToKeepChecked
       {
-         get => NumberOfOldPasswordToKeep != 0;
+         get => NumberOfOldPasswordToKeep > 0;
          set
          {
             if (NumberOfOldPasswordToKeepChecked != value)
@@ -207,7 +283,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfMonthActivitiesToKeep, nameof(NumberOfMonthActivitiesToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfMonthActivitiesToKeepChecked));
             }
@@ -216,7 +292,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfMonthActivitiesToKeepChecked
       {
-         get => NumberOfMonthActivitiesToKeep != 0;
+         get => NumberOfMonthActivitiesToKeep > 0;
          set
          {
             if (NumberOfMonthActivitiesToKeepChecked != value)
@@ -226,22 +302,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
-      public bool NotifyActivityReview { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyPasswordUpdateReminder { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyDuplicatedPasswords { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyPasswordLeaked { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifySecuritySettings { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyInsufficientPasskeys { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyWeakPasskey { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyPasskeyLeaked { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyWeakAccountPassword { get; set => SetProperty(ref field, value); } = true;
-      public bool NotifyPasskeyReusedAsAccountPassword { get; set => SetProperty(ref field, value); } = true;
+      public bool NotifyActivityReview { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyPasswordUpdateReminder { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyDuplicatedPasswords { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyPasswordLeaked { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifySecuritySettings { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyInsufficientPasskeys { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyWeakPasskey { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyPasskeyLeaked { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyWeakAccountPassword { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
+      public bool NotifyPasskeyReusedAsAccountPassword { get; set { if (SetProperty(ref field, value)) { _previewAlerts(); } } } = true;
 
       public IReadOnlyList<AppLanguage> Languages
       {
          get;
          private set => SetProperty(ref field, value);
-      } = _buildLanguages();
+      } = LocalizationService.Supported;
 
       public AppLanguage SelectedLanguage
       {
@@ -250,16 +326,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             if (value is not null)
             {
+               // A list rebuilt after a language switch re-selects the same code:
+               // only a different pick is previewed.
+               AppLanguage? previous = field;
+               bool picked = previous is null || !string.Equals(previous.Code, value.Code, StringComparison.Ordinal);
                _ = SetProperty(ref field, value);
+               if (picked)
+               {
+                  _previewLanguage();
+               }
             }
          }
-      }
+      } = LocalizationService.GetLanguageOrDefault(null);
 
       public IReadOnlyList<AppThemeOption> Themes
       {
          get;
          private set => SetProperty(ref field, value);
-      } = _buildThemes();
+      } = ThemePreferences.Options;
 
       public AppThemeOption SelectedTheme
       {
@@ -268,10 +352,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             if (value is not null)
             {
+               AppThemeOption? previous = field;
+               bool picked = previous is null || !string.Equals(previous.Code, value.Code, StringComparison.Ordinal);
                _ = SetProperty(ref field, value);
+               if (picked)
+               {
+                  _previewAppearance();
+               }
             }
          }
-      }
+      } = ThemePreferences.GetOptionOrDefault(null);
+
+      public IReadOnlyList<AppAccentOption> Accents
+      {
+         get;
+         private set => SetProperty(ref field, value);
+      } = AccentPreferences.Options;
+
+      public AppAccentOption SelectedAccent
+      {
+         get;
+         set
+         {
+            if (value is not null)
+            {
+               AppAccentOption? previous = field;
+               bool picked = previous is null || !string.Equals(previous.Code, value.Code, StringComparison.Ordinal);
+               _ = SetProperty(ref field, value);
+               if (picked)
+               {
+                  _previewAppearance();
+               }
+            }
+         }
+      } = AccentPreferences.GetOptionOrDefault(null);
 
       private static IDialogService _dialogs
          => AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
@@ -476,6 +590,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             if (imported == ImportExportError.None)
             {
+               // The import can replace the alerts to notify, and the broker
+               // keeps the saved mask for the session: re-read it now.
+               AppServices.Session.Alerts.RefreshSavedMask();
+
+               // The import replaced the settings: show them, or a save would
+               // write back those the dialog opened with.
+               _showSettings(database.User.Settings);
                await _dialogs.InfoAsync(Strings.Msg_ImportSuccess, Strings.Title_ImportSuccess).ConfigureAwait(true);
             }
             else
@@ -542,11 +663,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          string languageCode = SelectedLanguage.Code;
          string themeCode = SelectedTheme.Code;
+         string accentCode = SelectedAccent.Code;
          Title = _buildTitle();
-         Languages = _buildLanguages();
-         Themes = _buildThemes();
-         SelectedLanguage = _languageFromSettings(languageCode);
-         SelectedTheme = _themeFromSettings(themeCode);
+         Languages = LocalizationService.Supported;
+         Themes = ThemePreferences.Options;
+         Accents = AccentPreferences.Options;
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(languageCode);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(themeCode);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(accentCode);
       }
 
       public void OnThemeChanged() => Passkeys.OnThemeChanged();
@@ -731,7 +855,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          string oldUsername = user.Username;
          string[] oldPasskeys = [.. user.Passkeys];
-         (int, int, int, int, int, string, string, AlertKindList) oldSettings = (
+         (int, int, int, int, int, string, string, string, AlertKindList) oldSettings = (
             settings.LogoutTimeout,
             settings.CleaningClipboardTimeout,
             settings.ShowPasswordDelay,
@@ -739,6 +863,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.NumberOfMonthActivitiesToKeep,
             settings.Language,
             settings.Theme,
+            settings.Accent,
             settings.AlertsToNotify);
 
          try
@@ -750,13 +875,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.ShowPasswordDelay = ShowPasswordDelay;
             settings.NumberOfOldPasswordToKeep = NumberOfOldPasswordToKeep;
             settings.NumberOfMonthActivitiesToKeep = NumberOfMonthActivitiesToKeep;
-            settings.Language = SelectedLanguage.Code;
-            settings.Theme = SelectedTheme.Code;
+            settings.Language = _keptOrPicked(settings.Language, SelectedLanguage.Code, static c => LocalizationService.GetLanguageOrDefault(c).Code);
+            settings.Theme = _keptOrPicked(settings.Theme, SelectedTheme.Code, ThemePreferences.GetCodeOrDefault);
+            settings.Accent = _keptOrPicked(settings.Accent, SelectedAccent.Code, AccentPreferences.GetCodeOrDefault);
             settings.AlertsToNotify = alertsToNotify;
 
             await database.SaveAsync().ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+         // ArgumentException: a setting refused by the vault (out of its bounds).
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
          {
             AppServices.Log.Error($"User settings save failed: {ErrorText.ForLog(ex)}");
             user.Username = oldUsername;
@@ -768,6 +895,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                settings.NumberOfMonthActivitiesToKeep,
                settings.Language,
                settings.Theme,
+               settings.Accent,
                settings.AlertsToNotify) = oldSettings;
 
             await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, ErrorText.Describe(ex)), Strings.Title_Error).ConfigureAwait(true);
@@ -778,8 +906,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             Array.Clear(oldPasskeys);
          }
 
+         // The broker keeps the saved alert mask (reading it again on every scan
+         // would count as activity and keep the vault awake): re-read it now.
+         _saved = true;
+         AppServices.Session.Alerts.RefreshSavedMask();
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionTheme();
+         AppServices.Session.ApplySessionAppearance();
          return true;
       }
 
@@ -804,33 +936,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             ? _dialogs.ShowAsync(new ActivitiesRequest(NeedsReview: false, SearchCriteria: user.ItemId))
             : Task.CompletedTask;
 
+      /// <summary>
+      /// Stores <paramref name="value"/> brought within [0, <paramref name="max"/>].
+      /// When the bound changes the value, the property is raised even if the
+      /// stored value stays the same, so the view shows the bounded value
+      /// rather than what was typed.
+      /// </summary>
+      private bool _setBounded(ref int field, int value, int max, string propertyName)
+      {
+         int bounded = Math.Clamp(value, 0, max);
+
+         if (SetProperty(ref field, bounded, propertyName))
+         {
+            return true;
+         }
+
+         if (bounded != value)
+         {
+            OnPropertyChanged(propertyName);
+         }
+
+         return false;
+      }
+
       private static string _buildTitle()
          => AppServices.Session.Database?.User is null
             ? Strings.Format(nameof(Strings.Title_NewUser), AppServices.Info.Title)
             : Strings.Format(nameof(Strings.Title_UserSettings), AppServices.Info.Title);
 
-      private static IReadOnlyList<AppLanguage> _buildLanguages()
-         =>
-         [
-            new(string.Empty, Strings.Label_UseAppLanguage),
-            .. LocalizationService.Supported,
-         ];
-
-      private static IReadOnlyList<AppThemeOption> _buildThemes()
-         =>
-         [
-            new(string.Empty, Strings.Label_UseAppTheme),
-            .. ThemePreferences.Options,
-         ];
-
-      private AppLanguage _languageFromSettings(string? code)
-         => string.IsNullOrWhiteSpace(code)
-            ? Languages[0]
-            : Languages.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase)) ?? Languages[0];
-
-      private AppThemeOption _themeFromSettings(string? code)
-         => string.IsNullOrWhiteSpace(code)
-            ? Themes[0]
-            : Themes.FirstOrDefault(t => string.Equals(t.Code, code, StringComparison.OrdinalIgnoreCase)) ?? Themes[0];
+      /// <summary>
+      /// The stored value when it already shows as <paramref name="picked"/> (an empty
+      /// one shows as System or the default accent), so saving other settings records
+      /// no change nobody made; otherwise <paramref name="picked"/>.
+      /// </summary>
+      private static string _keptOrPicked(string stored, string picked, Func<string?, string> shownAs)
+         => string.Equals(shownAs(stored), picked, StringComparison.OrdinalIgnoreCase) ? stored : picked;
    }
 }

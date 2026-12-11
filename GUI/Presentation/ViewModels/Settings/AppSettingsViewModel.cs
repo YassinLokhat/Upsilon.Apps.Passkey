@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -61,18 +61,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          private set => SetProperty(ref field, value);
       } = Strings.Format(nameof(Strings.Title_AppSettings), AppServices.Info.Title);
 
-      public IReadOnlyList<AppLanguage> Languages
-      {
-         get;
-         private set => SetProperty(ref field, value);
-      } = LocalizationService.Supported;
-
-      public IReadOnlyList<AppThemeOption> Themes
-      {
-         get;
-         private set => SetProperty(ref field, value);
-      } = ThemePreferences.Options;
-
       public string DefaultDatabaseDirectory
       {
          get;
@@ -86,30 +74,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             _ = SetProperty(ref field, value);
          }
       } = string.Empty;
-
-      public AppLanguage SelectedLanguage
-      {
-         get;
-         set
-         {
-            if (value is not null)
-            {
-               _ = SetProperty(ref field, value);
-            }
-         }
-      } = LocalizationService.GetLanguageOrDefault(null);
-
-      public AppThemeOption SelectedTheme
-      {
-         get;
-         set
-         {
-            if (value is not null)
-            {
-               _ = SetProperty(ref field, value);
-            }
-         }
-      } = ThemePreferences.Options[0];
 
       /// <summary>Seconds of login-screen inactivity before credentials reset; <c>0</c> disables it.</summary>
       public int LoginIdleTimeoutSeconds
@@ -204,35 +168,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public void OnLanguageChanged()
       {
-         string languageCode = SelectedLanguage.Code;
-         string themeCode = SelectedTheme.Code;
          string qualityCode = SelectedLeakFilterQuality.Code;
          Title = Strings.Format(nameof(Strings.Title_AppSettings), AppServices.Info.Title);
-         Languages = LocalizationService.Supported;
-         Themes = ThemePreferences.Options;
          LeakFilterQualityOptions = _qualityOptions();
          SelectedLeakFilterQuality = _qualityOptionOrDefault(qualityCode);
-         SelectedLanguage = LocalizationService.GetLanguageOrDefault(languageCode);
-         SelectedTheme = ThemePreferences.GetOptionOrDefault(themeCode);
          OnPropertyChanged(nameof(OfflineLeakFilterBuildButtonText));
          RefreshOfflineLeakFilterStatus();
       }
 
-      /// <summary>
-      /// Writes the edited values to the store, persists them and applies the
-      /// effective language and theme. Returns <see langword="true"/> when the culture changed.
-      /// </summary>
-      public bool Save()
+      /// <summary>Writes the edited values to the store, persists them and re-checks the alerts they drive.</summary>
+      public void Save()
       {
          AppSettings settings = _store.Current;
          settings.DefaultDatabaseDirectory = DefaultDatabaseDirectory;
-         settings.Language = SelectedLanguage.Code;
-         settings.Theme = SelectedTheme.Code;
          settings.LoginIdleTimeoutSeconds = LoginIdleTimeoutSeconds;
          settings.BackgroundLockSeconds = BackgroundLockSeconds;
          settings.LocalLeakDatabaseAutoUpdateFrequency = OfflineLeakFilterAutoUpdateFrequency;
          settings.LocalLeakDatabaseQuality = SelectedLeakFilterQuality.Code;
-         return _persistAndApply();
+         _persist();
       }
 
       public void Reset()
@@ -240,7 +193,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _store.Current = _store.CreateDefault();
          _loadFrom(_store.Current);
          RefreshOfflineLeakFilterStatus();
-         _ = _persistAndApply();
+         _persist();
       }
 
       public void RefreshOfflineLeakFilterStatus()
@@ -444,8 +397,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          CloseRequested?.Invoke(this, EventArgs.Empty);
       }
 
-      private void _close(Func<bool> action) => _close(() => { _ = action(); });
-
       private static void _onUi(Action action)
       {
          if (AppServices.Ui is { } ui)
@@ -539,8 +490,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private void _loadFrom(AppSettings settings)
       {
          DefaultDatabaseDirectory = settings.DefaultDatabaseDirectory;
-         SelectedLanguage = LocalizationService.GetLanguageOrDefault(settings.Language);
-         SelectedTheme = ThemePreferences.GetOptionOrDefault(settings.Theme);
          LoginIdleTimeoutSeconds = settings.LoginIdleTimeoutSeconds;
          BackgroundLockSeconds = settings.BackgroundLockSeconds;
          OfflineLeakFilterAutoUpdateFrequency = settings.LocalLeakDatabaseAutoUpdateFrequency;
@@ -548,15 +497,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          SelectedLeakFilterQuality = _qualityOptionOrDefault(settings.LocalLeakDatabaseQuality);
       }
 
-      private static bool _persistAndApply()
+      private static void _persist()
       {
          _store.Save();
-         AppSettings settings = _store.Current;
-         bool languageChanged = LocalizationService.ApplyEffective(settings.Language, AppServices.Session.User?.Settings.Language);
-         AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings.Theme, AppServices.Session.User?.Settings.Theme));
-         AppServices.Session.Database?.RefreshAlerts();
-         AppServices.Session.Alerts.RefreshHostAlerts();
-         return languageChanged;
+         _refreshAlerts();
       }
 
       private static IReadOnlyList<LeakFilterQualityOption> _qualityOptions()

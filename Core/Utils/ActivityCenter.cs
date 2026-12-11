@@ -477,12 +477,14 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private bool _removeOldActivities_NoLock()
       {
          if (!Host.IsLoggedIn
-            || Host.ActivityRetentionMonths == 0)
+            || Host.ActivityRetentionMonths <= 0)
          {
             return false;
          }
 
-         DateTime limitDate = DateTime.Now.AddMonths(-Host.ActivityRetentionMonths).Date.AddDays(-DateTime.Now.Day + 1);
+         // Bounded again: AddMonths throws below DateTime.MinValue.
+         int months = Math.Min(Host.ActivityRetentionMonths, ISettings.MaxNumberOfMonthActivitiesToKeep);
+         DateTime limitDate = DateTime.Now.AddMonths(-months).Date.AddDays(-DateTime.Now.Day + 1);
          int before = Activities.Count;
          Activities = [.. Activities.Where(x => x.DateTime >= limitDate || x.NeedsReview)];
          return Activities.Count != before;
