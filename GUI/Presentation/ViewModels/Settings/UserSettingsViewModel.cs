@@ -579,6 +579,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             if (imported == ImportExportError.None)
             {
+               // The import can replace the alerts to notify, and the broker
+               // keeps the saved mask for the session: re-read it now.
+               AppServices.Session.Alerts.RefreshSavedMask();
                await _dialogs.InfoAsync(Strings.Msg_ImportSuccess, Strings.Title_ImportSuccess).ConfigureAwait(true);
             }
             else
