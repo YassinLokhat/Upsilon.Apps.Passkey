@@ -97,7 +97,7 @@ IEnumerable<IIdentifier> Identifiers { get; set; }
 IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string password);
 ```
 
-`AddAccount` has overloads that omit the label, the password, or both (password can be generated later).
+`AddAccount` has overloads that omit the label, the password, or both (password can be generated later). Every service and account gets a new random `ItemId`, so two made alike stay distinct.
 
 ## `ISettings`
 

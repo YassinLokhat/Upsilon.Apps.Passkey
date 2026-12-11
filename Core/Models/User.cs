@@ -88,7 +88,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Service service = new()
          {
             User = this,
-            ItemId = "S" + Host.CryptographyCenter.GetHash(ItemId + serviceName),
+            ItemId = ItemIdFactory.New(ItemIdFactory.ServicePrefix, Host.CryptographyCenter),
             ServiceName = serviceName
          };
 
@@ -329,6 +329,25 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             account.PasswordUpdateReminderDelay = Math.Clamp(account.PasswordUpdateReminderDelay, 0, IAccount.MaxPasswordUpdateReminderDelay);
          }
+      }
+
+      /// <summary>
+      /// Gives every service and every account an id of its own (see
+      /// <see cref="ItemIdFactory.MakeUnique"/>): a vault written before ids
+      /// were random can hold items made alike that share one. Accounts are
+      /// checked across the whole vault, where replay looks them up. Ids
+      /// changed here are written at the next Save.
+      /// </summary>
+      internal void EnsureUniqueItemIds()
+      {
+         ItemIdFactory.MakeUnique(Services,
+            ItemIdFactory.ServicePrefix,
+            static (service, itemId) => service.ItemId = itemId,
+            Host.CryptographyCenter);
+         ItemIdFactory.MakeUnique(Services.SelectMany(static x => x.Accounts),
+            ItemIdFactory.AccountPrefix,
+            static (account, itemId) => account.ItemId = itemId,
+            Host.CryptographyCenter);
       }
 
       private void _markCredentialChanged()
