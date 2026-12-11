@@ -59,17 +59,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             FileLocker.Commit([
                new(HeaderFileEntry, _slowHashParameters.SerializeWith(SerializationCenter), []),
-               new(DatabaseFileEntry, _serializeAsSaved(user), passkeys),
+               new(DatabaseFileEntry, user.SerializeWith(SerializationCenter), passkeys),
                new(AutoSaveFileEntry, null, []),
             ]);
 
             Passkeys = passkeys;
 
-            // A credential change made during the commit stays pending.
-            if (user.CredentialVersion == credentialVersion)
-            {
-               user.CredentialChanged = false;
-            }
+            // The file now holds the credentials of credentialVersion. A
+            // change made during the commit is newer: it stays pending.
+            user.MarkCredentialSaved(credentialVersion);
          });
 
          if (logSaveEvent)
@@ -97,25 +95,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
          User.ResetTimer();
 
          DatabaseSaved?.Invoke(this, EventArgs.Empty);
-      }
-
-      /// <summary>
-      /// The user as the file stores it once the save is committed: its
-      /// credentials sealed with the keys of that save, no change pending.
-      /// </summary>
-      private string _serializeAsSaved(User user)
-      {
-         bool credentialChanged = user.CredentialChanged;
-         user.CredentialChanged = false;
-
-         try
-         {
-            return user.SerializeWith(SerializationCenter);
-         }
-         finally
-         {
-            user.CredentialChanged = credentialChanged;
-         }
       }
 
       private void _saveActivities(bool rebuildStringActivities)
