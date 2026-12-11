@@ -151,5 +151,22 @@ namespace UnitTests.Presentation
          _ = close.Should().NotThrow();
          _ = dialogs.LastConfirmToken.IsCancellationRequested.Should().BeFalse("the prompt unsubscribed once answered");
       }
+
+      [TestMethod]
+      public async Task Case10_SessionEndsBeforeThePromptListens_EndsWithoutPrompt()
+      {
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+
+         // The session ends after the first check and before the prompt
+         // listens for the close, as an auto-logout on the timer thread can.
+         VaultExitDecision decision = await VaultExitPrompt.ConfirmExitAsync(_database, dialogs, () =>
+         {
+            AppServices.Session.EndSession();
+            return true;
+         });
+
+         _ = decision.Should().Be(VaultExitDecision.SessionEnded);
+         _ = dialogs.ConfirmCount.Should().Be(0);
+      }
    }
 }

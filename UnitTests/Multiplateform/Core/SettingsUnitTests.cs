@@ -302,12 +302,25 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          database.Save();
 
          Database core = (Database)database;
-         _ = core.AutoSave.UpdateValue(core.User!.ItemId,
-            fieldName: nameof(ISettings.LogoutTimeout),
-            needsReview: false,
-            oldValue: core.User.Settings.LogoutTimeout,
-            newValue: int.MaxValue,
-            readableValue: "out of bounds");
+         (string FieldName, int Value, Func<ISettings, int> Read, int Expected)[] settings =
+         [
+            (nameof(ISettings.LogoutTimeout), int.MaxValue, static x => x.LogoutTimeout, ISettings.MaxLogoutTimeout),
+            (nameof(ISettings.CleaningClipboardTimeout), -1, static x => x.CleaningClipboardTimeout, 0),
+            (nameof(ISettings.ShowPasswordDelay), int.MaxValue, static x => x.ShowPasswordDelay, ISettings.MaxShowPasswordDelay),
+            (nameof(ISettings.NumberOfOldPasswordToKeep), -5, static x => x.NumberOfOldPasswordToKeep, 0),
+            (nameof(ISettings.NumberOfMonthActivitiesToKeep), int.MaxValue, static x => x.NumberOfMonthActivitiesToKeep, ISettings.MaxNumberOfMonthActivitiesToKeep),
+         ];
+
+         foreach ((string fieldName, int value, Func<ISettings, int> read, _) in settings)
+         {
+            _ = core.AutoSave.UpdateValue(core.User!.ItemId,
+               fieldName: fieldName,
+               needsReview: false,
+               oldValue: read(core.User.Settings),
+               newValue: value,
+               readableValue: "out of bounds");
+         }
+
          _ = core.AutoSave.UpdateValue(account.ItemId,
             fieldName: nameof(IAccount.PasswordUpdateReminderDelay),
             needsReview: false,
@@ -317,13 +330,21 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          database.Close();
 
          IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
-         _ = merged.User!.Settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
-         _ = merged.User.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
+         foreach ((string fieldName, _, Func<ISettings, int> read, int expected) in settings)
+         {
+            _ = read(merged.User!.Settings).Should().Be(expected, fieldName);
+         }
+
+         _ = merged.User!.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
          merged.Close();
 
          IDatabase saved = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
-         _ = saved.User!.Settings.LogoutTimeout.Should().Be(ISettings.MaxLogoutTimeout);
-         _ = saved.User.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
+         foreach ((string fieldName, _, Func<ISettings, int> read, int expected) in settings)
+         {
+            _ = read(saved.User!.Settings).Should().Be(expected, fieldName);
+         }
+
+         _ = saved.User!.Services.Single().Accounts.Single().PasswordUpdateReminderDelay.Should().Be(0);
 
          saved.Close();
          UnitTestsHelper.ClearTestEnvironment();

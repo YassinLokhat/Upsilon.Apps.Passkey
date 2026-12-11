@@ -7,7 +7,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
    /// <see cref="AllowedKeys"/> is set, sealing with any other keys fails as a
    /// write to disk would, before anything is written: a save that would seal
    /// the vault with new passkeys fails at its commit, while the autosave
-   /// (sealed with the current keys) is still written.
+   /// (sealed with the current keys) is still written. <see cref="SlowHashing"/>
+   /// runs before each slow hash, so a test can act while a save stretches
+   /// new passkeys.
    /// </summary>
    internal sealed class SealGuardCryptographyCenter : ICryptographyCenter
    {
@@ -15,13 +17,19 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
 
       public string[]? AllowedKeys { get; set; }
 
+      public Action? SlowHashing { get; set; }
+
       public KdfParameters DefaultSlowHashParameters => _inner.DefaultSlowHashParameters;
 
       public int HashLength => _inner.HashLength;
 
       public string GetHash(string source) => _inner.GetHash(source);
 
-      public string GetSlowHash(string source, KdfParameters parameters) => _inner.GetSlowHash(source, parameters);
+      public string GetSlowHash(string source, KdfParameters parameters)
+      {
+         SlowHashing?.Invoke();
+         return _inner.GetSlowHash(source, parameters);
+      }
 
       public void EnsureSufficientSlowHashParameters(KdfParameters parameters) => _inner.EnsureSufficientSlowHashParameters(parameters);
 
