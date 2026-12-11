@@ -588,6 +588,62 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * Merging an autosave and saving keeps the autosave in the file until
+       * the merged database is written: when that save fails, the next login
+       * still finds the changes.
+      */
+      public void Case12_MergeAndSave_FailedSave_KeepsTheAutoSave()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         IDatabase database = Database.Create(cryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         cryptographyCenter.AllowedKeys = [.. ((Database)database).Passkeys];
+         _ = database.User!.AddService("Pending");
+         database.User.Passkeys = newPasskeys;
+         database.Close();
+
+         // The merged changes hold new passkeys: sealing the merged database
+         // with them fails, as a write to disk would.
+         IDatabase merging = Database.Open(cryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername());
+         merging.AutoSaveDetected += (s, e) => e.MergeBehavior = AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile;
+         foreach (string passkey in passkeys[..^1])
+         {
+            _ = merging.Login(passkey);
+         }
+
+         _ = FluentActions.Invoking(() => merging.Login(passkeys[^1])).Should().Throw<IOException>();
+         merging.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+         reopened.Close();
+
+         reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static readonly AlertKindList _dupAndReminderNotify = new(
       [
          AlertKinds.DuplicatedPasswords,

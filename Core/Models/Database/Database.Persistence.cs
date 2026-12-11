@@ -230,7 +230,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
          switch (mergeAutoSave)
          {
             case AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile:
-               AutoSave.ApplyChanges(deleteFile: true);
+               // The save below removes the autosave in the replace that writes
+               // the merged database: until that replace succeeds, a crash or a
+               // failed save leaves the changes in the file.
+               AutoSave.ApplyChanges(deleteFile: false);
                // Merged changes can rebuild services and accounts wholesale.
                User.NormalizeSettings();
                // Apply may rename the user; sync before logging so the merge

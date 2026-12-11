@@ -88,7 +88,7 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 | Value | Meaning |
 | ----- | ------- |
-| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database`, drop the autosave entry |
+| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database` and drop the autosave entry in the same replace (a failed or interrupted save keeps the entry) |
 | `MergeWithoutSavingAndKeepAutoSaveFile` | Load autosave in memory, keep the ZIP entry |
 | `DontMergeAndRemoveAutoSaveFile` | Discard unsaved work and drop autosave |
 | `DontMergeAndKeepAutoSaveFile` | Ignore for now, keep the entry |
