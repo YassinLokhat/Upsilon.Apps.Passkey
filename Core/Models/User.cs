@@ -35,17 +35,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => Host.Touch(Username);
          set
          {
-            if (Username != value)
-            {
-               _markCredentialChanged();
-            }
-
-            Username = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Username != value, () => Username = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Username),
                needsReview: true,
                oldValue: Username,
                newValue: value,
-               readableValue: value);
+               readableValue: value));
          }
       }
 
@@ -56,17 +51,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             IEnumerable<IProtectedSecret> newPasskeys = [.. value.Select(Host.SecretMemoryProtector.Protect)];
 
-            if (Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys))
-            {
-               _markCredentialChanged();
-            }
-
-            Passkeys = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Passkeys = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Passkeys),
                needsReview: true,
                oldValue: Passkeys,
                newValue: newPasskeys,
-               readableValue: string.Empty);
+               readableValue: string.Empty));
          }
       }
 
@@ -162,6 +152,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // derived from the count, so that save cannot clear it.
       private int _credentialVersion;
       private int _savedCredentialVersion;
+      private int _credentialWrites;
 
       // True while the username or the passkeys differ from those the vault
       // file is sealed with.
@@ -169,6 +160,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public bool CredentialChanged => CredentialVersion != Volatile.Read(ref _savedCredentialVersion);
 
       internal int CredentialVersion => Volatile.Read(ref _credentialVersion);
+
+      // True while a credential change is being stored: the user a save writes
+      // may already hold the new value, not the one its keys come from.
+      internal bool CredentialWriteInProgress => Volatile.Read(ref _credentialWrites) != 0;
 
       // The vault file is now sealed with the credentials of that version.
       internal void MarkCredentialSaved(int credentialVersion)
@@ -363,9 +358,30 @@ namespace Upsilon.Apps.Passkey.Core.Models
             Host.CryptographyCenter);
       }
 
-      private void _markCredentialChanged()
+      // Stores a credential change, counted before and after the value is
+      // stored. A save that read the credentials before the value was stored,
+      // or that commits while it is being stored, fails its commit check: no
+      // save marks a change as saved without sealing the vault with its keys.
+      private void _writeCredential(bool changed, Action write)
       {
+         if (!changed)
+         {
+            write();
+            return;
+         }
+
+         _ = Interlocked.Increment(ref _credentialWrites);
          _ = Interlocked.Increment(ref _credentialVersion);
+
+         try
+         {
+            write();
+         }
+         finally
+         {
+            _ = Interlocked.Increment(ref _credentialVersion);
+            _ = Interlocked.Decrement(ref _credentialWrites);
+         }
       }
 
       internal void StopTimer()
@@ -425,12 +441,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
                switch (change.FieldName)
                {
                   case nameof(Username):
-                     _markCredentialChanged();
-                     Username = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
+                     _writeCredential(changed: true, () => Username = change.NewValue.DeserializeTo<string>(Host.SerializationCenter));
                      break;
                   case nameof(Passkeys):
-                     _markCredentialChanged();
-                     Passkeys = change.NewValue.DeserializeTo<IEnumerable<IProtectedSecret>>(Host.SerializationCenter);
+                     _writeCredential(changed: true, () => Passkeys = change.NewValue.DeserializeTo<IEnumerable<IProtectedSecret>>(Host.SerializationCenter));
                      break;
                   case nameof(Services):
                      Services = change.NewValue.DeserializeTo<List<Service>>(Host.SerializationCenter);

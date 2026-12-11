@@ -52,7 +52,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // either: same keys, same pending changes.
          AutoSave.CommitAndClear(() =>
          {
-            if (user.CredentialVersion != credentialVersion)
+            // A credential change stored since the keys were derived, or being
+            // stored now, would leave the vault sealed with keys of credentials
+            // the user written below no longer holds.
+            if (user.CredentialVersion != credentialVersion
+               || user.CredentialWriteInProgress)
             {
                throw new InvalidOperationException("The username or the passkeys changed while the vault was being saved.");
             }

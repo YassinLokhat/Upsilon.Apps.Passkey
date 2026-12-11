@@ -9,7 +9,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
    /// the vault with new passkeys fails at its commit, while the autosave
    /// (sealed with the current keys) is still written. <see cref="SlowHashing"/>
    /// runs before each slow hash, so a test can act while a save stretches
-   /// new passkeys.
+   /// new passkeys, and <see cref="EncryptingAsymmetrically"/> before each
+   /// asymmetric encryption, so a test can hold an edit while it records its
+   /// activity.
    /// </summary>
    internal sealed class SealGuardCryptographyCenter : ICryptographyCenter
    {
@@ -18,6 +20,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
       public string[]? AllowedKeys { get; set; }
 
       public Action? SlowHashing { get; set; }
+
+      public Action? EncryptingAsymmetrically { get; set; }
 
       public KdfParameters DefaultSlowHashParameters => _inner.DefaultSlowHashParameters;
 
@@ -50,7 +54,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
 
       public void GenerateRandomKeys(out string publicKey, out string privateKey) => _inner.GenerateRandomKeys(out publicKey, out privateKey);
 
-      public string EncryptAsymmetrically(string source, string key) => _inner.EncryptAsymmetrically(source, key);
+      public string EncryptAsymmetrically(string source, string key)
+      {
+         EncryptingAsymmetrically?.Invoke();
+         return _inner.EncryptAsymmetrically(source, key);
+      }
 
       public string DecryptAsymmetrically(string source, string key) => _inner.DecryptAsymmetrically(source, key);
 
