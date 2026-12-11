@@ -1,5 +1,6 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -375,6 +376,32 @@ namespace UnitTests.Presentation
          _ = vm.SelectedService.Should().NotBeNull().And.NotBeSameAs(stale);
          _ = vm.SelectedService!.Service.Should().BeSameAs(restored);
          _assertViewModelsFollowTheModel(vm.SelectedService, restored);
+      }
+
+      [TestMethod]
+      /*
+       * A vault written by an earlier version can hold two accounts sharing an
+       * ItemId: the view model listed the first one only. Login now gives the
+       * second its own id, and both are listed.
+      */
+      public void Case14_AccountsSharingAnId_AreBothListedAfterLogin()
+      {
+         IService service = _database!.User!.AddService("Shared");
+         IAccount first = service.AddAccount("First", UnitTestsHelper.Ids("first@example.com"), "pw-1");
+         IAccount second = service.AddAccount("Second", UnitTestsHelper.Ids("second@example.com"), "pw-2");
+         string serviceId = service.ItemId;
+         ((Account)second).ItemId = first.ItemId;
+         _database.Save();
+         AppServices.Session.EndSession();
+
+         _database = UnitTestsHelper.OpenTestDatabase(_passkeys, out _, username: TestUsername);
+         AppServices.Session.StartSession(_database);
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(serviceId).Should().BeTrue();
+         _ = vm.SelectedService!.Accounts.Select(x => x.Account.Label).Should().Equal("First", "Second");
+         _ = vm.SelectedService.Accounts.Select(x => x.Account.ItemId).Should().OnlyHaveUniqueItems();
+         _ = vm.SelectedService.Accounts[0].Account.ItemId.Should().Be(first.ItemId);
       }
 
       private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)

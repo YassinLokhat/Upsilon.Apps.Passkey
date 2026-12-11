@@ -47,7 +47,7 @@ flowchart LR
   ISecretMemoryProtector --> IProtectedSecret
 ```
 
-`IUser`, `IService`, and `IAccount` implement `IItem` (stable `ItemId`, `HasChanged()`, back-reference to `IDatabase`). Account logins are typed `IIdentifier` values (`IdentifierType` + `Value`), not bare strings. `IDatabase` implements `IDisposable`: `Dispose()` closes the session the same way as `Close()`.
+`IUser`, `IService`, and `IAccount` implement `IItem` (`ItemId`: unique in the vault and kept for the item's life, random for services and accounts; `HasChanged()`; back-reference to `IDatabase`). Account logins are typed `IIdentifier` values (`IdentifierType` + `Value`), not bare strings. `IDatabase` implements `IDisposable`: `Dispose()` closes the session the same way as `Close()`.
 
 ## Class diagram
 

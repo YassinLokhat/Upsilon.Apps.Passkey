@@ -97,6 +97,8 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 An `autosave` entry the session's keys cannot read (damaged, or sealed with other passkeys: an earlier version could leave one when it was interrupted while saving new passkeys) is deleted at login instead: `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity records that its unsaved changes are lost.
 
+**Ids shared by older vaults:** services and accounts used to take an id hashed from the service name, or from the account label and identifiers, so two items made alike could share one. Login gives every later holder an id derived from the shared one, before the autosave is replayed and again after each replayed change. The same vault always gets the same ids, so the changes kept in its autosave still find their item. The next `Save()` writes the new ids; activities already logged keep the shared one.
+
 **Older clients and the autosave:** a saved `database` with a setting an older Core does not know (such as `ISettings.Accent`) still opens there; the field is ignored. A pending `autosave` is stricter: Core 2.0.0 refuses a settings change it does not know, so merging an autosave that holds an `Accent` change (an accent picked, then the process killed before `Save()`) throws `InvalidDataException` ("FieldName not valid") at login. Open the vault once with a current client to merge or discard that autosave first.
 
 ## Related offline format (not part of `.pku`)

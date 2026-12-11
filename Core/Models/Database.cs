@@ -106,6 +106,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
             // out of their bounds: bring them back before anything reads them.
             User.NormalizeSettings();
 
+            // Services or accounts made alike by an earlier version can share
+            // an id: split them before anything looks one up, the same way at
+            // every login, so autosaved changes still find their item.
+            User.EnsureUniqueItemIds();
+
             ActivityCenter.LoadStringActivities();
 
             // Assert the log's sealed portion is intact now that the private key
