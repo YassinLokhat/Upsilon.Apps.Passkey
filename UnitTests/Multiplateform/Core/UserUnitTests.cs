@@ -691,6 +691,147 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A save that starts once a passkey change is counted, but before the
+       * new passkeys are stored, derives its keys from the old ones: it must
+       * not mark the change as saved, or every later save would seal the
+       * vault with those keys while the file holds the new passkeys.
+      */
+      public void Case14_SaveBeforeNewPasskeysAreStored_LeavesTheChangePending()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            serializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         Database core = (Database)database;
+         _ = database.User!.AddService("Saved");
+
+         // Once the setter has counted the change, it records it in the
+         // autosave, which serializes the passkeys: save right there.
+         int version = core.User!.CredentialVersion;
+         bool saveTried = false;
+         serializationCenter.Serializing = _ =>
+         {
+            if (saveTried
+               || core.User!.CredentialVersion == version)
+            {
+               return;
+            }
+
+            saveTried = true;
+
+            try
+            {
+               database.Save();
+            }
+            catch (InvalidOperationException)
+            {
+               // Refusing that save is fine too: the change stays pending.
+            }
+         };
+
+         database.User.Passkeys = newPasskeys;
+         serializationCenter.Serializing = null;
+
+         _ = saveTried.Should().BeTrue();
+         _ = core.User!.CredentialChanged.Should().BeTrue();
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Saved");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A save does not commit while a passkey change is being stored: the new
+       * passkeys could reach the user it writes after its commit check, and
+       * the vault would hold them sealed with the keys of the old ones. That
+       * save fails; the next one seals the vault with the new passkeys.
+      */
+      public async Task Case15_SaveWhileNewPasskeysAreStored_FailsTheSave()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = Database.Create(cryptographyCenter,
+            serializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         Database core = (Database)database;
+         string[] keys = [.. core.Passkeys];
+         _ = database.User!.AddService("Saved");
+
+         // Hold the setter once the change is in the autosave, while it
+         // records its activity: the new passkeys are not stored yet.
+         int setterThread = 0;
+         using ManualResetEventSlim recording = new();
+         using ManualResetEventSlim release = new();
+         cryptographyCenter.EncryptingAsymmetrically = () =>
+         {
+            if (Environment.CurrentManagedThreadId == Volatile.Read(ref setterThread))
+            {
+               recording.Set();
+               _ = release.Wait(TimeSpan.FromSeconds(10));
+            }
+         };
+
+         Task change = Task.Run(() =>
+         {
+            Volatile.Write(ref setterThread, Environment.CurrentManagedThreadId);
+            database.User!.Passkeys = newPasskeys;
+         });
+         _ = recording.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+
+         // Should the save commit, the new passkeys are stored before it
+         // writes the user.
+         serializationCenter.Serializing = value =>
+         {
+            if (value is User
+               && !release.IsSet)
+            {
+               release.Set();
+               _ = change.Wait(TimeSpan.FromSeconds(10));
+            }
+         };
+
+         _ = FluentActions.Invoking(database.Save).Should().Throw<InvalidOperationException>();
+         serializationCenter.Serializing = null;
+         release.Set();
+         await change.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+
+         _ = core.Passkeys.Should().Equal(keys);
+         _ = core.User!.CredentialChanged.Should().BeTrue();
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Saved");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static readonly AlertKindList _dupAndReminderNotify = new(
       [
          AlertKinds.DuplicatedPasswords,
