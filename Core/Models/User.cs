@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Text.Json.Serialization;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -154,12 +155,24 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public string Username { get; set; } = string.Empty;
 
       public IEnumerable<IProtectedSecret> Passkeys { get; set; } = [];
-      public bool CredentialChanged { get; set; }
 
-      // Bumped on every credential change and never persisted: a save that
-      // derived its keys from earlier credentials must not seal the vault
-      // with them.
-      internal int CredentialVersion { get; private set; }
+      // Credential changes are counted, never persisted. A save that derived
+      // its keys from earlier credentials must not seal the vault with them,
+      // and a change made while a save runs must stay pending: the flag is
+      // derived from the count, so that save cannot clear it.
+      private int _credentialVersion;
+      private int _savedCredentialVersion;
+
+      // True while the username or the passkeys differ from those the vault
+      // file is sealed with.
+      [JsonIgnore]
+      public bool CredentialChanged => CredentialVersion != Volatile.Read(ref _savedCredentialVersion);
+
+      internal int CredentialVersion => Volatile.Read(ref _credentialVersion);
+
+      // The vault file is now sealed with the credentials of that version.
+      internal void MarkCredentialSaved(int credentialVersion)
+         => Volatile.Write(ref _savedCredentialVersion, credentialVersion);
 
       public Settings Settings { get; set; } = new();
 
@@ -352,8 +365,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private void _markCredentialChanged()
       {
-         CredentialChanged = true;
-         CredentialVersion++;
+         _ = Interlocked.Increment(ref _credentialVersion);
       }
 
       internal void StopTimer()

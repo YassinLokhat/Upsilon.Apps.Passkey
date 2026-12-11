@@ -494,6 +494,62 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A passkey change made while a save writes the vault, from another
+       * thread as a host can, stays pending: that save seals the vault with
+       * the keys it derived, and the next one seals it with the new passkeys.
+      */
+      public async Task Case10_CredentialChangeDuringSave_StaysPending()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            serializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         Database core = (Database)database;
+         _ = database.User!.AddService("Saved");
+
+         Task? change = null;
+         serializationCenter.Serializing = value =>
+         {
+            if (value is not User user
+               || change is not null)
+            {
+               return;
+            }
+
+            // The setter counts the change at once, then waits for the save
+            // to release the autosave before it records the new passkeys.
+            int version = user.CredentialVersion;
+            change = Task.Run(() => database.User!.Passkeys = newPasskeys);
+            _ = SpinWait.SpinUntil(() => user.CredentialVersion != version, TimeSpan.FromSeconds(10)).Should().BeTrue();
+         };
+
+         database.Save();
+         serializationCenter.Serializing = null;
+         await change!.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+
+         _ = core.User!.CredentialChanged.Should().BeTrue();
+         database.Save();
+         _ = core.User!.CredentialChanged.Should().BeFalse();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Saved");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static readonly AlertKindList _dupAndReminderNotify = new(
       [
          AlertKinds.DuplicatedPasswords,
