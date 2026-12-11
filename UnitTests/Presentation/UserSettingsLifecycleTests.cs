@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
@@ -301,6 +302,51 @@ namespace UnitTests.Presentation
          _dialogs.OpenFileAnswer = Path.Join(_exchangeDirectory, "missing", "nope.json");
          Func<Task> missing = () => files.OpenReadAsync("t", [".json"]);
          _ = await missing.Should().ThrowAsync<IOException>();
+      }
+
+      [TestMethod]
+      /*
+       * An import that brings other alerts to notify changes the alerts shown
+       * at once: the broker keeps the saved mask for the session, so the
+       * import must make it read the mask again.
+      */
+      public async Task Case08_Import_RefreshesTheAlertsToNotify()
+      {
+         IService service = _database!.User!.AddService("Duplicated");
+         IAccount a = service.AddAccount("A", UnitTestsHelper.Ids("a@test"), "shared-secret");
+         IAccount b = service.AddAccount("B", UnitTestsHelper.Ids("b@test"), "shared-secret");
+         a.Options = AccountOption.WarnIfDuplicatedPassword;
+         b.Options = AccountOption.WarnIfDuplicatedPassword;
+         _database.User.Settings.AlertsToNotify = new AlertKindList([AlertKinds.DuplicatedPasswords]);
+         _database.Save();
+
+         // As a settings save does, then the broker loads the saved mask.
+         AppServices.Session.Alerts.RefreshSavedMask();
+         _ = UnitTestsHelper.WaitForAlertKind(_database, AlertKinds.DuplicatedPasswords, _database.RefreshAlerts);
+         _ = AppServices.Session.Alerts.GetNotifiedAlerts(AlertKinds.DuplicatedPasswords).Should().NotBeEmpty();
+
+         // The same settings, notifying no alert, and no services. The test
+         // vault has no session timeouts, which an import refuses.
+         using UserSettingsViewModel vm = new();
+         string json = Path.Join(_exchangeDirectory, "settings.json");
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.SaveFileAnswer = json;
+         await vm.ExportAsync(json: true);
+         JsonObject export = JsonNode.Parse(File.ReadAllText(json))!.AsObject();
+         JsonNode settings = export["Settings"]!;
+         settings["LogoutTimeout"] = 5;
+         settings["CleaningClipboardTimeout"] = 30;
+         settings["ShowPasswordDelay"] = 500;
+         settings["AlertsToNotify"] = JsonNode.Parse(UnitTestsHelper.SerializationCenter.Serialize(new AlertKindList([])));
+         _ = export.Remove("Services");
+         File.WriteAllText(json, export.ToJsonString());
+
+         _dialogs.OpenFileAnswer = json;
+         await vm.ImportAsync();
+
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = _database.User.Settings.AlertsToNotify.Should().BeEmpty();
+         _ = AppServices.Session.Alerts.GetNotifiedAlerts(AlertKinds.DuplicatedPasswords).Should().BeEmpty();
       }
    }
 }
