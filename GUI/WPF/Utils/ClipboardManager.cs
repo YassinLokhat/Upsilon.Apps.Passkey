@@ -30,26 +30,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
 
       public event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;
 
-      /// <summary>
-      /// When the pending auto-clear is due (UTC), or <see langword="null"/> when
-      /// nothing copied is waiting to be cleared. Drives the "Clears in N s" strip.
-      /// </summary>
-      public DateTime? PendingClearUtc
-      {
-         get
-         {
-            lock (_autoClearLock)
-            {
-               return _pendingClearUtc;
-            }
-         }
-      }
-
-      /// <summary>Raised on the UI thread when <see cref="PendingClearUtc"/> changes.</summary>
-      public event EventHandler? PendingClearChanged;
-
-      private DateTime? _pendingClearUtc;
-
       internal static int AutoClearAfter
          => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
 
@@ -73,33 +53,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
             // identifiers), not ad-hoc copies without a timeout.
             SecretCopied?.Invoke(this, new ClipboardSecretCopiedEventArgs(text));
             _scheduleAutoClear(text, delay);
-         }
-         else
-         {
-            _forgetPendingClear();
-         }
-      }
-
-      /// <summary>
-      /// A copy without auto-clear replaced what was waiting to be cleared: the
-      /// earlier secret is already gone from the clipboard, so the countdown strip
-      /// stops instead of promising a clear that would do nothing.
-      /// </summary>
-      private void _forgetPendingClear()
-      {
-         bool wasPending;
-         lock (_autoClearLock)
-         {
-            wasPending = _pendingClearUtc is not null;
-            _trackedContent = null;
-            _autoClearTimer?.Dispose();
-            _autoClearTimer = null;
-            _pendingClearUtc = null;
-         }
-
-         if (wasPending)
-         {
-            _raisePendingClearChanged();
          }
       }
 
@@ -147,27 +100,17 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
       public void ClearIfStillOwned()
       {
          string? tracked;
-         bool wasPending;
          lock (_autoClearLock)
          {
             tracked = _trackedContent;
             _trackedContent = null;
             _autoClearTimer?.Dispose();
             _autoClearTimer = null;
-            wasPending = _pendingClearUtc is not null;
-            _pendingClearUtc = null;
          }
 
          if (tracked is not null)
          {
             UiThread.Send(() => _clearIfMatches(tracked));
-         }
-
-         // Listeners (the countdown strip) hear about it only after the clear,
-         // and none of them can stop it.
-         if (wasPending)
-         {
-            _raisePendingClearChanged();
          }
       }
 
@@ -184,11 +127,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
             _autoClearTimer?.Dispose();
             _autoClearTimer = null;
             _trackedContent = null;
-            _pendingClearUtc = null;
          }
 
          SecretCopied = null;
-         PendingClearChanged = null;
       }
 
       private static bool _write(string text)
@@ -243,24 +184,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
             _trackedContent = text;
             _autoClearTimer?.Dispose();
             _autoClearTimer = new Timer(_ => ClearIfStillOwned(), null, delay, Timeout.InfiniteTimeSpan);
-            _pendingClearUtc = DateTime.UtcNow + delay;
          }
-
-         _raisePendingClearChanged();
       }
-
-      private void _raisePendingClearChanged()
-         => UiThread.Send(() =>
-         {
-            try
-            {
-               PendingClearChanged?.Invoke(this, EventArgs.Empty);
-            }
-            catch (Exception ex)
-               when (ex is InvalidOperationException or ArgumentException or NullReferenceException)
-            {
-               Log.Error(ex, "A clipboard status listener failed");
-            }
-         });
    }
 }

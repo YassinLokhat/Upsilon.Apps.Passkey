@@ -619,58 +619,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          _ = passwordElements.Should().OnlyContain(e => allowed.Contains(e));
       }
 
-      [TestMethod]
-      /*
-       * The offline-only check answers from the Bloom filter and sends no
-       * request, not even while the remote providers answer.
-      */
-      public void Case26_PasswordLeakedOffline_UsesOnlyTheBloomFilter()
-      {
-         RecordingBloom hitBloom = new(mightContain: true);
-         RecordingBloom missBloom = new(mightContain: false);
-         RoutingHandler handler = new(
-            hibp: _ => (HttpStatusCode.OK, "0000000000000000000000000000000:1\r\n"),
-            xon: _ => (HttpStatusCode.OK, "{\"SearchPassAnon\":{}}"));
-
-         _ = _factoryFor(handler, hitBloom).PasswordLeakedOffline("offline-only-hit").Should().BeTrue();
-         _ = _factoryFor(handler, missBloom).PasswordLeakedOffline("offline-only-miss").Should().BeFalse();
-         _ = hitBloom.QueryCount.Should().Be(1);
-         _ = missBloom.QueryCount.Should().Be(1);
-         _ = handler.HibpRequestCount.Should().Be(0);
-         _ = handler.XonRequestCount.Should().Be(0);
-      }
-
-      [TestMethod]
-      /*
-       * Without an attached filter the offline-only check has no answer, and
-       * still sends no request in its place.
-      */
-      public void Case27_PasswordLeakedOffline_NoFilter_ReturnsNull()
-      {
-         RoutingHandler handler = new(
-            hibp: _ => (HttpStatusCode.OK, "0000000000000000000000000000000:1\r\n"),
-            xon: _ => (HttpStatusCode.OK, "{\"SearchPassAnon\":{}}"));
-         PasswordFactory factory = _factoryFor(handler);
-
-         _ = factory.HasLocalFilter.Should().BeFalse();
-         _ = factory.PasswordLeakedOffline("no-filter").Should().BeNull();
-         _ = handler.HibpRequestCount.Should().Be(0);
-         _ = handler.XonRequestCount.Should().Be(0);
-      }
-
-      [TestMethod]
-      /*
-       * A filter disposed by a reload on another thread reads as "no filter"
-       * instead of throwing into the alert scan.
-      */
-      public void Case28_PasswordLeakedOffline_DisposedFilter_ReturnsNull()
-      {
-         PasswordFactory factory = _factoryFor(_networkDown(), new RecordingBloom(mightContain: true, disposed: true));
-
-         _ = factory.PasswordLeakedOffline("disposed-filter").Should().BeNull();
-         _ = factory.PasswordLeaked("disposed-filter").Should().BeFalse("with the remotes down and no usable filter the check fails open");
-      }
-
       private static RoutingHandler _networkDown()
          => new(
             hibp: _ => (HttpStatusCode.ServiceUnavailable, null),
@@ -688,13 +636,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       private sealed class RecordingBloom : ILocalLeakFilter
       {
          private readonly bool _mightContain;
-         private readonly bool _disposed;
 
-         public RecordingBloom(bool mightContain, bool disposed = false)
-         {
-            _mightContain = mightContain;
-            _disposed = disposed;
-         }
+         public RecordingBloom(bool mightContain) => _mightContain = mightContain;
 
          public int QueryCount;
 
@@ -706,7 +649,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
 
          public bool MightContain(ReadOnlySpan<byte> ntlm)
          {
-            ObjectDisposedException.ThrowIf(_disposed, this);
             _ = Interlocked.Increment(ref QueryCount);
             return _mightContain;
          }

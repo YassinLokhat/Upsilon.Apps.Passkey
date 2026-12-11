@@ -4,11 +4,6 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
    /// Session-scoped undo/redo stack for vault edits. Cleared on
    /// <see cref="IDatabase.Close"/>; never persisted to the <c>.pku</c>.
    /// </summary>
-   /// <remarks>
-   /// <see cref="Undo"/> and <see cref="Redo"/> may replace services and
-   /// accounts with new instances under the same <see cref="IItem.ItemId"/>:
-   /// hosts must look items up by id again afterwards.
-   /// </remarks>
    public interface IEditHistory
    {
       bool CanUndo { get; }

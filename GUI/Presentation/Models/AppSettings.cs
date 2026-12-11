@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
@@ -11,10 +12,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
    {
       public string DefaultDatabaseDirectory { get; set; } = string.Empty;
 
-      // No language, theme or accent here: with no vault open the client follows
-      // Windows, and each vault picks its own in its user settings. A 2.0.0
-      // config.json that still carries a language or theme loads unchanged
-      // (unknown properties are skipped).
+      /// <summary>
+      /// UI language preference (<c>System</c>, <c>en</c>, <c>fr</c>, …). Machine-wide;
+      /// not stored in the vault. Users may override it in their vault settings.
+      /// <c>System</c> follows the OS UI language when a satellite ships.
+      /// </summary>
+      public string Language { get; set; } = LocalizationService.SystemCode;
+
+      /// <summary>
+      /// UI theme preference (<c>System</c>, <c>Light</c>, <c>Dark</c>). Machine-wide;
+      /// not stored in the vault. Users may override it in their vault settings.
+      /// </summary>
+      public string Theme { get; set; } = ThemePreferences.SystemCode;
 
       public const int DEFAULT_LOGIN_IDLE_TIMEOUT_SECONDS = 5;
 

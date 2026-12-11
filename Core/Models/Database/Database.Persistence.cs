@@ -21,58 +21,30 @@ namespace Upsilon.Apps.Passkey.Core.Models
             throw new NullValueException(nameof(User));
          }
 
-         User user = User;
-         Username = user.Username;
+         Username = User.Username;
+
+         // Record the file's stretching parameters in its (unencrypted) header so
+         // the database entry written just below can always be reopened with the
+         // exact parameters it was encrypted with.
+         FileLocker.Save(_slowHashParameters, HeaderFileEntry);
 
          // Anchor the activity log's seal inside the (tamper-proof) database so a
          // later rollback or signature strip of the log becomes detectable. The
          // activities were just sealed by the _saveActivities call above (and
          // re-encrypted when retention pruning dropped entries or NeedsReview
          // flags were edited).
-         user.ActivitySealWatermark = ActivityCenter.GetSealedCount();
+         User.ActivitySealWatermark = ActivityCenter.GetSealedCount();
 
          // Re-stretching every passkey on each Save is the most expensive step of
          // a save (PBKDF2 × N). Skip it when neither the username nor the master
          // passkeys changed; the session already holds the derived key material.
-         // New keys are only derived here: the session switches to them once the
-         // file is sealed with them.
-         int credentialVersion = user.CredentialVersion;
-         string[] passkeys = user.CredentialChanged
-            ? [CryptographyCenter.GetHash(user.Username), .. user.Passkeys.Select(x => CryptographyCenter.GetSlowHash(x.Reveal(), _slowHashParameters))]
-            : Passkeys;
-
-         // One atomic replace writes the header (the file's stretching
-         // parameters, so the database can always be reopened with the exact
-         // parameters it was encrypted with) and the database, and removes the
-         // autosave entry. After a crash the file holds either the previous
-         // database with its autosave, or this one without any: never a database
-         // next to an autosave sealed with other passkeys, which no login could
-         // read. The autosave is held meanwhile, so no deferred flush writes its
-         // entry again, and a failed commit changes nothing in the session
-         // either: same keys, same pending changes.
-         AutoSave.CommitAndClear(() =>
+         if (User.CredentialChanged)
          {
-            // A credential change stored since the keys were derived, or being
-            // stored now, would leave the vault sealed with keys of credentials
-            // the user written below no longer holds.
-            if (user.CredentialVersion != credentialVersion
-               || user.CredentialWriteInProgress)
-            {
-               throw new InvalidOperationException("The username or the passkeys changed while the vault was being saved.");
-            }
+            Passkeys = [CryptographyCenter.GetHash(User.Username), .. User.Passkeys.Select(x => CryptographyCenter.GetSlowHash(x.Reveal(), _slowHashParameters))];
+            User.CredentialChanged = false;
+         }
 
-            FileLocker.Commit([
-               new(HeaderFileEntry, _slowHashParameters.SerializeWith(SerializationCenter), []),
-               new(DatabaseFileEntry, user.SerializeWith(SerializationCenter), passkeys),
-               new(AutoSaveFileEntry, null, []),
-            ]);
-
-            Passkeys = passkeys;
-
-            // The file now holds the credentials of credentialVersion. A
-            // change made during the commit is newer: it stays pending.
-            user.MarkCredentialSaved(credentialVersion);
-         });
+         FileLocker.Save(User, DatabaseFileEntry, Passkeys);
 
          if (logSaveEvent)
          {
@@ -86,6 +58,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                eventType: ActivityEventType.DatabaseSaved,
                needsReview: false);
          }
+
+         AutoSave.Clear(deleteFile: true);
 
          // DatabaseSaved (and any earlier debounced item events) must hit disk
          // before Save returns, matching the previous durability guarantee.
@@ -191,32 +165,23 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // from operating on the disposed FileLocker.
          User?.StopTimer();
 
-         // Clear raises HistoryChanged into host code, possibly on the session
-         // timer thread (auto-logout). A throwing subscriber must not abort the
-         // teardown: the user would stay decrypted with the timer already stopped,
-         // and DatabaseClosed would never reach the host.
-         try
+         // Drop undo/redo secret-bearing JSON with the session (never persisted).
+         EditHistory.Clear();
+
+         AutoSave.Dispose();
+         ActivityCenter.Dispose();
+
+         User = null;
+         Username = string.Empty;
+         Passkeys = [];
+         lock (_alertScanGate)
          {
-            // Drop undo/redo secret-bearing JSON with the session (never persisted).
-            EditHistory.Clear();
+            _coreAlerts.Clear();
          }
-         finally
-         {
-            AutoSave.Dispose();
-            ActivityCenter.Dispose();
 
-            User = null;
-            Username = string.Empty;
-            Passkeys = [];
-            lock (_alertScanGate)
-            {
-               _coreAlerts.Clear();
-            }
+         FileLocker.Dispose();
 
-            FileLocker.Dispose();
-
-            DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
-         }
+         DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
       }
 
       private void _handleAutoSave(AutoSaveMergeBehavior mergeAutoSave)
@@ -234,12 +199,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          switch (mergeAutoSave)
          {
             case AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile:
-               // The save below removes the autosave in the replace that writes
-               // the merged database: until that replace succeeds, a crash or a
-               // failed save leaves the changes in the file.
-               AutoSave.ApplyChanges(deleteFile: false);
-               // Merged changes can rebuild services and accounts wholesale.
-               User.NormalizeSettings();
+               AutoSave.ApplyChanges(deleteFile: true);
                // Apply may rename the user; sync before logging so the merge
                // activity carries the post-merge username. Log before _save so
                // the event is sealed with that save and visible to Login's
@@ -258,7 +218,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
                break;
             case AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile:
                AutoSave.ApplyChanges(deleteFile: false);
-               User.NormalizeSettings();
                Username = User.Username;
                ActivityCenter.AddActivity(itemId: string.Empty,
                   Username,

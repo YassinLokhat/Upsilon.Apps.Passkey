@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using Upsilon.Apps.Passkey.Interfaces.Utils;
+﻿using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
 {
@@ -17,14 +16,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
       public string Numeric => "0123456789";
       public string SpecialChars => "!@#";
 
-      /// <summary>
-      /// Whether <see cref="PasswordLeakedOffline"/> answers (as an attached
-      /// offline filter would) or returns <see langword="null"/>.
-      /// </summary>
       public bool HasLocalFilter { get; set; }
-
-      /// <summary>Every password a leak check would have sent online (hash prefix).</summary>
-      public ConcurrentQueue<string> OnlineChecks { get; } = new();
 
       /// <summary>
       /// When set, every <see cref="PasswordLeakedAsync"/> awaits this task
@@ -46,19 +38,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
       public Task<string> GeneratePasswordAsync(int length, string alphabet, bool checkIfLeaked = true, CancellationToken cancellationToken = default)
          => Task.FromResult(GeneratePassword(length, alphabet, checkIfLeaked));
 
-      public bool PasswordLeaked(string password)
-      {
-         OnlineChecks.Enqueue(password);
-         return _leaked.Contains(password);
-      }
-
-      public bool? PasswordLeakedOffline(string password)
-         => HasLocalFilter ? _leaked.Contains(password) : null;
+      public bool PasswordLeaked(string password) => _leaked.Contains(password);
 
       public async Task<bool> PasswordLeakedAsync(string password, CancellationToken cancellationToken = default)
       {
-         OnlineChecks.Enqueue(password);
-
          if (ThrowOnLeakCheck)
          {
             throw new InvalidOperationException("Simulated leak-check failure.");
@@ -69,7 +52,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
             _ = await LeakGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
          }
 
-         return _leaked.Contains(password);
+         return PasswordLeaked(password);
       }
    }
 }

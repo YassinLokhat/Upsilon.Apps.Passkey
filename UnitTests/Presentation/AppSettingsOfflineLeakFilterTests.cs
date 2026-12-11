@@ -70,6 +70,8 @@ namespace UnitTests.Presentation
 
          _ = vm.SupportsOfflineLeakFilter.Should().BeTrue();
          _ = vm.SupportsFileSystemPaths.Should().BeTrue();
+         _ = vm.Languages.Should().NotBeEmpty();
+         _ = vm.Themes.Should().NotBeEmpty();
          _ = vm.LeakFilterQualityOptions.Should().NotBeEmpty();
          _ = vm.OfflineLeakFilterIdle.Should().BeTrue();
          _ = vm.OfflineLeakFilterProgress.Should().BeEmpty();
@@ -82,14 +84,18 @@ namespace UnitTests.Presentation
          vm.BackgroundLockSeconds = 12;
          vm.OfflineLeakFilterAutoUpdateFrequency = -1;
          _ = vm.OfflineLeakFilterAutoUpdateFrequency.Should().Be(0);
+         vm.SelectedTheme = null!;
+         vm.SelectedLanguage = null!;
          vm.SelectedLeakFilterQuality = null!;
          vm.SelectedLeakFilterQuality = vm.LeakFilterQualityOptions[^1];
+         vm.SelectedTheme = vm.Themes[^1];
 
          vm.SaveCommand.Execute(null);
          _ = closed.Should().Be(1);
          AppSettings saved = AppServices.Settings.Current;
          _ = saved.DefaultDatabaseDirectory.Should().Be(_root);
          _ = saved.BackgroundLockSeconds.Should().Be(12);
+         _ = saved.Theme.Should().Be(vm.Themes[^1].Code);
          _ = saved.LocalLeakDatabaseQuality.Should().Be(vm.LeakFilterQualityOptions[^1].Code);
          _ = File.Exists(AppServices.Settings.ConfigFilePath).Should().BeTrue();
 
@@ -100,7 +106,7 @@ namespace UnitTests.Presentation
 
          changed.Clear();
          vm.OnLanguageChanged();
-         _ = changed.Should().Contain([nameof(vm.LeakFilterQualityOptions), nameof(vm.OfflineLeakFilterBuildButtonText)]);
+         _ = changed.Should().Contain([nameof(vm.Languages), nameof(vm.OfflineLeakFilterBuildButtonText)]);
       }
 
       [TestMethod]

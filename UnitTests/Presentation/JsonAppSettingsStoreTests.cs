@@ -38,23 +38,8 @@ namespace UnitTests.Presentation
 
          File.Exists(paths.ConfigFilePath).Should().BeTrue();
          store.Current.DefaultDatabaseDirectory.Should().Be(paths.DefaultDatabaseDirectory);
-      }
-
-      [TestMethod]
-      public void Load_ConfigWithTheFormerAppearance_LoadsAndDropsItOnSave()
-      {
-         // config.json written by 2.0.0, which kept the language and theme there.
-         FakeAppPaths paths = new(_directory);
-         File.WriteAllText(paths.ConfigFilePath, """{ "Language": "fr", "Theme": "Dark", "LoginIdleTimeoutSeconds": 42 }""");
-         JsonAppSettingsStore store = new(paths);
-
-         store.Load().Should().BeTrue();
-         store.Current.LoginIdleTimeoutSeconds.Should().Be(42);
-
-         store.Save();
-         string saved = File.ReadAllText(paths.ConfigFilePath);
-         saved.Should().NotContain("\"Language\"").And.NotContain("\"Theme\"");
-         saved.Should().Contain("\"LoginIdleTimeoutSeconds\": 42");
+         store.Current.Language.Should().Be("System");
+         store.Current.Theme.Should().Be(ThemePreferences.SystemCode);
       }
 
       [TestMethod]
@@ -75,6 +60,8 @@ namespace UnitTests.Presentation
          string filterPath = Path.Join(_directory, "pwned-ntlm.pkbf");
          FakeAppPaths paths = new(_directory) { OfflineLeakFilterPath = filterPath };
          JsonAppSettingsStore store = new(paths);
+         store.Current.Language = "fr";
+         store.Current.Theme = ThemePreferences.DarkCode;
          store.Current.LoginIdleTimeoutSeconds = 42;
          store.Current.LocalLeakDatabaseEnabled = true;
          store.Save();
@@ -82,6 +69,8 @@ namespace UnitTests.Presentation
          JsonAppSettingsStore reloaded = new(paths);
          reloaded.Load().Should().BeTrue();
 
+         reloaded.Current.Language.Should().Be("fr");
+         reloaded.Current.Theme.Should().Be(ThemePreferences.DarkCode);
          reloaded.Current.LoginIdleTimeoutSeconds.Should().Be(42);
          reloaded.Current.LocalLeakDatabaseEnabled.Should().BeTrue();
          reloaded.Current.LeakFilterConfig.FilterPath.Should().Be(filterPath);

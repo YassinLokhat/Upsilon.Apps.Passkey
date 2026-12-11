@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -32,37 +32,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          }
       }
 
-      /// <summary>True while the password is shown in clear.</summary>
-      public bool IsRevealed => _secret.IsRevealed;
-
       public bool ReadOnly
       {
          get => !_secret.IsEnabled;
-         set
-         {
-            _secret.IsEnabled = !value;
-
-            // A read-only field sits in a row of plain actions (history: Copy, QR):
-            // its reveal button is a plain icon like them, not a framed square
-            // attached to an edit box.
-            if (value)
-            {
-               _view_B.Style = (Style)FindResource("SmallIconButton");
-               _view_B.ClearValue(WidthProperty);
-               _view_B.ClearValue(HeightProperty);
-               _view_B.Margin = new Thickness(4, 0, 0, 0);
-               _view_B.VerticalAlignment = VerticalAlignment.Center;
-            }
-            else
-            {
-               // Back to the framed square attached to the edit box (as in XAML).
-               _view_B.Style = (Style)FindResource("IconButton");
-               _view_B.Height = double.NaN;
-               _view_B.SetBinding(WidthProperty, new System.Windows.Data.Binding(nameof(ActualHeight)) { ElementName = "_root" });
-               _view_B.Margin = new Thickness(-1, 0, 0, 0);
-               _view_B.ClearValue(VerticalAlignmentProperty);
-            }
-         }
+         set => _secret.IsEnabled = !value;
       }
 
       /// <summary>

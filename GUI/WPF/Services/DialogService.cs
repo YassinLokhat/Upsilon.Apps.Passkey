@@ -15,21 +15,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
    {
       private readonly Dictionary<Type, Window> _singletons = [];
 
-      /// <summary>
-      /// A cancelled token closes the prompt with <see cref="DialogResult.Cancel"/>:
-      /// the caller's state is gone (for example the session ended), so no
-      /// answer may be applied to it.
-      /// </summary>
       public Task<DialogResult> ConfirmAsync(string text, string title, DialogButtons buttons = DialogButtons.YesNo, DialogIcon icon = DialogIcon.Question, CancellationToken cancellationToken = default)
-      {
-         if (cancellationToken.IsCancellationRequested)
-         {
-            return Task.FromResult(DialogResult.Cancel);
-         }
-
-         Window? owner = _resolveOwner();
-         return Task.FromResult(ToDialogResult(ThemedMessageBoxView.Show(owner, text, title, ToButton(buttons), ToImage(icon), cancellationToken)));
-      }
+         => Task.FromResult(ToDialogResult(Confirm(text, title, ToButton(buttons), ToImage(icon))));
 
       public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default)
       {

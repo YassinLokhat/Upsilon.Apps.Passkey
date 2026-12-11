@@ -130,124 +130,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          set => SetProperty(ref field, value);
       } = string.Empty;
 
-      /// <summary>Vault (user) name shown in the custom title bar.</summary>
-      public string VaultName => _userDisplayName;
-
-      /// <summary>Session state for the title bar ("Session: no time limit" / time left).</summary>
-      public string SessionText
-      {
-         get;
-         private set => SetProperty(ref field, value);
-      } = string.Empty;
-
-      /// <summary>True when auto-logout is off (shown with a warning dot).</summary>
-      public bool IsSessionUnlimited
-      {
-         get;
-         private set => SetProperty(ref field, value);
-      }
-
-      /// <summary>Number of unsaved items (changed services, or 1 for user-level changes).</summary>
-      public int ChangeCount
-      {
-         get;
-         private set
-         {
-            if (SetProperty(ref field, value))
-            {
-               OnPropertyChanged(nameof(ChangeBadge));
-            }
-         }
-      }
-
-      /// <summary>Save button badge: "1 change" / "N changes".</summary>
-      public string ChangeBadge => ChangeCount == 1
-         ? Strings.Msg_ChangeOne
-         : Strings.Format(nameof(Strings.Msg_ChangeMany), ChangeCount);
-
-      /// <summary>Total notified alerts, shown on the Alerts button.</summary>
-      public int AlertCount
-      {
-         get;
-         set => SetProperty(ref field, value);
-      }
-
-      /// <summary>True when fewer passkeys than recommended protect the vault.</summary>
-      public bool ShowAddPasskey
-      {
-         get;
-         set => SetProperty(ref field, value);
-      }
-
-      /// <summary>
-      /// Applies the notified alerts to what the vault shows besides the Alerts menu:
-      /// the "add a passkey" offer in the title bar and the per-service "needs
-      /// attention" dots.
-      /// </summary>
-      public void ApplyAlerts(IReadOnlyCollection<IAlert> notified)
-      {
-         ArgumentNullException.ThrowIfNull(notified);
-
-         ShowAddPasskey = OfferAddPasskey(AppServices.Session.Alerts
-            .GetAllAlerts(AlertKinds.InsufficientPasskeys)
-            .OfType<IInsufficientPasskeysAlert>()
-            .FirstOrDefault());
-
-         IAccount[] flagged = [.. notified.OfType<IAccountsAlert>().SelectMany(static x => x.Accounts)];
-         bool changed = false;
-         foreach (ServiceViewModel service in _serviceViewModelsById.Values)
-         {
-            bool needsAttention = flagged.Any(service.Holds);
-            changed |= service.NeedsAttention != needsAttention;
-
-            // The service being fixed stays shown until another is chosen: it
-            // does not vanish from under the user the moment its alert clears.
-            if (AttentionOnly && service.NeedsAttention && !needsAttention
-               && service.Service.ItemId == SelectedService?.Service.ItemId)
-            {
-               _keptServiceId = service.Service.ItemId;
-            }
-
-            service.NeedsAttention = needsAttention;
-         }
-
-         // The "needs attention" filter follows the alerts as they change.
-         if (changed && AttentionOnly)
-         {
-            _scheduleRefresh();
-         }
-      }
-
-      /// <summary>
-      /// Whether the title bar offers to add a passkey: only while fewer passkeys
-      /// than recommended protect the vault (known from the alert, never from the
-      /// passkeys themselves).
-      /// </summary>
-      internal static bool OfferAddPasskey(IInsufficientPasskeysAlert? insufficient) => insufficient is not null;
-
-      /// <summary>
-      /// Subtitle for an account alert row: the services concerned, up to four,
-      /// taken from the service view models already held.
-      /// </summary>
-      public string? ServiceNamesFor(IEnumerable<IAlert> alerts)
-      {
-         IAccount[] accounts = [.. alerts.OfType<IAccountsAlert>().SelectMany(static x => x.Accounts)];
-         string[] names =
-         [
-            .. _serviceViewModelsById.Values
-               .Where(service => accounts.Any(service.Holds))
-               .Select(static service => service.KnownName)
-               .Distinct(StringComparer.CurrentCulture),
-         ];
-
-         return names.Length switch
-         {
-            0 => null,
-            <= 4 => string.Join(" · ", names),
-            _ => $"{string.Join(" · ", names.Take(4))} …",
-         };
-      }
-
       public string ServiceFilter
       {
          get;
@@ -332,25 +214,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
       }
 
-      /// <summary>
-      /// Shows only the services holding an account that needs attention (a
-      /// notified leaked, weak, reused or old password).
-      /// </summary>
-      public bool AttentionOnly
-      {
-         get;
-         set
-         {
-            if (SetProperty(ref field, value))
-            {
-               // Turning the filter on starts afresh: a service without an
-               // alert is not kept just because it is the selected one.
-               _keptServiceId = null;
-               _scheduleRefresh();
-            }
-         }
-      }
-
       public ObservableCollection<ServiceViewModel> Services { get; } = [];
 
       public ServiceViewModel? SelectedService
@@ -360,12 +223,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       }
 
       private readonly Dictionary<string, ServiceViewModel> _serviceViewModelsById = new(StringComparer.Ordinal);
-
-      /// <summary>
-      /// The service the "needs attention" filter still shows although its alert
-      /// cleared, because it was selected at that moment (the user is fixing it).
-      /// </summary>
-      private string? _keptServiceId;
 
       public ICommand SaveCommand { get; }
       public ICommand UndoCommand { get; }
@@ -536,14 +393,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer.Tick -= _onFilterDebounceElapsed;
          _filterDebounceTimer.Dispose();
 
-         // Drop UI listeners so EndSession's Windows language/theme Apply cannot
+         // Drop UI listeners so EndSession's app language/theme Apply cannot
          // refresh a closing UserServicesView (alerts menu reorder would throw).
          if (AppServices.Session.Database is { } database)
          {
             database.EditHistory.HistoryChanged -= _onEditHistoryChanged;
          }
-
-         _disposeServiceViewModels();
 
          LanguageRefreshed = null;
          ThemeRefreshed = null;
@@ -739,7 +594,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _ = Services.Remove(serviceViewModel);
          _ = _serviceViewModelsById.Remove(serviceViewModel.Service.ItemId);
          AppServices.Session.User?.DeleteService(serviceViewModel.Service);
-         serviceViewModel.Dispose();
 
          return index < Services.Count ? index : Services.Count - 1;
       }
@@ -749,7 +603,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          ServiceFilter = TextFilter = IdentifierFilter = string.Empty;
          Type = IdentifierViewModel.AllIdentifierType;
          ChangedItemsOnly = false;
-         AttentionOnly = false;
       }
 
       public void RefreshFilters()
@@ -757,7 +610,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          if (AppServices.Session.User is not { } user)
          {
             Services.Clear();
-            _disposeServiceViewModels();
+            _serviceViewModelsById.Clear();
             SelectedService = null;
             FiltersRefreshed?.Invoke(this, EventArgs.Empty);
             return;
@@ -765,18 +618,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          _ensureServiceViewModels(user);
 
-         // The service kept while it was being fixed goes once another is chosen.
-         if (_keptServiceId != SelectedService?.Service.ItemId)
-         {
-            _keptServiceId = null;
-         }
-
          ServiceViewModel[] visible = [.. _serviceViewModelsById.Values
             .Where(x => x.Service.MeetsFilterConditions(ServiceFilter, IdentifierFilter, TextFilter, ChangedItemsOnly, Type))
-            // Under the "needs attention" filter, a service without an alert is
-            // shown only while it is being fixed (see ApplyAlerts), never just
-            // because it is selected.
-            .Where(x => !AttentionOnly || x.NeedsAttention || x.Service.ItemId == _keptServiceId)
             .OrderBy(x => x.Service.ServiceName)];
 
          foreach (ServiceViewModel serviceViewModel in visible)
@@ -804,11 +647,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          where TRequest : IViewRequest<bool>
       {
          await _showAsync(request).ConfigureAwait(true);
-         // Re-assert the vault's culture/theme after the modal: nested dialogs and
-         // MainWindow restore paths can briefly apply the login screen's (Windows')
-         // language or theme alone.
+         // Re-assert effective culture/theme after the modal: nested dialogs and
+         // MainWindow restore paths can briefly apply the app preference alone.
          AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionAppearance();
+         AppServices.Session.ApplySessionTheme();
          RefreshFilters();
       }
 
@@ -838,9 +680,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _reloadAfterHistory()
       {
-         // Undo / redo can restore the user's alert mask as well.
-         AppServices.Session.Alerts.RefreshSavedMask();
-
          string? selectedServiceId = SelectedService?.Service.ItemId;
          string? selectedAccountId = SelectedService?.SelectedAccount?.Account.ItemId;
 
@@ -870,10 +709,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _raiseHistoryCommands();
       }
 
-      // HistoryChanged can come from the session timer thread (auto-logout clears
-      // the history while closing): command re-queries must run on the UI thread.
       private void _onEditHistoryChanged(object? sender, EventArgs e)
-         => UiThread.Post(_raiseHistoryCommands);
+         => _raiseHistoryCommands();
 
       private void _addService()
          => SelectedService = AddService();
@@ -894,43 +731,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _ensureServiceViewModels(IUser user)
       {
-         // The first service holding an ItemId owns its view model.
-         Dictionary<string, IService> live = new(StringComparer.Ordinal);
+         HashSet<string> liveIds = [.. user.Services.Select(x => x.ItemId)];
+
+         foreach (string id in _serviceViewModelsById.Keys.Where(k => !liveIds.Contains(k)).ToList())
+         {
+            _ = _serviceViewModelsById.Remove(id);
+         }
+
          foreach (IService service in user.Services)
          {
-            _ = live.TryAdd(service.ItemId, service);
-         }
-
-         foreach ((string id, ServiceViewModel serviceViewModel) in _serviceViewModelsById.ToList())
-         {
-            // A service rebuilt under the same ItemId (undo, autosave replay)
-            // gets a new view model: the old one would edit an instance that is
-            // no longer in the vault.
-            if (!live.TryGetValue(id, out IService? service)
-               || !ReferenceEquals(serviceViewModel.Service, service))
+            if (_serviceViewModelsById.ContainsKey(service.ItemId))
             {
-               _ = _serviceViewModelsById.Remove(id);
-               serviceViewModel.Dispose();
+               continue;
             }
-         }
 
-         foreach ((string id, IService service) in live)
-         {
-            if (!_serviceViewModelsById.ContainsKey(id))
-            {
-               _serviceViewModelsById[id] = new ServiceViewModel(service);
-            }
+            _serviceViewModelsById[service.ItemId] = new ServiceViewModel(service);
          }
-      }
-
-      private void _disposeServiceViewModels()
-      {
-         foreach (ServiceViewModel serviceViewModel in _serviceViewModelsById.Values)
-         {
-            serviceViewModel.Dispose();
-         }
-
-         _serviceViewModelsById.Clear();
       }
 
       private void _scheduleRefresh()
@@ -977,17 +793,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             title += sessionLeftTime == 0
                ? Strings.Msg_SessionUnlimitedTime
                : Strings.Format(nameof(Strings.Msg_SessionLeftTime), sessionLeftTime / 60, sessionLeftTime % 60);
-
-            IsSessionUnlimited = sessionLeftTime == 0;
-            SessionText = sessionLeftTime == 0
-               ? Strings.Msg_SessionNoLimit
-               : Strings.Format(nameof(Strings.Msg_SessionLeft), sessionLeftTime / 60, sessionLeftTime % 60);
-
-            // Counted from the service view models already held: reading
-            // user.Services here would go through Touch and reset the idle and
-            // clipboard countdowns on every tick. HasChanged() itself does not touch.
-            int changedServices = _serviceViewModelsById.Values.Count(static x => x.HasUnsavedChanges);
-            ChangeCount = changedServices != 0 ? changedServices : user.HasChanged() ? 1 : 0;
          }
 
          Title = title;

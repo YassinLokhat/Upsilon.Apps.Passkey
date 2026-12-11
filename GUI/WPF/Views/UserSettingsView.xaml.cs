@@ -1,4 +1,4 @@
-﻿using static Upsilon.Apps.Passkey.GUI.Presentation.Helper.IItemHelper;
+using static Upsilon.Apps.Passkey.GUI.Presentation.Helper.IItemHelper;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -49,9 +49,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             _database.DatabaseClosed += _database_DatabaseClosed;
          }
 
-         // The binding already shows the username: select it so typing replaces
-         // it (assigning SelectedText would insert a second copy at the caret).
-         _username_TB.SelectAll();
+         _username_TB.SelectedText = _viewModel.Username;
          _ = _username_TB.Focus();
 
          Loaded += (s, e) => this.PostLoadSetup();
@@ -105,9 +103,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _viewModel.CloseRequested -= _viewModel_CloseRequested;
          _viewModel.PropertyChanged -= _viewModel_PropertyChanged;
          _passwordsContainer.Unbind();
-
-         // Live preview of theme / language / alerts: kept when saved, reverted otherwise.
-         _viewModel.EndPreview();
          _viewModel.Dispose();
       }
 

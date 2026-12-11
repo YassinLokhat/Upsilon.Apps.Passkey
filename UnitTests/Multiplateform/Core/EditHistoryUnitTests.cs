@@ -1,6 +1,4 @@
-using System.Reflection;
 using FluentAssertions;
-using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
@@ -194,49 +192,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _ = account.Password.Should().Be(initialPassword);
 
          database.Close();
-         UnitTestsHelper.ClearTestEnvironment();
-      }
-
-      [TestMethod]
-      /*
-       * Auto-logout with a non-empty undo stack: clearing the history raises
-       * HistoryChanged on the session timer thread. A subscriber that throws
-       * there (WPF cross-thread access) must not abort the close: the user is
-       * cleared and DatabaseClosed is raised with LoginTimeoutReached.
-       */
-      public void Case08_SessionTimeout_ThrowingHistorySubscriber_StillCloses()
-      {
-         UnitTestsHelper.ClearTestEnvironment();
-         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
-         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
-         User user = (User)database.User!;
-         database.User!.Settings.LogoutTimeout = 1;
-         _ = database.User!.AddService("Service_" + UnitTestsHelper.GetUsername());
-         _ = database.EditHistory.CanUndo.Should().BeTrue();
-
-         bool closed = false;
-         bool loginTimeoutReached = false;
-         database.DatabaseClosed += (_, e) =>
-         {
-            closed = true;
-            loginTimeoutReached = e.LoginTimeoutReached;
-         };
-         database.EditHistory.HistoryChanged += (_, _) => throw new InvalidOperationException("Cross-thread access");
-
-         typeof(User)
-            .GetField("_sessionDeadlineUtc", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(user, DateTime.UtcNow.AddSeconds(-1));
-         MethodInfo tick = typeof(User).GetMethod("_timer_Elapsed", BindingFlags.Instance | BindingFlags.NonPublic)!;
-
-         Action act = () => tick.Invoke(user, [null, null]);
-
-         _ = act.Should().Throw<TargetInvocationException>()
-            .WithInnerException<InvalidOperationException>();
-         _ = closed.Should().BeTrue();
-         _ = loginTimeoutReached.Should().BeTrue();
-         _ = database.User.Should().BeNull();
-         _ = database.SessionLeftTime.Should().BeNull();
-
          UnitTestsHelper.ClearTestEnvironment();
       }
    }

@@ -1,6 +1,5 @@
 ﻿<Window xmlns:Controls="clr-namespace:Upsilon.Apps.Passkey.GUI.WPF.Views.Controls"
         x:Class="Upsilon.Apps.Passkey.GUI.WPF.MainWindow"
-        Style="{StaticResource StrataWindow}"
         x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -14,12 +13,7 @@
         Title="{Binding Title}"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
-        Height="184"
-        SizeToContent="Width"
-        MinWidth="750">
-   <Window.Resources>
-      <BooleanToVisibilityConverter x:Key="_booleanToVisibility"/>
-   </Window.Resources>
+        Height="150" Width="750">
    <Window.InputBindings>
       <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenVaultCommand}"/>
       <KeyBinding Key="N" Modifiers="Control" Command="{Binding NewUserCommand}"/>
@@ -31,32 +25,28 @@
          <RowDefinition Height="Auto"/>
          <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <Border Grid.Row="0"
-              BorderBrush="{DynamicResource SubtleBorderBrush}"
-              BorderThickness="0,0,0,1">
-         <Menu IsEnabled="{Binding MenusEnabled}">
-            <Menu.ItemsPanel>
-               <ItemsPanelTemplate>
-                  <DockPanel HorizontalAlignment="Stretch"/>
-               </ItemsPanelTemplate>
-            </Menu.ItemsPanel>
-            <MenuItem Header="{loc:Loc Menu_OpenDatabase}"
-                      Command="{Binding OpenVaultCommand}"
-                      InputGestureText="Ctrl+O"/>
-            <MenuItem Header="{loc:Loc Menu_NewUser}"
-                      Command="{Binding NewUserCommand}"
-                      InputGestureText="Ctrl+N"/>
-            <MenuItem Header="{loc:Loc Menu_AppSettings}"
-                      Command="{Binding AppSettingsCommand}"
-                      InputGestureText="Ctrl+,"/>
-            <MenuItem Header="{loc:Loc Menu_GenerateRandomPassword}"
-                      Command="{Binding GeneratePasswordCommand}"
-                      InputGestureText="Ctrl+P"
-                      HorizontalAlignment="Right"/>
-         </Menu>
-      </Border>
-      <Grid Grid.Row="1"
-            Margin="12,12,16,8">
+      <Menu Grid.Row="0"
+            IsEnabled="{Binding MenusEnabled}">
+         <Menu.ItemsPanel>
+            <ItemsPanelTemplate>
+               <DockPanel HorizontalAlignment="Stretch"/>
+            </ItemsPanelTemplate>
+         </Menu.ItemsPanel>
+         <MenuItem Header="{loc:Loc Menu_OpenDatabase}"
+                   Command="{Binding OpenVaultCommand}"
+                   InputGestureText="Ctrl+O"/>
+         <MenuItem Header="{loc:Loc Menu_NewUser}"
+                   Command="{Binding NewUserCommand}"
+                   InputGestureText="Ctrl+N"/>
+         <MenuItem Header="{loc:Loc Menu_AppSettings}"
+                   Command="{Binding AppSettingsCommand}"
+                   InputGestureText="Ctrl+,"/>
+         <MenuItem Header="{loc:Loc Menu_GenerateRandomPassword}"
+                   Command="{Binding GeneratePasswordCommand}"
+                   InputGestureText="Ctrl+P"
+                   HorizontalAlignment="Right"/>
+      </Menu>
+      <Grid Grid.Row="1">
          <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -68,13 +58,9 @@
          </Grid.ColumnDefinitions>
          <Label Grid.Row="1"
                 Grid.Column="0"
-                Grid.ColumnSpan="2"
-                Margin="4,8,4,0">
+                Grid.ColumnSpan="2">
             <TextBlock Text="{Binding DatabaseLabel}"
-                       FontFamily="{StaticResource MonoFontFamily}"
-                       FontSize="11"
-                       Foreground="{DynamicResource MutedForegroundBrush}"
-                       TextTrimming="CharacterEllipsis"/>
+                       TextWrapping="Wrap"/>
          </Label>
          <Label Grid.Row="0"
                 Grid.Column="0"
@@ -91,12 +77,11 @@
                       Visibility="{Binding DatabaseOpened, Converter={StaticResource BoolToVisibility}}"
                       IsEnabled="{Binding IsIdle}"/>
          <ProgressBar Grid.Row="2"
-                      Grid.Column="0"
-                      Grid.ColumnSpan="2"
-                      Margin="4,8,4,0"
-                      IsIndeterminate="True"
-                      Height="2"
-                      Visibility="{Binding IsBusy, Converter={StaticResource _booleanToVisibility}}"/>
+                     Grid.Column="0"
+                     Grid.ColumnSpan="2"
+                     IsIndeterminate="True"
+                     Height="6"
+                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
       </Grid>
    </Grid>
 </Window>

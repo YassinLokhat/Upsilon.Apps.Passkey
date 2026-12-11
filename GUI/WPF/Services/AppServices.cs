@@ -36,16 +36,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       public static IDialogService AsyncDialogs
          => SharedServices.Dialogs ?? throw new InvalidOperationException("No dialog service is registered.");
 
-      /// <summary>
-      /// Publishes the WPF dialog service as the shared one. Called once by the
-      /// composition root, before any window opens: until then the shared
-      /// commands (login menu, autosave prompt) find no dialog service and do
-      /// nothing. Explicit rather than left to this type's initializer, which
-      /// runs only on a first use nobody may make in time.
-      /// </summary>
-      public static void Install()
-         => _ = _shareDialogs(_dialogs);
-
       public static ISessionService Session
       {
          get => SharedServices.Session;

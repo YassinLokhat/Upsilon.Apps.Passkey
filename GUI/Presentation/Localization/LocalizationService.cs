@@ -16,7 +16,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
 
       /// <summary>
       /// Cultures with a satellite resource assembly. Order is display order in
-      /// User settings after <see cref="SystemCode"/>.
+      /// App Settings after <see cref="SystemCode"/>.
       /// </summary>
       public static IReadOnlyList<AppLanguage> Shipped { get; } =
       [
@@ -26,7 +26,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
 
       /// <summary>
       /// Language preferences the client knows how to apply. Order is display
-      /// order in User settings. <see cref="SystemCode"/> follows the OS UI
+      /// order in App Settings. <see cref="SystemCode"/> follows the OS UI
       /// language when we ship it; otherwise English.
       /// </summary>
       public static IReadOnlyList<AppLanguage> Supported =>
@@ -69,6 +69,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       }
 
       /// <summary>
+      /// User override when non-empty and a known preference; otherwise the
+      /// application preference. Result is still a preference
+      /// (<c>System</c>/<c>en</c>/<c>fr</c>, …), not a resolved culture.
+      /// </summary>
+      public static string ResolveEffectiveLanguageCode(string? appLanguage, string? userLanguageOverride)
+      {
+         if (!string.IsNullOrWhiteSpace(userLanguageOverride))
+         {
+            AppLanguage? match = Supported.FirstOrDefault(l =>
+               string.Equals(l.Code, userLanguageOverride, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+               return match.Code;
+            }
+         }
+
+         return GetLanguageOrDefault(appLanguage).Code;
+      }
+
+      /// <summary>
       /// Maps a preference to a shipped culture code.
       /// </summary>
       public static string ResolveCultureCode(string? preference)
@@ -86,16 +106,23 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       }
 
       /// <summary>
+      /// Applies <see cref="ResolveEffectiveLanguageCode"/> then the resolved culture.
+      /// </summary>
+      public static bool ApplyEffective(
+         string? appLanguage,
+         string? userLanguageOverride,
+         bool forceRefresh = false)
+         => Apply(ResolveEffectiveLanguageCode(appLanguage, userLanguageOverride), forceRefresh);
+
+      /// <summary>
       /// Picks the OS UI language when we ship it; otherwise English.
       /// </summary>
       public static string ResolveDefaultLanguageCode()
          => ResolveCultureCode(SystemCode);
 
       /// <summary>
-      /// Sets thread / default UI culture: <paramref name="languageCode"/> when it
-      /// is a known preference, else <see cref="SystemCode"/> (an empty vault
-      /// language follows Windows, like the login screen). When the culture
-      /// actually changes (or <paramref name="forceRefresh"/> is set), refreshes
+      /// Sets thread / default UI culture. When the culture actually changes (or
+      /// <paramref name="forceRefresh"/> is set), refreshes
       /// <see cref="LocalizationCatalog"/> bindings and raises <see cref="LanguageChanged"/>.
       /// </summary>
       /// <returns><see langword="true"/> when the culture code changed.</returns>

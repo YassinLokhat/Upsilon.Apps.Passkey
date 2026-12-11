@@ -25,10 +25,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _viewModel.InsertRequested += _viewModel_InsertRequested;
 
          Loaded += (s, e) => this.PostLoadSetup();
-         // A generated password is copied at once only while this window is
-         // the active one.
-         Activated += (s, e) => _viewModel.IsActive = true;
-         Deactivated += (s, e) => _viewModel.IsActive = false;
          Closed += (s, e) => _viewModel.Close();
       }
 

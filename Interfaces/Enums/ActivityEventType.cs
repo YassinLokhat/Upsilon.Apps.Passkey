@@ -35,12 +35,5 @@ namespace Upsilon.Apps.Passkey.Interfaces.Enums
 
       /// <summary>Integrity check failed on login (possible tampering).</summary>
       ActivityLogTampered,
-
-      /// <summary>
-      /// On login, the autosave entry could not be read with the session's keys
-      /// (sealed with other passkeys, or damaged); it was deleted, and its
-      /// unsaved changes are lost.
-      /// </summary>
-      AutoSaveDiscarded,
    }
 }

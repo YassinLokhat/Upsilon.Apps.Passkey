@@ -58,7 +58,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
                if (_service is not null)
                {
-                  if (Service.User.Settings.NumberOfOldPasswordToKeep > 0)
+                  if (Service.User.Settings.NumberOfOldPasswordToKeep != 0)
                   {
                      DateTime[] datesToRemove = [.. Passwords.Keys
                         .OrderBy(x => x)
@@ -99,18 +99,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
       int IAccount.PasswordUpdateReminderDelay
       {
          get => Host.Touch(PasswordUpdateReminderDelay);
-         set
-         {
-            ArgumentOutOfRangeException.ThrowIfNegative(value);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, IAccount.MaxPasswordUpdateReminderDelay);
-
-            PasswordUpdateReminderDelay = Host.AutoSave.UpdateValue(ItemId,
-               fieldName: nameof(PasswordUpdateReminderDelay),
-               needsReview: false,
-               oldValue: PasswordUpdateReminderDelay,
-               newValue: value,
-               readableValue: $"{value}");
-         }
+         set => PasswordUpdateReminderDelay = Host.AutoSave.UpdateValue(ItemId,
+            fieldName: nameof(PasswordUpdateReminderDelay),
+            needsReview: false,
+            oldValue: PasswordUpdateReminderDelay,
+            newValue: value,
+            readableValue: $"{value}");
       }
 
       AccountOption IAccount.Options
@@ -170,18 +164,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             // No reminder configured, or no dated history yet (e.g. a bad import
             // path that set Password without seeding Passwords): treat as fresh.
-            if (PasswordUpdateReminderDelay <= 0
-               || Passwords.Count == 0)
-            {
-               return false;
-            }
-
-            // AddMonths throws past DateTime.MaxValue: a far-future date in the
-            // history (clock change, crafted file) means "not due".
-            int months = Math.Min(PasswordUpdateReminderDelay, IAccount.MaxPasswordUpdateReminderDelay);
-            DateTime lastChange = Passwords.Keys.Max();
-            return lastChange <= DateTime.MaxValue.AddMonths(-months)
-               && DateTime.Now > lastChange.AddMonths(months);
+            return PasswordUpdateReminderDelay != 0
+               && Passwords.Count != 0 && DateTime.Now > Passwords.Keys.Max().AddMonths(PasswordUpdateReminderDelay);
          }
       }
 
@@ -208,7 +192,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      Password = Passwords.Count != 0 ? Passwords[Passwords.Keys.Max()].Reveal() : string.Empty;
                      break;
                   case nameof(PasswordUpdateReminderDelay):
-                     PasswordUpdateReminderDelay = Math.Clamp(change.NewValue.DeserializeTo<int>(Host.SerializationCenter), 0, IAccount.MaxPasswordUpdateReminderDelay);
+                     PasswordUpdateReminderDelay = change.NewValue.DeserializeTo<int>(Host.SerializationCenter);
                      break;
                   case nameof(Options):
                      Options = change.NewValue.DeserializeTo<AccountOption>(Host.SerializationCenter);

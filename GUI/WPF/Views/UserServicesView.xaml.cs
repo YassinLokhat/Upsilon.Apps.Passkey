@@ -8,8 +8,6 @@ using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Utils;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
-
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -24,7 +22,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed partial class UserServicesView : Window, IDisposable, ILanguageAware
    {
       private readonly UserServicesViewModel _viewModel;
-      private readonly HeldKeySelection _servicesHeldKeys;
       private readonly IDatabase _database;
       private bool _isClosing;
       private bool _forceClose;
@@ -49,7 +46,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _navigation.ItemRequested += _navigation_ItemRequested;
 
          DataContext = _viewModel = new($"{_session.User}");
-         _servicesHeldKeys = new HeldKeySelection(_services_LB, _showSelectedService);
          _viewModel.FiltersRefreshed += _viewModel_FiltersRefreshed;
          _viewModel.LanguageRefreshed += (_, _) => _refreshAlertsMenuFromSession();
          _viewModel.ThemeRefreshed += (_, _) => _refreshAlertsMenuFromSession();
@@ -73,52 +69,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _session.Alerts.NotifiedAlertsChanged += _alerts_NotifiedAlertsChanged;
          Loaded += _userServicesView_Loaded;
          Closing += _window_Closing;
-         SourceInitialized += (_, _) =>
-         {
-            if (PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
-            {
-               source.AddHook(_liveResizeHook);
-            }
-         };
-      }
-
-      private const int WM_ENTERSIZEMOVE = 0x0231;
-      private const int WM_EXITSIZEMOVE = 0x0232;
-
-      // True while the user drags a window edge (or moves the window).
-      private bool _liveResize;
-
-      private IntPtr _liveResizeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-      {
-         if (msg == WM_ENTERSIZEMOVE)
-         {
-            BeginLiveResize();
-         }
-         else if (msg == WM_EXITSIZEMOVE)
-         {
-            EndLiveResize();
-         }
-
-         return IntPtr.Zero;
-      }
-
-      /// <summary>
-      /// While a window edge is dragged, the side columns keep their width and only
-      /// the password core stretches: re-measuring every list row on each step is
-      /// what made resizing struggle. The columns take their proportional width once
-      /// the edge is released (<see cref="EndLiveResize"/>).
-      /// </summary>
-      internal void BeginLiveResize() => _liveResize = true;
-
-      internal void EndLiveResize()
-      {
-         if (!_liveResize)
-         {
-            return;
-         }
-
-         _liveResize = false;
-         _applyLayoutTokens(new Size(ActualWidth, ActualHeight));
       }
 
       private void _alerts_NotifiedAlertsChanged(object? sender, EventArgs e)
@@ -144,7 +94,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       private void _viewModel_FiltersRefreshed(object? sender, EventArgs e)
       {
-         _viewModel.ApplyAlerts(_notifiedAlerts());
          // Selection is owned by the VM; keep the service detail pane in sync.
          _service_SV.SetDataContext(_viewModel.SelectedService);
          if (_viewModel.SelectedService is not null)
@@ -154,16 +103,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       }
 
       private void _database_DatabaseClosed(object? sender, Interfaces.Events.LogoutEventArgs e)
-      {
-         // While the exit prompt is pending, its continuation ends the window
-         // once the prompt is gone: Closing refuses a DialogResult meanwhile.
-         if (Volatile.Read(ref _exitPromptActive))
-         {
-            return;
-         }
-
-         this.DatabaseClosed(_isClosing);
-      }
+          => this.DatabaseClosed(_isClosing);
 
       public void OnLanguageChanged()
          => this.ForwardToDataContext();
@@ -264,79 +204,55 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             return;
          }
 
-         if (!AppServices.OfflineLeakFilterUpdate.IsBusy)
+         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
+         if (!update.IsBusy)
          {
             return;
          }
 
-         // App exit path — prompt while the filter job is busy. The prompt is
-         // shown once Closing has returned: a modal opened here, or a Close()
-         // called here, leaves the window in its closing state, where the
-         // DialogResult set by an auto-logout is ignored and the vault stays
-         // on screen without a session.
+         // App exit path — prompt while the filter job is busy.
          e.Cancel = true;
-         Volatile.Write(ref _exitPromptActive, true);
-         _ = Dispatcher.BeginInvoke(_promptExitAsync);
-      }
-
-      private async void _promptExitAsync()
-      {
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         VaultExitDecision decision = VaultExitDecision.Stay;
+         _exitPromptActive = true;
 
          try
          {
-            decision = await VaultExitPrompt.ConfirmExitAsync(_database, AppServices.AsyncDialogs, () => update.IsBusy).ConfigureAwait(true);
+            if (!update.IsBusy)
+            {
+               _forceClose = true;
+               Close();
+               return;
+            }
+
+            MessageBoxResult result = _dialogs.Confirm(
+               Strings.Msg_OfflineLeakUpdateExitPrompt,
+               Strings.Title_OfflineLeakUpdateInProgress,
+               MessageBoxButton.YesNoCancel,
+               MessageBoxImage.Question);
+
+            switch (result)
+            {
+               case MessageBoxResult.Yes:
+                  update.ContinueThroughExit = true;
+                  update.SkipClosePrompt = true;
+                  _forceClose = true;
+                  Close();
+                  break;
+
+               case MessageBoxResult.No:
+                  update.Cancel();
+                  update.SkipClosePrompt = true;
+                  _forceClose = true;
+                  Close();
+                  break;
+
+               default:
+                  break;
+            }
          }
          finally
          {
-            Volatile.Write(ref _exitPromptActive, false);
+            _exitPromptActive = false;
          }
-
-         if (_isClosing || !IsLoaded)
-         {
-            return;
-         }
-
-         // DatabaseClosed is raised after the user is cleared and skipped while
-         // the prompt was pending: checking the user once the flag is down
-         // leaves no gap for a session that ended meanwhile.
-         if (_database.User is null)
-         {
-            decision = VaultExitDecision.SessionEnded;
-         }
-
-         switch (decision)
-         {
-            case VaultExitDecision.SessionEnded:
-               DialogResult = true;
-               break;
-
-            case VaultExitDecision.ExitContinueUpdate:
-               update.ContinueThroughExit = true;
-               update.SkipClosePrompt = true;
-               _exit();
-               break;
-
-            case VaultExitDecision.ExitCancelUpdate:
-               update.Cancel();
-               update.SkipClosePrompt = true;
-               _exit();
-               break;
-
-            case VaultExitDecision.Exit:
-               _exit();
-               break;
-
-            default:
-               break;
-         }
-      }
-
-      private void _exit()
-      {
-         _forceClose = true;
-         Close();
       }
 
       private void _window_Closed(object sender, EventArgs e)
@@ -357,7 +273,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          // Drop any PasswordBox / history plaintext before tearing down the session.
          _service_SV.SetDataContext(null);
 
-         // Dispose the VM before EndSession: Apply(Windows language/theme) would
+         // Dispose the VM before EndSession: Apply(app language/theme) would
          // otherwise raise LanguageRefreshed/ThemeRefreshed and try to reorder
          // the alerts MenuItems on an already-unloaded window.
          _viewModel.Dispose();
@@ -373,41 +289,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
 
          _session.User?.Shake();
-
-         // A held arrow key: the list follows every step, the service is shown
-         // for the row the keys stop on.
-         if (_servicesHeldKeys.Defer())
-         {
-            return;
-         }
-
-         // The list's own selection (what was just clicked), not the view model's
-         // copy, which a binding may not have caught up with yet.
-         _service_SV.SetDataContext(_services_LB.SelectedItem as ServiceViewModel, ContentTransition.Direction(_services_LB, e));
-      }
-
-      private bool _showSelectedService()
-      {
-         if (_isClosing)
-         {
-            return true;
-         }
-
-         if (this.GetIsBusy())
-         {
-            return false;
-         }
-
-         ServiceViewModel? selected = _services_LB.SelectedItem as ServiceViewModel;
-         if (ReferenceEquals(_service_SV.DataContext, selected))
-         {
-            return true;
-         }
-
-         int from = _services_LB.Items.IndexOf(_service_SV.DataContext);
-         int to = _services_LB.Items.IndexOf(selected);
-         _service_SV.SetDataContext(selected, from < 0 || to < 0 ? 0 : Math.Sign(to - from));
-         return true;
+         _service_SV.SetDataContext(_viewModel.SelectedService);
       }
 
       private async void _save()
@@ -481,150 +363,16 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
 
          AlertSummary summary = AlertSummary.From(alerts);
-         _viewModel.ApplyAlertSummary(summary);
-         _viewModel.ApplyAlerts(alerts);
-         _viewModel.AlertCount = summary.TotalCount;
 
-         int Count(AlertGroup group) => summary[group].Count;
-         IAlert[] Kind(params string[] kinds) => [.. alerts.Where(x => kinds.Contains(x.Kind))];
+         _viewModel.ApplyAlertSummary(summary);
 
          _alerts_MI.Visibility = summary.TotalCount != 0 ? Visibility.Visible : Visibility.Collapsed;
+         _alerts_MI.Items.Clear();
          foreach (AlertGroupSummary group in summary.OrderedGroups)
          {
-            _menuItemFor(group.Group).Visibility = group.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
-         }
-
-         // Plain-language subtitles, from the broker's own payloads.
-         _leakedPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.PasswordLeaked));
-         _weakPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.WeakAccountPassword));
-         _duplicatedPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.DuplicatedPasswords));
-         _expiredPasswordAlerts_MI.Tag = _viewModel.ServiceNamesFor(Kind(AlertKinds.PasswordUpdateReminder));
-         _activityAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertActivitySub), Count(AlertGroup.ActivityReview));
-         _securitySettingsAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertSettingsSub), Count(AlertGroup.SecuritySettings));
-         _passkeyQualityAlerts_MI.Tag = Strings.FormatCount(nameof(Strings.Msg_AlertPasskeySub), Count(AlertGroup.PasskeyQuality));
-
-         (MenuItem, AlertSeverity, int) Entry(AlertGroup group)
-            => (_menuItemFor(group), summary[group].Severity, summary[group].Count);
-
-         _rebuildAlertsMenu(
-            summary.TotalCount,
-            [
-               (Strings.Label_AlertGroupVault,
-               [
-                  Entry(AlertGroup.PasskeyQuality),
-                  Entry(AlertGroup.SecuritySettings),
-               ]),
-               (Strings.Label_AlertGroupPasswords,
-               [
-                  Entry(AlertGroup.LeakedPasswords),
-                  Entry(AlertGroup.WeakPasswords),
-                  Entry(AlertGroup.DuplicatedPasswords),
-                  Entry(AlertGroup.ExpiredPasswords),
-               ]),
-               (Strings.Label_AlertGroupActivity,
-               [
-                  Entry(AlertGroup.ActivityReview),
-               ]),
-            ]);
-      }
-
-      /// <summary>
-      /// Rebuilds the alerts dropdown: a title row ("20 alerts" + legend), then one
-      /// group per area (vault protection, passwords, activity). Inside a group,
-      /// critical first, then warning, then info. Hidden kinds stay at the end.
-      /// </summary>
-      private void _rebuildAlertsMenu(
-         int total,
-         (string Group, (MenuItem Item, AlertSeverity Severity, int Count)[] Entries)[] groups)
-      {
-         _alerts_MI.Items.Clear();
-
-         _ = _alerts_MI.Items.Add(new MenuItem
-         {
-            Style = (Style)FindResource("AlertMenuTitle"),
-            Header = Strings.FormatCount(nameof(Strings.Msg_AlertTotal), total),
-         });
-
-         foreach ((string group, (MenuItem Item, AlertSeverity Severity, int Count)[] entries) in groups)
-         {
-            if (entries.Any(static e => e.Count > 0))
-            {
-               _ = _alerts_MI.Items.Add(new MenuItem
-               {
-                  Style = (Style)FindResource("AlertGroupHeader"),
-                  Header = group,
-               });
-            }
-
-            foreach (MenuItem item in entries
-               .Where(static e => e.Count > 0)
-               .OrderByDescending(static e => e.Severity)
-               .Select(static e => e.Item))
-            {
-               _ = _alerts_MI.Items.Add(item);
-            }
-         }
-
-         foreach (MenuItem item in groups
-            .SelectMany(static g => g.Entries)
-            .Where(static e => e.Count == 0)
-            .Select(static e => e.Item))
-         {
+            MenuItem item = _menuItemFor(group.Group);
+            item.Visibility = group.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
             _ = _alerts_MI.Items.Add(item);
-         }
-      }
-
-      /// <summary>
-      /// Layout tokens follow the window: columns grow with the width (with min /
-      /// max), padding between layers tightens and the right-hand shortcut chips
-      /// drop on short or narrow windows.
-      /// </summary>
-      private void _window_SizeChanged(object sender, SizeChangedEventArgs e) => _applyLayoutTokens(e.NewSize);
-
-      private void _applyLayoutTokens(Size size)
-      {
-         const double coreMaxWidth = 900;
-         const double fixedChrome = 150;
-
-         double width = size.Width;
-         bool compact = width < 1400 || size.Height < 800;
-
-         double services = Math.Clamp(width * 0.142, 180, 280);
-         double accounts = Math.Clamp(width * 0.136, 170, 260);
-
-         // The account column grows with the window; past the point where the
-         // password core would exceed coreMaxWidth, it takes the extra width so
-         // the core never turns into a vast empty panel.
-         double accountColumn = Math.Max(
-            Math.Clamp(width * 0.236, 300, 460),
-            width - services - accounts - fixedChrome - coreMaxWidth);
-
-         // The widths change on every resize step: bound directly, they update only
-         // their own columns, and not at all while an edge is being dragged.
-         if (!_liveResize)
-         {
-            VaultLayout.Current.Set(services, accounts, accountColumn);
-         }
-
-         // Window resources make WPF walk the whole window to find their users, so
-         // these are written only when they change (at the compact threshold).
-         _setToken("BodyMargin", compact ? new Thickness(8, 12, 8, 8) : new Thickness(16, 20, 16, 12));
-         _setToken("LayerHeaderPadding", compact ? new Thickness(10, 14, 10, 6) : new Thickness(14, 20, 14, 12));
-         _setToken("LayerInset", compact ? new Thickness(8, 14, 8, 8) : new Thickness(14, 22, 14, 14));
-         _setToken("ColumnPadding", compact ? new Thickness(8, 8, 8, 8) : new Thickness(10, 12, 10, 12));
-         _setToken("CorePadding", compact ? new Thickness(14, 16, 14, 8) : new Thickness(20, 24, 20, 16));
-         _setToken("CoreGap", compact ? new Thickness(0, 8, 0, 0) : new Thickness(0, 18, 0, 0));
-         _setToken("CoreCaptionGap", compact ? new Thickness(0, 8, 0, 4) : new Thickness(0, 18, 0, 6));
-         _setToken("CoreButtonHeight", compact ? 34d : 38d);
-         _setToken("RightChipVisibility", width >= 1500 ? Visibility.Visible : Visibility.Collapsed);
-         _setToken("CoreChipVisibility", width >= 1400 ? Visibility.Visible : Visibility.Collapsed);
-      }
-
-      private void _setToken(string key, object value)
-      {
-         if (!Equals(Resources[key], value))
-         {
-            Resources[key] = value;
          }
       }
 
@@ -725,12 +473,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
-      /// <summary>
-      /// The vault layer's info button shows the user Id as a tooltip and copies
-      /// it on click (it used to be the frame header, copied on right-click).
-      /// </summary>
-      private void _copyUserId_Click(object sender, RoutedEventArgs e)
+      private void _userServicesView_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
       {
+         string sourceText = (e.OriginalSource as TextBlock)?.Text ?? string.Empty;
+
+         if (sourceText != _userServices_GB.Header.ToString())
+         {
+            return;
+         }
+
          string? itemId = AppServices.Session.User?.ItemId;
 
          if (itemId is null)

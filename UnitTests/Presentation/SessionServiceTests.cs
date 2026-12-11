@@ -83,13 +83,11 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void ThemeCode_KnownOrSystem()
+      public void ResolveEffective_UserOverrideWins()
       {
-         _ = ThemePreferences.GetCodeOrDefault("dark").Should().Be(ThemePreferences.DarkCode);
-         _ = ThemePreferences.GetCodeOrDefault(" LIGHT ").Should().Be(ThemePreferences.LightCode);
-         _ = ThemePreferences.GetCodeOrDefault(string.Empty).Should().Be(ThemePreferences.SystemCode, "a vault without a theme of its own follows Windows");
-         _ = ThemePreferences.GetCodeOrDefault("bogus").Should().Be(ThemePreferences.SystemCode);
-         _ = ThemePreferences.GetOptionOrDefault(" dark ").Code.Should().Be(ThemePreferences.DarkCode);
+         _ = ThemePreferences.ResolveEffective("dark", null).Should().Be(ThemePreferences.DarkCode);
+         _ = ThemePreferences.ResolveEffective(ThemePreferences.DarkCode, " LIGHT ").Should().Be(ThemePreferences.LightCode);
+         _ = ThemePreferences.ResolveEffective("bogus", "bogus").Should().Be(ThemePreferences.SystemCode);
       }
 
       [TestMethod]

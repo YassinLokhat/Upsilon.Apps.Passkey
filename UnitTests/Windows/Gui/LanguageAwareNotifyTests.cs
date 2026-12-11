@@ -48,7 +48,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
             LanguageAwareNotify.Notify(window);
 
             _ = vm.Title.Should().NotBe(english);
-            _ = vm.Languages[0].NativeName.Should().Be(Strings.EnumValue_Theme_System);
+            _ = vm.Languages[0].NativeName.Should().Be(Strings.Label_UseAppLanguage);
          }
          finally
          {

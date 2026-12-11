@@ -202,63 +202,22 @@ namespace Upsilon.Apps.Passkey.Utils
       }
 
       /// <summary>
-      /// Checks <paramref name="password"/> against the offline Bloom filter only:
-      /// nothing is sent to the network, not even a hash prefix. Null when no
-      /// filter is attached.
-      /// </summary>
-      public bool? PasswordLeakedOffline(string password)
-      {
-         ArgumentNullException.ThrowIfNull(password);
-
-         bool? hit = _queryLocalFilter(password);
-         if (hit.HasValue)
-         {
-            System.Diagnostics.Trace.TraceInformation(
-               hit.Value
-                  ? "Offline leak check: offline Bloom reported a possible hit (treated as leaked)."
-                  : "Offline leak check: offline Bloom miss (not leaked).");
-         }
-
-         return hit;
-      }
-
-      /// <summary>
       /// Offline Bloom after HIBP/XON failed. Null when no filter is attached.
       /// </summary>
       private bool? _tryLocalBloom(string password)
       {
-         bool? hit = _queryLocalFilter(password);
-         if (hit.HasValue)
-         {
-            System.Diagnostics.Trace.TraceWarning(
-               hit.Value
-                  ? "Password leak check: HIBP and XposedOrNot unreachable; offline Bloom reported a possible hit (treated as leaked)."
-                  : "Password leak check: HIBP and XposedOrNot unreachable; offline Bloom miss (not leaked).");
-         }
-
-         return hit;
-      }
-
-      /// <summary>
-      /// Reads the attached filter once. A reload on another thread may swap and
-      /// dispose it meanwhile, which reads as "no filter attached".
-      /// </summary>
-      private bool? _queryLocalFilter(string password)
-      {
-         ILocalLeakFilter? filter = Volatile.Read(ref _localFilter);
+         ILocalLeakFilter? filter = _localFilter;
          if (filter is null)
          {
             return null;
          }
 
-         try
-         {
-            return filter.MightContain(NtlmHash.Hash(password));
-         }
-         catch (ObjectDisposedException)
-         {
-            return null;
-         }
+         bool hit = filter.MightContain(NtlmHash.Hash(password));
+         System.Diagnostics.Trace.TraceWarning(
+            hit
+               ? "Password leak check: HIBP and XposedOrNot unreachable; offline Bloom reported a possible hit (treated as leaked)."
+               : "Password leak check: HIBP and XposedOrNot unreachable; offline Bloom miss (not leaked).");
+         return hit;
       }
 
       /// <summary>

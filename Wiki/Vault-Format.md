@@ -73,7 +73,6 @@ GZip decompression uses a bounded copy; oversize or unexpected vault layout rais
 
 * File access is serialized through a re-entrant lock (`FileLocker`) so a save cannot collide with the session-timeout timer.
 * Each entry update builds a complete replacement archive in memory, writes it to a sibling temp file (flushed with write-through), then `File.Move(overwrite)` swaps it onto the `.pku` path. Readers see either the previous intact archive or the new one — never a torn `ZipArchiveMode.Update` rewrite, and never trailing garbage when the archive shrinks. If the move still fails after retries, Save fails and the complete `.tmp` sibling is kept for recovery (no in-place rewrite of the live `.pku`).
-* `Save` writes the `header` and the `database` and removes the `autosave` entry in **one** replace: after a crash the file holds either the previous `database` with its `autosave`, or the new one without any, never a `database` next to an `autosave` sealed with other passkeys. New passkeys take effect in the session only once that replace succeeds: a `Save` that fails before the replace keeps the current keys and the unsaved changes. Known limit: when the file cannot be reopened right after a successful replace, `Save` still throws although the file now holds the new passkeys and no `autosave`.
 * The session handle is released only for that replace and reacquired immediately afterwards. Outside that window the handle stays open with `FileShare.Read | FileShare.Delete`: other processes may read the file, but not write it. A sibling `<vault>.pku.lock` (`FileShare.None`) enforces the single-writer rule on Linux as well. `Delete` is required so the atomic `File.Move(overwrite)` can swap the sibling temp file into place.
 
 ### Deferred persistence
@@ -88,18 +87,12 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 | Value | Meaning |
 | ----- | ------- |
-| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database` and drop the autosave entry in the same replace (a failed or interrupted save keeps the entry) |
+| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database`, drop the autosave entry |
 | `MergeWithoutSavingAndKeepAutoSaveFile` | Load autosave in memory, keep the ZIP entry |
 | `DontMergeAndRemoveAutoSaveFile` | Discard unsaved work and drop autosave |
 | `DontMergeAndKeepAutoSaveFile` | Ignore for now, keep the entry |
 
 `Undefined` is the default before the handler chooses. The GUI should always set an explicit behaviour.
-
-An `autosave` entry the session cannot read is deleted at login instead: a damaged one, one sealed with other passkeys (an earlier version could leave one when it was interrupted while saving new passkeys), or one in a form this version does not read (written by a newer version). `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity, written to the file before the entry is deleted, records that its unsaved changes are lost.
-
-**Ids shared by older vaults:** services and accounts used to take an id hashed from the service name, or from the account label and identifiers, so two items made alike could share one. Login gives every later holder an id derived from the shared one, before the autosave is replayed and again after each replayed change. The same vault always gets the same ids, so the changes kept in its autosave still find their item. The next `Save()` writes the new ids; activities already logged keep the shared one.
-
-**Older clients and the autosave:** a saved `database` with a setting an older Core does not know (such as `ISettings.Accent`) still opens there; the field is ignored. A pending `autosave` is stricter: Core 2.0.0 refuses a settings change it does not know, so merging an autosave that holds an `Accent` change (an accent picked, then the process killed before `Save()`) throws `InvalidDataException` ("FieldName not valid") at login. Open the vault once with a current client to merge or discard that autosave first.
 
 ## Related offline format (not part of `.pku`)
 

@@ -80,7 +80,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
       {
       }
 
-      public void ApplySessionAppearance(bool forceRefresh = false)
+      public void ApplySessionTheme()
       {
       }
    }

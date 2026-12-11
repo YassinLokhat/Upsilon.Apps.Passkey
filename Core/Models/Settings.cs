@@ -19,19 +19,19 @@ namespace Upsilon.Apps.Passkey.Core.Models
       int ISettings.LogoutTimeout
       {
          get => _read(LogoutTimeout);
-         set => LogoutTimeout = _write(nameof(LogoutTimeout), needsReview: false, LogoutTimeout, _checked(value, ISettings.MaxLogoutTimeout), $"{value}");
+         set => LogoutTimeout = _write(nameof(LogoutTimeout), needsReview: false, LogoutTimeout, value, $"{value}");
       }
 
       int ISettings.CleaningClipboardTimeout
       {
          get => _read(CleaningClipboardTimeout);
-         set => CleaningClipboardTimeout = _write(nameof(CleaningClipboardTimeout), needsReview: false, CleaningClipboardTimeout, _checked(value, ISettings.MaxCleaningClipboardTimeout), $"{value}");
+         set => CleaningClipboardTimeout = _write(nameof(CleaningClipboardTimeout), needsReview: false, CleaningClipboardTimeout, value, $"{value}");
       }
 
       int ISettings.ShowPasswordDelay
       {
          get => _read(ShowPasswordDelay);
-         set => ShowPasswordDelay = _write(nameof(ShowPasswordDelay), needsReview: false, ShowPasswordDelay, _checked(value, ISettings.MaxShowPasswordDelay), $"{value}");
+         set => ShowPasswordDelay = _write(nameof(ShowPasswordDelay), needsReview: false, ShowPasswordDelay, value, $"{value}");
       }
 
       int ISettings.NumberOfOldPasswordToKeep
@@ -39,9 +39,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => _read(NumberOfOldPasswordToKeep);
          set
          {
-            NumberOfOldPasswordToKeep = _write(nameof(NumberOfOldPasswordToKeep), needsReview: true, NumberOfOldPasswordToKeep, _checked(value, ISettings.MaxNumberOfOldPasswordToKeep), $"{value}");
+            NumberOfOldPasswordToKeep = _write(nameof(NumberOfOldPasswordToKeep), needsReview: true, NumberOfOldPasswordToKeep, value, $"{value}");
 
-            if (NumberOfOldPasswordToKeep > 0)
+            if (NumberOfOldPasswordToKeep != 0)
             {
                _trimOldPasswords();
             }
@@ -53,7 +53,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => _read(NumberOfMonthActivitiesToKeep);
          set
          {
-            NumberOfMonthActivitiesToKeep = _write(nameof(NumberOfMonthActivitiesToKeep), needsReview: true, NumberOfMonthActivitiesToKeep, _checked(value, ISettings.MaxNumberOfMonthActivitiesToKeep), $"{value}");
+            NumberOfMonthActivitiesToKeep = _write(nameof(NumberOfMonthActivitiesToKeep), needsReview: true, NumberOfMonthActivitiesToKeep, value, $"{value}");
             _host.PersistActivityLog(rebuildStringActivities: true);
          }
       }
@@ -76,12 +76,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
          set => Theme = _write(nameof(Theme), needsReview: false, Theme, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
       }
 
-      string ISettings.Accent
-      {
-         get => _read(Accent);
-         set => Accent = _write(nameof(Accent), needsReview: false, Accent, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
-      }
-
       #endregion
 
       internal User User
@@ -97,53 +91,34 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public int NumberOfMonthActivitiesToKeep { get; set; }
       public AlertKindList AlertsToNotify { get; set; } = AlertKindList.Default;
 
-      /// <summary>Empty = the client's default language (the one shown with no vault open).</summary>
+      /// <summary>Empty = use application <c>config.json</c> language.</summary>
       public string Language { get; set; } = string.Empty;
 
-      /// <summary>Empty = the client's default theme (the one shown with no vault open).</summary>
+      /// <summary>Empty = use application <c>config.json</c> theme.</summary>
       public string Theme { get; set; } = string.Empty;
 
-      /// <summary>Empty = the client's default accent color (the one shown with no vault open).</summary>
-      public string Accent { get; set; } = string.Empty;
-
       /// <summary>
-      /// Brings every numeric setting back within its bounds: a negative value
-      /// turns the feature off, a value above its bound takes the bound. The
-      /// serializer fills the public properties directly, so a vault written by
-      /// another build or by hand can hold any value.
-      /// </summary>
-      internal void Normalize()
-      {
-         LogoutTimeout = Math.Clamp(LogoutTimeout, 0, ISettings.MaxLogoutTimeout);
-         CleaningClipboardTimeout = Math.Clamp(CleaningClipboardTimeout, 0, ISettings.MaxCleaningClipboardTimeout);
-         ShowPasswordDelay = Math.Clamp(ShowPasswordDelay, 0, ISettings.MaxShowPasswordDelay);
-         NumberOfOldPasswordToKeep = Math.Clamp(NumberOfOldPasswordToKeep, 0, ISettings.MaxNumberOfOldPasswordToKeep);
-         NumberOfMonthActivitiesToKeep = Math.Clamp(NumberOfMonthActivitiesToKeep, 0, ISettings.MaxNumberOfMonthActivitiesToKeep);
-      }
-
-      /// <summary>
-      /// Replays an autosaved settings change (merge on reopen), numeric values
-      /// brought within their bounds. Returns <see langword="false"/> when
-      /// <paramref name="fieldName"/> is not a setting.
+      /// Replays an autosaved settings change (merge on reopen). Returns
+      /// <see langword="false"/> when <paramref name="fieldName"/> is not a setting.
       /// </summary>
       internal bool TryApplyChange(string fieldName, string newValue, ISerializationCenter serializationCenter)
       {
          switch (fieldName)
          {
             case nameof(LogoutTimeout):
-               LogoutTimeout = Math.Clamp(newValue.DeserializeTo<int>(serializationCenter), 0, ISettings.MaxLogoutTimeout);
+               LogoutTimeout = newValue.DeserializeTo<int>(serializationCenter);
                return true;
             case nameof(CleaningClipboardTimeout):
-               CleaningClipboardTimeout = Math.Clamp(newValue.DeserializeTo<int>(serializationCenter), 0, ISettings.MaxCleaningClipboardTimeout);
+               CleaningClipboardTimeout = newValue.DeserializeTo<int>(serializationCenter);
                return true;
             case nameof(ShowPasswordDelay):
-               ShowPasswordDelay = Math.Clamp(newValue.DeserializeTo<int>(serializationCenter), 0, ISettings.MaxShowPasswordDelay);
+               ShowPasswordDelay = newValue.DeserializeTo<int>(serializationCenter);
                return true;
             case nameof(NumberOfOldPasswordToKeep):
-               NumberOfOldPasswordToKeep = Math.Clamp(newValue.DeserializeTo<int>(serializationCenter), 0, ISettings.MaxNumberOfOldPasswordToKeep);
+               NumberOfOldPasswordToKeep = newValue.DeserializeTo<int>(serializationCenter);
                return true;
             case nameof(NumberOfMonthActivitiesToKeep):
-               NumberOfMonthActivitiesToKeep = Math.Clamp(newValue.DeserializeTo<int>(serializationCenter), 0, ISettings.MaxNumberOfMonthActivitiesToKeep);
+               NumberOfMonthActivitiesToKeep = newValue.DeserializeTo<int>(serializationCenter);
                return true;
             case nameof(AlertsToNotify):
                AlertsToNotify = newValue.DeserializeTo<AlertKindList>(serializationCenter);
@@ -154,26 +129,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
             case nameof(Theme):
                Theme = newValue.DeserializeTo<string>(serializationCenter);
                return true;
-            case nameof(Accent):
-               Accent = newValue.DeserializeTo<string>(serializationCenter);
-               return true;
             default:
                return false;
          }
       }
 
       private IUserHost _host => User.Host;
-
-      /// <summary>
-      /// Returns <paramref name="value"/>; throws when it is negative or above
-      /// <paramref name="max"/>, before anything is recorded.
-      /// </summary>
-      private static int _checked(int value, int max)
-      {
-         ArgumentOutOfRangeException.ThrowIfNegative(value);
-         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, max);
-         return value;
-      }
 
       /// <summary>Marks vault activity and returns <paramref name="value"/>.</summary>
       private T _read<T>(T value) => _host.Touch(value);

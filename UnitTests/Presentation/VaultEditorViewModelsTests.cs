@@ -293,7 +293,7 @@ namespace UnitTests.Presentation
       {
          IService service = _user.AddService("Shop");
          _database!.Save();
-         using ServiceViewModel vm = new(service);
+         ServiceViewModel vm = new(service);
          List<string?> changed = [];
          vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -338,7 +338,7 @@ namespace UnitTests.Presentation
       public async Task Case07_OpenUrl_FollowsTheSchemePolicy()
       {
          IService service = _user.AddService("Web");
-         using ServiceViewModel vm = new(service);
+         ServiceViewModel vm = new(service);
          AsyncRelayCommand open = (AsyncRelayCommand)vm.OpenUrlCommand;
 
          await open.ExecuteAsync(null);
@@ -377,7 +377,7 @@ namespace UnitTests.Presentation
          IService service = _user.AddService("Social");
          IAccount alpha = service.AddAccount("Alpha", UnitTestsHelper.Ids("alpha@test"), "a");
          _ = service.AddAccount("Beta", UnitTestsHelper.Ids("beta"), "b");
-         using ServiceViewModel vm = new(service);
+         ServiceViewModel vm = new(service);
          vm.ApplyFilters(string.Empty, string.Empty, false, IdentifierViewModel.AllIdentifierType);
          _ = vm.Accounts.Should().HaveCount(2);
          _ = vm.SelectedAccount.Should().Be(vm.Accounts[0]);
@@ -444,69 +444,6 @@ namespace UnitTests.Presentation
 
          AppServices.Dialogs = null;
          _ = (await vm.AddAccountAsync()).Should().BeNull();
-      }
-
-      [TestMethod]
-      /*
-       * Moving an account while a filter hides others keeps the hidden ones in
-       * the service, at their place; a list out of step with the service
-       * moves nothing.
-      */
-      public void Case09_MoveAccount_UnderAFilter_KeepsTheHiddenAccounts()
-      {
-         IService service = _user.AddService("Filtered");
-         IAccount alpha = service.AddAccount("Alpha", UnitTestsHelper.Ids("alpha@test"), "a");
-         IAccount beta = service.AddAccount("Beta", UnitTestsHelper.Ids("beta@test"), "b");
-         IAccount gamma = service.AddAccount("Gamma", UnitTestsHelper.Ids("gamma@test"), "c");
-         alpha.Notes = "pinned";
-         gamma.Notes = "pinned";
-         using ServiceViewModel vm = new(service);
-         vm.ApplyFilters(string.Empty, "pinned", false, IdentifierViewModel.AllIdentifierType);
-         _ = vm.Accounts.Select(a => a.Account).Should().Equal(alpha, gamma);
-
-         _ = vm.MoveAccount(1, 0).Should().BeTrue();
-
-         _ = vm.Accounts.Select(a => a.Account).Should().Equal(gamma, alpha);
-         _ = service.Accounts.Should().Equal(gamma, beta, alpha);
-
-         _ = vm.MoveAccount(5, 0).Should().BeFalse("the old index is out of the list");
-         _ = vm.MoveAccount(-1, 0).Should().BeFalse();
-
-         // An account deleted behind the view model: the list no longer matches.
-         service.DeleteAccount(alpha);
-         _ = vm.MoveAccount(0, 1).Should().BeFalse();
-         _ = service.Accounts.Should().Equal(gamma, beta);
-         _ = vm.Accounts.Select(a => a.Account).Should().Equal(gamma, alpha);
-      }
-
-      [TestMethod]
-      /*
-       * The reminder delay stays within its bounds: a value above the bound takes
-       * the bound, a negative one turns the reminder off. When the bound leaves
-       * the stored value as it was, the property is still raised so the view
-       * shows the bound rather than what was typed.
-      */
-      public void Case10_RemindPasswordUpdateDelay_StaysWithinBounds()
-      {
-         IService service = _user.AddService("Bounds");
-         IAccount account = service.AddAccount("Work", UnitTestsHelper.Ids("bounds@test"), "pw-1");
-
-         using AccountViewModel vm = new(account);
-         List<string?> changed = [];
-         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-
-         vm.RemindPasswordUpdateDelay = IAccount.MaxPasswordUpdateReminderDelay + 1;
-         _ = account.PasswordUpdateReminderDelay.Should().Be(IAccount.MaxPasswordUpdateReminderDelay);
-         _ = vm.RemindPasswordUpdate.Should().BeTrue();
-
-         changed.Clear();
-         vm.RemindPasswordUpdateDelay = int.MaxValue;
-         _ = account.PasswordUpdateReminderDelay.Should().Be(IAccount.MaxPasswordUpdateReminderDelay);
-         _ = changed.Should().Contain(nameof(vm.RemindPasswordUpdateDelay));
-
-         vm.RemindPasswordUpdateDelay = -4;
-         _ = account.PasswordUpdateReminderDelay.Should().Be(0);
-         _ = vm.RemindPasswordUpdate.Should().BeFalse();
       }
 
       private sealed class RecordingLauncher : ILauncher

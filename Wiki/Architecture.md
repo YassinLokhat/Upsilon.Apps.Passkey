@@ -1,6 +1,6 @@
 # Architecture
 
-Upsilon.Apps.Passkey is four layers and two solution files. The only **OS-specific** dependency the host must supply is `IClipboardManager`. In-memory secret wrapping is injected as `ISecretMemoryProtector` (Utils ships a default). File I/O lives in Core (BCL). HTTP leak checks (on by default, turned off per account) and the optional offline HIBP Bloom filter live in Utils (`PasswordFactory`, `Utils/LeakFilter/`). Those are not injected ports. **Core references Interfaces only** — it never takes a ProjectReference to Utils; the host (WPF, tests, or your app) composes the defaults.
+Upsilon.Apps.Passkey is four layers and two solution files. The only **OS-specific** dependency the host must supply is `IClipboardManager`. In-memory secret wrapping is injected as `ISecretMemoryProtector` (Utils ships a default). File I/O lives in Core (BCL). Opt-in HTTP leak checks and the optional offline HIBP Bloom filter live in Utils (`PasswordFactory`, `Utils/LeakFilter/`). Those are not injected ports. **Core references Interfaces only** — it never takes a ProjectReference to Utils; the host (WPF, tests, or your app) composes the defaults.
 
 ## Repository layout
 
@@ -47,7 +47,7 @@ flowchart LR
   ISecretMemoryProtector --> IProtectedSecret
 ```
 
-`IUser`, `IService`, and `IAccount` implement `IItem` (`ItemId`: unique in the vault and kept for the item's life, random for services and accounts; `HasChanged()`; back-reference to `IDatabase`). Account logins are typed `IIdentifier` values (`IdentifierType` + `Value`), not bare strings. `IDatabase` implements `IDisposable`: `Dispose()` closes the session the same way as `Close()`.
+`IUser`, `IService`, and `IAccount` implement `IItem` (stable `ItemId`, `HasChanged()`, back-reference to `IDatabase`). Account logins are typed `IIdentifier` values (`IdentifierType` + `Value`), not bare strings. `IDatabase` implements `IDisposable`: `Dispose()` closes the session the same way as `Close()`.
 
 ## Class diagram
 
@@ -184,7 +184,6 @@ classDiagram
             +FollowAppCode string$
             +string Language
             +string Theme
-            +string Accent
         }
 
         class IEditHistory {

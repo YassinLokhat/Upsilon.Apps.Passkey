@@ -243,7 +243,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          UiThread.Post(() =>
          {
             _applySessionLanguage();
-            _applySessionAppearance();
+            _applySessionTheme();
             SessionChanged?.Invoke(this, EventArgs.Empty);
          });
       }
@@ -279,10 +279,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             AppServices.Log.Info("Session ended.");
             UiThread.Post(() =>
             {
-               // Back to the login screen's look: Windows' language (English when
-               // it is not shipped) and theme, with the default accent.
-               _ = LocalizationService.Apply(LocalizationService.SystemCode);
-               AppServices.Theme?.Apply(ThemePreferences.SystemCode, AccentPreferences.DefaultCode);
+               AppSettings? settings = AppServices.Settings?.Current;
+               _ = LocalizationService.Apply(settings?.Language);
+               AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(settings?.Theme, null));
                SessionChanged?.Invoke(this, EventArgs.Empty);
             });
          }
@@ -320,8 +319,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public void ApplySessionLanguage()
          => _applySessionLanguage();
 
-      public void ApplySessionAppearance(bool forceRefresh = false)
-         => _applySessionAppearance(forceRefresh);
+      public void ApplySessionTheme()
+         => _applySessionTheme();
 
       public void Dispose()
       {
@@ -338,13 +337,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       }
 
       private void _applySessionLanguage()
-         => _ = LocalizationService.Apply(User?.Settings.Language);
+      {
+         _ = LocalizationService.ApplyEffective(
+            AppServices.Settings?.Current.Language,
+            User?.Settings.Language);
+      }
 
-      private void _applySessionAppearance(bool forceRefresh = false)
-         => AppServices.Theme?.Apply(
-            ThemePreferences.GetCodeOrDefault(User?.Settings.Theme),
-            AccentPreferences.GetCodeOrDefault(User?.Settings.Accent),
-            forceRefresh);
+      private void _applySessionTheme()
+      {
+         AppServices.Theme?.Apply(ThemePreferences.ResolveEffective(
+            AppServices.Settings?.Current.Theme,
+            User?.Settings.Theme));
+      }
 
       private void _attachClipboard()
       {
