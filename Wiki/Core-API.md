@@ -40,8 +40,8 @@ Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `
 | `SessionLeftTime` | Seconds remaining before auto-logout; `null` when logged out |
 | `Activities` / `CoreAlerts` | Current audit trail and computed alerts |
 | `SecretMemoryProtector` | Injected at Create/Open; wraps account passwords, passkeys, and the RSA private key as `IProtectedSecret` |
-| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** |
-| `Save` / `SaveAsync` | Persist the logged-in user. Throws `NullValueException` if not logged in. Clears autosave. |
+| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
+| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A failed Save (for example an `IOException`) keeps the session's keys and unsaved changes. |
 | `Delete` | Delete the vault file. Requires login. |
 | `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. |
 | `HasChanged(itemId)` / `HasChanged(itemId, fieldName)` | Dirty tracking for UI |
@@ -97,7 +97,7 @@ IEnumerable<IIdentifier> Identifiers { get; set; }
 IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string password);
 ```
 
-`AddAccount` has overloads that omit the label, the password, or both (password can be generated later).
+`AddAccount` has overloads that omit the label, the password, or both (password can be generated later). Every service and account gets a new random `ItemId`, so two made alike stay distinct.
 
 ## `ISettings`
 
@@ -113,6 +113,8 @@ IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string p
 | `Theme` | `System` / `Light` / `Dark` or empty | UI theme of this vault. Empty = the client's default (in WPF, `System`: Windows light/dark). |
 | `Accent` | `Mint` / `Sky` / `Blue` / `Violet` / `Pink` / `Lime` or empty | UI accent color of this vault. Empty = the client's default (in WPF, `Mint`). |
 
+Each numeric setting accepts `0` up to its `Max*` constant on `ISettings` (`MaxLogoutTimeout` 1 440, `MaxCleaningClipboardTimeout` 3 600, `MaxShowPasswordDelay` 3 600 000, `MaxNumberOfOldPasswordToKeep` 1 000, `MaxNumberOfMonthActivitiesToKeep` 1 200), and `IAccount.PasswordUpdateReminderDelay` up to `IAccount.MaxPasswordUpdateReminderDelay` (1 200). The setters throw `ArgumentOutOfRangeException` outside that range. A value out of range in a vault or an autosave (written by another build, or by hand) is brought back within it at login; the next `Save()` writes it.
+
 Any mutation that is not yet `Save()`d is kept in the `autosave` ZIP entry.
 
 ## Crypto, passwords, clipboard
@@ -125,7 +127,7 @@ Fast hash, slow hash (PBKDF2), onion encrypt/decrypt, RSA-4096 PEM keygen, hybri
 
 CSPRNG over `UpperAlphabetic`, `LowerAlphabetic`, `Numeric`, and `SpecialChars`. `HasLocalFilter` reports whether an offline Bloom filter is attached. When `checkIfLeaked` is true, generation retries at most **five** candidates against the leak corpora and then gives up (returns empty) rather than hammering the remote service.
 
-Leak detection order: Have I Been Pwned range API first (`api.pwnedpasswords.com` — first 5 characters of NTLM with `?mode=ntlm`), then XposedOrNot (`passwords.xposedornot.com` — first 10 characters of raw Keccak-512, not NIST SHA-3), then an optional machine-local HIBP Bloom filter (`.pkbf`) when enabled and present. The password itself never leaves the device for the remote calls. If HIBP answers definitively, XON and Bloom are not contacted. If both remotes are unreachable and a Bloom filter is attached: a **miss** is definitive "not leaked"; a **hit** is treated as leaked (false positives at the build-time quality target; default Balanced ~1 %). If no filter is attached, the check **fails open** (reports "not leaked"). Failed remote checks are not cached; only successful answers are kept in process (never persisted).
+Leak detection order: Have I Been Pwned range API first (`api.pwnedpasswords.com` — first 5 characters of NTLM with `?mode=ntlm`), then XposedOrNot (`passwords.xposedornot.com` — first 10 characters of raw Keccak-512, not NIST SHA-3), then an optional machine-local HIBP Bloom filter (`.pkbf`) when enabled and present. The password itself never leaves the device for the remote calls. If HIBP answers definitively, XON and Bloom are not contacted. If both remotes are unreachable and a Bloom filter is attached: a **miss** is definitive "not leaked"; a **hit** is treated as leaked (false positives at the build-time quality target; default Balanced ~1 %). If no filter is attached, the check **fails open** (reports "not leaked"). Failed remote checks are not cached; only successful answers are kept in process (never persisted). `PasswordLeakedOffline` consults the Bloom filter only and never touches the network: `true` on a possible hit, `false` on a miss, `null` when no filter is attached (the default interface implementation returns `null`). Core uses it for the master passkeys and for account passwords equal to a passkey.
 
 Hosts wire the filter through `LeakFilterConfig` (`Enabled` / `AutoUpdateFrequency` in days / `FalsePositiveRate` / `FilterPath`). The WPF host constructs `FilterPath` as `<exe>/pwned-ntlm.pkbf` in code (not persisted in `config.json`) and exposes enable, quality, and frequency via `LocalLeakDatabaseEnabled` / `LocalLeakDatabaseQuality` (`Balanced` / `Strict` / `Paranoid`) / `LocalLeakDatabaseAutoUpdateFrequency`. Quality maps to `FalsePositiveRate` and is applied only on full build or rebuild; `HibpBloomBuildMode.Update` keeps on-disk sizing and never scratch-rebuilds (corrupt `.pkbf` → `HibpBloomCorruptException`; missing file → `FileNotFoundException`). Attach with `PasswordFactory` / `ReloadLocalFilter`. Build and update via `HibpBloomBuilder.RunAsync` (`Utils/LeakFilter/`; incremental updates use concurrent `If-None-Match` revalidation). The WPF host may call incremental update at startup when offline use is enabled, frequency is non-zero, the `.pkbf` and `.ranges` sidecar exist, and `BuiltUtc` is older than the configured number of days — never a first full build; corruption is logged and skipped. See [[Security]] and [[WPF Client]].
 

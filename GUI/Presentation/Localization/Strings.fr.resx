@@ -906,6 +906,9 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
   <data name="EnumValue_ActivityEventType_ActivityLogTampered" xml:space="preserve">
     <value>Journal d'activité altéré</value>
   </data>
+  <data name="EnumValue_ActivityEventType_AutoSaveDiscarded" xml:space="preserve">
+    <value>Sauvegarde auto illisible supprimée</value>
+  </data>
   <data name="EnumValue_AlertKind_ActivityReview" xml:space="preserve">
     <value>Activités à revoir</value>
   </data>
@@ -1007,6 +1010,9 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
   </data>
   <data name="Activity_ActivityLogTampered" xml:space="preserve">
     <value>Échec du contrôle d'intégrité du journal d'activité de l'utilisateur '{0}'</value>
+  </data>
+  <data name="Activity_AutoSaveDiscarded" xml:space="preserve">
+    <value>Sauvegarde automatique de l'utilisateur '{0}' illisible et supprimée : ses modifications non enregistrées sont perdues</value>
   </data>
   <data name="Activity_User" xml:space="preserve">
     <value>Utilisateur</value>
@@ -1142,6 +1148,9 @@ L'ouvrir peut exposer la requête sur le réseau. Ouvrir quand même ?</value>
   </data>
   <data name="EnumValue_ImportExportError_SecurityTimeoutsDisabled" xml:space="preserve">
     <value>les paramètres importés désactiveraient les délais de sécurité de session</value>
+  </data>
+  <data name="EnumValue_ImportExportError_ValueOutOfRange" xml:space="preserve">
+    <value>une valeur importée est hors limites</value>
   </data>
   <data name="Label_OfflineLeakDatabase" xml:space="preserve">
     <value>Base de fuites hors ligne</value>

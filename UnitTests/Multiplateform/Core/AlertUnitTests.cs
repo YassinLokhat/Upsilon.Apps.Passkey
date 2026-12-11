@@ -445,7 +445,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
                .Should().BeTrue("local phase should complete without waiting on leak I/O");
 
             _ = database.CoreAlerts[AlertKinds.DuplicatedPasswords].Should().NotBeEmpty();
-            _ = database.CoreAlerts.ContainsKey(AlertKinds.PasswordLeaked).Should().BeFalse();
+            // The scan run at creation (no account, passkeys checked offline
+            // only) may already have published an empty leak entry.
+            _ = database.CoreAlerts.GetValueOrDefault(AlertKinds.PasswordLeaked, Array.Empty<IAlert>())
+               .Should().BeEmpty();
 
             IAlert[] leaked = UnitTestsHelper.WaitForAlertKind(
                database,
@@ -537,6 +540,118 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _ = UnitTestsHelper.WaitForAlerts(database, database.RefreshAlerts);
 
          _ = user.SessionLeftTime.Should().Be(120, "a scan reads the passkeys in the background, which is not user activity");
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A leaked passkey is found by the offline filter, and no passkey is ever
+       * checked online: its hash prefix would narrow the passkey search for
+       * whoever holds the vault file. Account passwords still are.
+      */
+      public void Case14_PasskeyLeaked_CheckedOfflineOnly()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(3);
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         FakePasswordFactory factory = new() { HasLocalFilter = true };
+         factory.MarkLeaked(passkeys[1]);
+
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            factory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username,
+            passkeys);
+
+         database.User!.Settings.AlertsToNotify = new AlertKindList([AlertKinds.PasskeyLeaked, AlertKinds.PasswordLeaked]);
+         IAccount account = database.User.AddService("OnlineService")
+            .AddAccount("Account", UnitTestsHelper.Ids("account@test"), "account-password");
+         account.Options = AccountOption.WarnIfPasswordLeaked;
+
+         IAlert[] alerts = UnitTestsHelper.WaitForAlertKind(database, AlertKinds.PasskeyLeaked, database.RefreshAlerts);
+
+         _ = alerts.OfType<IPasskeyLeakedAlert>().Single().PasskeyIndexes.Should().Equal(1);
+         _ = factory.OnlineChecks.Should().Contain("account-password");
+         _ = factory.OnlineChecks.Should().NotContain(passkeys);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Without an offline filter, no passkey is checked at all: no alert, and
+       * nothing sent online in its place.
+      */
+      public void Case15_PasskeyLeaked_NoOfflineFilter_NotChecked()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(2);
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         FakePasswordFactory factory = new() { HasLocalFilter = false };
+         factory.MarkLeaked(passkeys[0]);
+
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            factory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username,
+            passkeys);
+
+         database.User!.Settings.AlertsToNotify = new AlertKindList([AlertKinds.PasskeyLeaked]);
+
+         IAlert[] alerts = UnitTestsHelper.WaitForAlerts(database, database.RefreshAlerts);
+
+         _ = alerts.OfType<IPasskeyLeakedAlert>().Should().BeEmpty();
+         _ = factory.OnlineChecks.Should().NotContain(passkeys);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An account password that is also a master passkey is checked offline,
+       * like the passkey: a hit still flags the account, and the password is
+       * never sent online.
+      */
+      public void Case16_PasswordLeaked_PasskeyReusedAsPassword_CheckedOfflineOnly()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(2);
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         FakePasswordFactory factory = new() { HasLocalFilter = true };
+         factory.MarkLeaked(passkeys[0]);
+
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            factory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username,
+            passkeys);
+
+         database.User!.Settings.AlertsToNotify = new AlertKindList([AlertKinds.PasswordLeaked]);
+         IAccount reused = database.User.AddService("ReuseService")
+            .AddAccount("Reused", UnitTestsHelper.Ids("reused@test"), passkeys[0]);
+         reused.Options = AccountOption.WarnIfPasswordLeaked;
+
+         IAlert[] alerts = UnitTestsHelper.WaitForAlertKind(database, AlertKinds.PasswordLeaked, database.RefreshAlerts);
+
+         _ = alerts.OfType<IAccountsAlert>().Single().Accounts.Should().Equal(reused);
+         _ = ((Account)reused).PasswordLeaked.Should().BeTrue();
+         _ = factory.OnlineChecks.Should().NotContain(passkeys);
 
          database.Close();
          UnitTestsHelper.ClearTestEnvironment();

@@ -147,23 +147,39 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       private static ImportExportError _importData(IDatabase database, ImportExportData data)
       {
-         ImportExportError error = ImportExportError.None;
-
-         if (data.Settings is not null)
-         {
-            error = _importSettings(database, data.Settings);
-         }
+         // Check everything before changing anything: a refused import leaves
+         // the vault as it was.
+         ImportExportError error = data.Settings is null
+            ? ImportExportError.None
+            : _checkSettings(data.Settings);
 
          if (error == ImportExportError.None
             && data.Services is not null)
          {
-            error = _importServices(database, data.Services);
+            error = _checkServices(database, data.Services);
          }
 
-         return error;
+         if (error != ImportExportError.None)
+         {
+            return error;
+         }
+
+         if (data.Settings is not null
+            && database.User is not null)
+         {
+            data.Settings.User = (User)database.User;
+            database.User.Settings = data.Settings;
+         }
+
+         if (data.Services is not null)
+         {
+            _addServices(database, data.Services);
+         }
+
+         return ImportExportError.None;
       }
 
-      private static ImportExportError _importSettings(IDatabase database, Settings settings)
+      private static ImportExportError _checkSettings(Settings settings)
       {
          // Refuse imports that disable session exposure controls. Users may still
          // set these to 0 in the UI (alerts fire); crafted JSON must not bypass that.
@@ -174,16 +190,28 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             return ImportExportError.SecurityTimeoutsDisabled;
          }
 
-         if (database.User is not null)
-         {
-            settings.User = (User)database.User;
-            database.User.Settings = settings;
-         }
-
-         return ImportExportError.None;
+         return _inRange(settings.LogoutTimeout, ISettings.MaxLogoutTimeout)
+            && _inRange(settings.CleaningClipboardTimeout, ISettings.MaxCleaningClipboardTimeout)
+            && _inRange(settings.ShowPasswordDelay, ISettings.MaxShowPasswordDelay)
+            && _inRange(settings.NumberOfOldPasswordToKeep, ISettings.MaxNumberOfOldPasswordToKeep)
+            && _inRange(settings.NumberOfMonthActivitiesToKeep, ISettings.MaxNumberOfMonthActivitiesToKeep)
+            ? ImportExportError.None
+            : ImportExportError.ValueOutOfRange;
       }
 
       private static ImportExportError _importServices(IDatabase database, List<Service> services)
+      {
+         ImportExportError error = _checkServices(database, services);
+
+         if (error == ImportExportError.None)
+         {
+            _addServices(database, services);
+         }
+
+         return error;
+      }
+
+      private static ImportExportError _checkServices(IDatabase database, List<Service> services)
       {
          if (database.User is null)
          {
@@ -207,6 +235,23 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             return ImportExportError.BlankService;
          }
 
+         return services
+            .SelectMany(x => x.Accounts)
+            .All(x => _inRange(x.PasswordUpdateReminderDelay, IAccount.MaxPasswordUpdateReminderDelay))
+            ? ImportExportError.None
+            : ImportExportError.ValueOutOfRange;
+      }
+
+      private static bool _inRange(int value, int max) => value >= 0 && value <= max;
+
+      // Callers check the services first (_checkServices).
+      private static void _addServices(IDatabase database, List<Service> services)
+      {
+         if (database.User is null)
+         {
+            throw new NullValueException(nameof(database.User));
+         }
+
          foreach (Service s in services)
          {
             IService service = database.User.AddService(s.ServiceName);
@@ -223,8 +268,6 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                account.PasswordUpdateReminderDelay = a.PasswordUpdateReminderDelay;
             }
          }
-
-         return ImportExportError.None;
       }
 
       public static ImportExportError ExportCSV(this Database database, string filePath)

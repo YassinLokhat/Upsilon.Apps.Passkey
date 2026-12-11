@@ -1,5 +1,6 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -21,14 +22,15 @@ namespace UnitTests.Presentation
       private const string TestUsername = nameof(UserServicesCommandsTests);
 
       private IDatabase? _database;
+      private string[] _passkeys = [];
 
       [TestInitialize]
       public void Initialize()
       {
          ViewModelTestServices.Install();
          UnitTestsHelper.ClearTestEnvironment(TestUsername);
-         string[] passkeys = UnitTestsHelper.GetRandomStringArray(2);
-         _database = UnitTestsHelper.CreateTestDatabase(passkeys, TestUsername);
+         _passkeys = UnitTestsHelper.GetRandomStringArray(2);
+         _database = UnitTestsHelper.CreateTestDatabase(_passkeys, TestUsername);
          AppServices.Session.StartSession(_database);
       }
 
@@ -284,6 +286,154 @@ namespace UnitTests.Presentation
          _ = vm.RedoCommand.CanExecute(null).Should().BeTrue();
          vm.RedoCommand.Execute(null);
          _ = account.Password.Should().Be("Changed!123");
+      }
+
+      [TestMethod]
+      /*
+       * Undo of an account move rebuilds the service's accounts under the same
+       * ItemIds: the view models follow the new instances, so an edit made
+       * afterwards reaches the vault and survives Save.
+      */
+      public void Case11_UndoMove_EditsReachTheRebuiltAccounts()
+      {
+         IService service = _database!.User!.AddService("Reorder");
+         IAccount first = service.AddAccount("First", UnitTestsHelper.Ids("first@example.com"), "pw-1");
+         string firstId = first.ItemId;
+         string secondId = service.AddAccount("Second", UnitTestsHelper.Ids("second@example.com"), "pw-2").ItemId;
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(firstId).Should().BeTrue();
+         vm.SelectedService!.MoveAccountDownCommand.Execute(null);
+         _ = service.Accounts.Select(x => x.ItemId).Should().Equal(secondId, firstId);
+
+         vm.UndoCommand.Execute(null);
+
+         _ = service.Accounts.Select(x => x.ItemId).Should().Equal(firstId, secondId);
+         _ = service.Accounts.Any(x => ReferenceEquals(x, first)).Should().BeFalse("undo rebuilds the accounts");
+         ServiceViewModel serviceViewModel = vm.SelectedService!;
+         _assertViewModelsFollowTheModel(serviceViewModel, service);
+         _ = serviceViewModel.SelectedAccount!.Account.ItemId.Should().Be(firstId);
+
+         serviceViewModel.SelectedAccount.Notes = "kept after undo";
+
+         _ = service.Accounts.Single(x => x.ItemId == firstId).Notes.Should().Be("kept after undo");
+         _assertSavedAndReopened(service.ItemId, [firstId, secondId], firstId, "kept after undo");
+      }
+
+      [TestMethod]
+      /*
+       * Redo of an account move rebuilds the accounts again: the view models
+       * follow, and an edit made afterwards survives Save.
+      */
+      public void Case12_RedoMove_EditsReachTheRebuiltAccounts()
+      {
+         IService service = _database!.User!.AddService("Reorder");
+         string firstId = service.AddAccount("First", UnitTestsHelper.Ids("first@example.com"), "pw-1").ItemId;
+         string secondId = service.AddAccount("Second", UnitTestsHelper.Ids("second@example.com"), "pw-2").ItemId;
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(firstId).Should().BeTrue();
+         vm.SelectedService!.MoveAccountDownCommand.Execute(null);
+         vm.UndoCommand.Execute(null);
+         IAccount[] beforeRedo = [.. service.Accounts];
+
+         vm.RedoCommand.Execute(null);
+
+         _ = service.Accounts.Select(x => x.ItemId).Should().Equal(secondId, firstId);
+         _ = service.Accounts.Any(x => beforeRedo.Any(y => ReferenceEquals(x, y))).Should().BeFalse("redo rebuilds the accounts");
+         ServiceViewModel serviceViewModel = vm.SelectedService!;
+         _assertViewModelsFollowTheModel(serviceViewModel, service);
+         _ = serviceViewModel.SelectedAccount!.Account.ItemId.Should().Be(firstId);
+
+         serviceViewModel.SelectedAccount.Notes = "kept after redo";
+
+         _ = service.Accounts.Single(x => x.ItemId == firstId).Notes.Should().Be("kept after redo");
+         _assertSavedAndReopened(service.ItemId, [secondId, firstId], firstId, "kept after redo");
+      }
+
+      [TestMethod]
+      /*
+       * A service rebuilt under the same ItemId behind the view model (deleted
+       * on the model, then restored by Undo) gets a new view model.
+      */
+      public void Case13_ServiceRebuiltBehindTheViewModel_GetsANewViewModel()
+      {
+         IUser user = _database!.User!;
+         IService service = user.AddService("Restored");
+         string serviceId = service.ItemId;
+         _ = service.AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "pw");
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(serviceId).Should().BeTrue();
+         ServiceViewModel stale = vm.SelectedService!;
+
+         user.DeleteService(service);
+         vm.UndoCommand.Execute(null);
+
+         IService restored = user.Services.Single(x => x.ItemId == serviceId);
+         _ = restored.Should().NotBeSameAs(service, "undo rebuilds the service");
+         _ = vm.Services.Should().NotContain(stale);
+         _ = vm.SelectedService.Should().NotBeNull().And.NotBeSameAs(stale);
+         _ = vm.SelectedService!.Service.Should().BeSameAs(restored);
+         _assertViewModelsFollowTheModel(vm.SelectedService, restored);
+      }
+
+      [TestMethod]
+      /*
+       * A vault written by an earlier version can hold two accounts sharing an
+       * ItemId: the view model listed the first one only. Login now gives the
+       * second its own id, and both are listed.
+      */
+      public void Case14_AccountsSharingAnId_AreBothListedAfterLogin()
+      {
+         IService service = _database!.User!.AddService("Shared");
+         IAccount first = service.AddAccount("First", UnitTestsHelper.Ids("first@example.com"), "pw-1");
+         IAccount second = service.AddAccount("Second", UnitTestsHelper.Ids("second@example.com"), "pw-2");
+         string serviceId = service.ItemId;
+         ((Account)second).ItemId = first.ItemId;
+         _database.Save();
+         AppServices.Session.EndSession();
+
+         _database = UnitTestsHelper.OpenTestDatabase(_passkeys, out _, username: TestUsername);
+         AppServices.Session.StartSession(_database);
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(serviceId).Should().BeTrue();
+         _ = vm.SelectedService!.Accounts.Select(x => x.Account.Label).Should().Equal("First", "Second");
+         _ = vm.SelectedService.Accounts.Select(x => x.Account.ItemId).Should().OnlyHaveUniqueItems();
+         _ = vm.SelectedService.Accounts[0].Account.ItemId.Should().Be(first.ItemId);
+      }
+
+      private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)
+      {
+         IAccount[] live = [.. service.Accounts];
+         _ = serviceViewModel.Accounts.Should().HaveCount(live.Length);
+
+         for (int i = 0; i < live.Length; i++)
+         {
+            _ = serviceViewModel.Accounts[i].Account.Should().BeSameAs(live[i]);
+            _ = serviceViewModel.Holds(live[i]).Should().BeTrue();
+         }
+
+         _ = serviceViewModel.Accounts.Should().Contain(serviceViewModel.SelectedAccount!);
+      }
+
+      private void _assertSavedAndReopened(string serviceId, string[] accountIds, string editedId, string notes)
+      {
+         _database!.Save();
+         _database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(_passkeys, out _, username: TestUsername);
+         try
+         {
+            IService service = reopened.User!.Services.Single(x => x.ItemId == serviceId);
+            _ = service.Accounts.Select(x => x.ItemId).Should().Equal(accountIds);
+            _ = service.Accounts.Single(x => x.ItemId == editedId).Notes.Should().Be(notes);
+         }
+         finally
+         {
+            reopened.Close();
+         }
       }
    }
 }

@@ -906,6 +906,9 @@ Opening it may expose the request on the network. Open anyway?</value>
   <data name="EnumValue_ActivityEventType_ActivityLogTampered" xml:space="preserve">
     <value>Activity log tampered</value>
   </data>
+  <data name="EnumValue_ActivityEventType_AutoSaveDiscarded" xml:space="preserve">
+    <value>Unreadable auto-save discarded</value>
+  </data>
   <data name="EnumValue_AlertKind_ActivityReview" xml:space="preserve">
     <value>Activities to review</value>
   </data>
@@ -1007,6 +1010,9 @@ Opening it may expose the request on the network. Open anyway?</value>
   </data>
   <data name="Activity_ActivityLogTampered" xml:space="preserve">
     <value>User '{0}'s activity log integrity check failed</value>
+  </data>
+  <data name="Activity_AutoSaveDiscarded" xml:space="preserve">
+    <value>User '{0}'s autosave could not be read and was discarded: its unsaved changes are lost</value>
   </data>
   <data name="Activity_User" xml:space="preserve">
     <value>User</value>
@@ -1142,6 +1148,9 @@ Opening it may expose the request on the network. Open anyway?</value>
   </data>
   <data name="EnumValue_ImportExportError_SecurityTimeoutsDisabled" xml:space="preserve">
     <value>imported settings would disable session security timeouts</value>
+  </data>
+  <data name="EnumValue_ImportExportError_ValueOutOfRange" xml:space="preserve">
+    <value>an imported value is out of range</value>
   </data>
   <data name="Label_OfflineLeakDatabase" xml:space="preserve">
     <value>Offline leak database</value>

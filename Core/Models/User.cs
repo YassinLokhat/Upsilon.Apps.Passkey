@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Text.Json.Serialization;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -34,14 +35,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => Host.Touch(Username);
          set
          {
-            CredentialChanged |= Username != value;
-
-            Username = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Username != value, () => Username = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Username),
                needsReview: true,
                oldValue: Username,
                newValue: value,
-               readableValue: value);
+               readableValue: value));
          }
       }
 
@@ -52,14 +51,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             IEnumerable<IProtectedSecret> newPasskeys = [.. value.Select(Host.SecretMemoryProtector.Protect)];
 
-            CredentialChanged |= Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys);
-
-            Passkeys = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Passkeys = Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Passkeys),
                needsReview: true,
                oldValue: Passkeys,
                newValue: newPasskeys,
-               readableValue: string.Empty);
+               readableValue: string.Empty));
          }
       }
 
@@ -82,7 +79,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Service service = new()
          {
             User = this,
-            ItemId = "S" + Host.CryptographyCenter.GetHash(ItemId + serviceName),
+            ItemId = ItemIdFactory.New(ItemIdFactory.ServicePrefix, Host.CryptographyCenter),
             ServiceName = serviceName
          };
 
@@ -148,7 +145,29 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public string Username { get; set; } = string.Empty;
 
       public IEnumerable<IProtectedSecret> Passkeys { get; set; } = [];
-      public bool CredentialChanged { get; set; }
+
+      // Credential changes are counted, never persisted. A save that derived
+      // its keys from earlier credentials must not seal the vault with them,
+      // and a change made while a save runs must stay pending: the flag is
+      // derived from the count, so that save cannot clear it.
+      private int _credentialVersion;
+      private int _savedCredentialVersion;
+      private int _credentialWrites;
+
+      // True while the username or the passkeys differ from those the vault
+      // file is sealed with.
+      [JsonIgnore]
+      public bool CredentialChanged => CredentialVersion != Volatile.Read(ref _savedCredentialVersion);
+
+      internal int CredentialVersion => Volatile.Read(ref _credentialVersion);
+
+      // True while a credential change is being stored: the user a save writes
+      // may already hold the new value, not the one its keys come from.
+      internal bool CredentialWriteInProgress => Volatile.Read(ref _credentialWrites) != 0;
+
+      // The vault file is now sealed with the credentials of that version.
+      internal void MarkCredentialSaved(int credentialVersion)
+         => Volatile.Write(ref _savedCredentialVersion, credentialVersion);
 
       public Settings Settings { get; set; } = new();
 
@@ -201,7 +220,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             DateTime utcNow = DateTime.UtcNow;
 
-            if (Settings.LogoutTimeout != 0
+            if (Settings.LogoutTimeout > 0
                && _sessionDeadlineUtc is { } sessionDeadline)
             {
                int left = (int)Math.Ceiling((sessionDeadline - utcNow).TotalSeconds);
@@ -236,7 +255,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                }
             }
 
-            if (Settings.CleaningClipboardTimeout != 0
+            if (Settings.CleaningClipboardTimeout > 0
                && _clipboardDeadlineUtc is { } clipboardDeadline
                && utcNow >= clipboardDeadline)
             {
@@ -292,14 +311,77 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public void ResetTimer()
       {
          DateTime utcNow = DateTime.UtcNow;
-         int logoutSeconds = Settings.LogoutTimeout * 60;
-         SessionLeftTime = logoutSeconds;
-         _sessionDeadlineUtc = Settings.LogoutTimeout == 0
-            ? null
-            : utcNow.AddSeconds(logoutSeconds);
-         _clipboardDeadlineUtc = Settings.CleaningClipboardTimeout == 0
-            ? null
-            : utcNow.AddSeconds(Settings.CleaningClipboardTimeout);
+         // Bounded again here: this runs on every vault read, and a value out of
+         // range would overflow the countdown or throw on each of them.
+         TimeSpan logout = TimeSpan.FromMinutes(Math.Clamp(Settings.LogoutTimeout, 0, ISettings.MaxLogoutTimeout));
+         int clipboardSeconds = Math.Clamp(Settings.CleaningClipboardTimeout, 0, ISettings.MaxCleaningClipboardTimeout);
+         SessionLeftTime = (int)logout.TotalSeconds;
+         _sessionDeadlineUtc = logout > TimeSpan.Zero
+            ? utcNow + logout
+            : null;
+         _clipboardDeadlineUtc = clipboardSeconds > 0
+            ? utcNow.AddSeconds(clipboardSeconds)
+            : null;
+      }
+
+      /// <summary>
+      /// Brings the numeric settings and every account's reminder delay back
+      /// within their bounds (see <see cref="Settings.Normalize"/>). Values
+      /// changed here are written at the next Save.
+      /// </summary>
+      internal void NormalizeSettings()
+      {
+         Settings.Normalize();
+
+         foreach (Account account in Services.SelectMany(static x => x.Accounts))
+         {
+            account.PasswordUpdateReminderDelay = Math.Clamp(account.PasswordUpdateReminderDelay, 0, IAccount.MaxPasswordUpdateReminderDelay);
+         }
+      }
+
+      /// <summary>
+      /// Gives every service and every account an id of its own (see
+      /// <see cref="ItemIdFactory.MakeUnique"/>): a vault written before ids
+      /// were random can hold items made alike that share one. Accounts are
+      /// checked across the whole vault, where replay looks them up. Ids
+      /// changed here are written at the next Save.
+      /// </summary>
+      internal void EnsureUniqueItemIds()
+      {
+         ItemIdFactory.MakeUnique(Services,
+            ItemIdFactory.ServicePrefix,
+            static (service, itemId) => service.ItemId = itemId,
+            Host.CryptographyCenter);
+         ItemIdFactory.MakeUnique(Services.SelectMany(static x => x.Accounts),
+            ItemIdFactory.AccountPrefix,
+            static (account, itemId) => account.ItemId = itemId,
+            Host.CryptographyCenter);
+      }
+
+      // Stores a credential change, counted before and after the value is
+      // stored. A save that read the credentials before the value was stored,
+      // or that commits while it is being stored, fails its commit check: no
+      // save marks a change as saved without sealing the vault with its keys.
+      private void _writeCredential(bool changed, Action write)
+      {
+         if (!changed)
+         {
+            write();
+            return;
+         }
+
+         _ = Interlocked.Increment(ref _credentialWrites);
+         _ = Interlocked.Increment(ref _credentialVersion);
+
+         try
+         {
+            write();
+         }
+         finally
+         {
+            _ = Interlocked.Increment(ref _credentialVersion);
+            _ = Interlocked.Decrement(ref _credentialWrites);
+         }
       }
 
       internal void StopTimer()
@@ -359,12 +441,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
                switch (change.FieldName)
                {
                   case nameof(Username):
-                     CredentialChanged = true;
-                     Username = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
+                     _writeCredential(changed: true, () => Username = change.NewValue.DeserializeTo<string>(Host.SerializationCenter));
                      break;
                   case nameof(Passkeys):
-                     CredentialChanged = true;
-                     Passkeys = change.NewValue.DeserializeTo<IEnumerable<IProtectedSecret>>(Host.SerializationCenter);
+                     _writeCredential(changed: true, () => Passkeys = change.NewValue.DeserializeTo<IEnumerable<IProtectedSecret>>(Host.SerializationCenter));
                      break;
                   case nameof(Services):
                      Services = change.NewValue.DeserializeTo<List<Service>>(Host.SerializationCenter);

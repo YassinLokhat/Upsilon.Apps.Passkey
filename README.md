@@ -104,6 +104,7 @@ classDiagram
         ItemAdded
         ItemDeleted
         ActivityLogTampered
+        AutoSaveDiscarded
     }
     class AlertSeverity {
         Info
@@ -143,6 +144,7 @@ classDiagram
         BlankService
         ExportFileAlreadyExists
         SecurityTimeoutsDisabled
+        ValueOutOfRange
     }
     class KdfAlgorithm {
         Pbkdf2HmacSha256

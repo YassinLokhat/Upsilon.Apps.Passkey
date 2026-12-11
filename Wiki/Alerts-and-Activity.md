@@ -16,7 +16,7 @@ Severity values are `AlertSeverity` (`Info` / `Warning` / `Critical`).
 | `VaultSecuritySettings` | Core | `Warning` | Protective **vault** settings off — see `SecuritySettingsIssue` below |
 | `InsufficientPasskeys` | Core | `Critical` if ≤1 layer; else `Warning` | Fewer than `AlertKinds.RecommendedPasskeyCount` (2) onion passkeys |
 | `WeakPasskey` | Core | `Critical` | A passkey fails `SecretQuality` (length / classes / trivial / matches username) |
-| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in a leak corpus |
+| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in the offline leak filter (`.pkbf`); the scan never checks passkeys online |
 | `PasskeyReusedAsAccountPassword` | Core | `Critical` | A passkey equals an account password |
 | `HostSecuritySettings` | Host (GUI) | `Warning` | App-level posture — see `HostSecurityIssue` |
 
@@ -46,13 +46,13 @@ Core raises `CoreAlertsChanged` once per kind with an unfiltered snapshot (`Aler
 Each scan runs in **two phases** so local posture is never blocked on network I/O:
 
 1. **Local phase** — Activity, password-update reminders, duplicates, vault security, passkey quality / reuse, weak account passwords. Commits those kinds and raises `CoreAlertsChanged` + `CoreAlertsScanCompleted` as one unit (no abort between kind events and completion).
-2. **Leak phase** — `PasswordLeaked` / `PasskeyLeaked` via `IPasswordFactory.PasswordLeakedAsync`. Patches only those kinds (and `Account.PasswordLeaked` flags), then raises the same event pair again.
+2. **Leak phase** — `PasswordLeaked` via `IPasswordFactory.PasswordLeakedAsync`, `PasskeyLeaked` via `IPasswordFactory.PasswordLeakedOffline`. Patches only those kinds (and `Account.PasswordLeaked` flags), then raises the same event pair again.
 
 If a newer `RefreshAlerts` / Save supersedes a scan **before** it starts publishing, that generation is discarded. Once a generation begins publishing a batch, completion is always paired with that batch. Unexpected exceptions in the background scan are traced and still surface a completion when nothing was published yet, so clients are never left waiting indefinitely.
 
 The shared `AlertBroker` (`GUI/Presentation/Alerts`) also publishes host alerts and applies `AlertsToNotify`. It stores per-kind updates on `CoreAlertsChanged` and raises `NotifiedAlertsChanged` on `CoreAlertsScanCompleted` (after refreshing host posture). Menu colors come from `IAlert.Severity` (`AlertSeverity` on the ViewModel, mapped to brushes by `AlertSeverityToBrushConverter`), not hard-coded kinds. When `AlertsToNotify` is empty, the WPF client shows a **MessageBox**.
 
-Duplicate and password-update reminder alerts are local. Leak / passkey-leak checks use `IPasswordFactory.PasswordLeakedAsync` (HIBP → XposedOrNot → optional local `.pkbf`). Fail-open when unreachable. See [[Security]].
+Duplicate and password-update reminder alerts are local. Account password leak checks use `IPasswordFactory.PasswordLeakedAsync` (HIBP → XposedOrNot → optional local `.pkbf`), fail-open when unreachable. Master passkeys, and any account password equal to one, are checked with `IPasswordFactory.PasswordLeakedOffline` against the local `.pkbf` only: a hash prefix sent online would narrow the passkey search for whoever holds the `.pku`. Without an offline filter no passkey is checked; the host reports the missing filter as `HostSecurityIssue.OfflineLeakFilterUnavailable` in `HostSecuritySettings`. See [[Security]].
 
 ## Activity log (`IActivity`)
 
@@ -81,6 +81,7 @@ Numeric values are a **persistence contract** and must stay stable. Mapping from
 | Import / export | `ImportingDataStarted`, `ImportingDataSucceeded`, `ImportingDataFailed`, `ExportingDataStarted`, `ExportingDataSucceeded`, `ExportingDataFailed` |
 | Items | `ItemUpdated`, `ItemAdded`, `ItemDeleted` |
 | Integrity | `ActivityLogTampered` |
+| Autosave recovery | `AutoSaveDiscarded`: at login, an autosave entry the session could not read was deleted |
 
 ## How the log is protected
 

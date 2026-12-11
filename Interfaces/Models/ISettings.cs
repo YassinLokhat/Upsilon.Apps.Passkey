@@ -1,23 +1,63 @@
 ﻿namespace Upsilon.Apps.Passkey.Interfaces.Models
 {
+   /// <summary>
+   /// Settings stored in a vault: timeouts, history retention, the alerts to
+   /// notify and the UI language, theme and accent.
+   /// </summary>
+   /// <remarks>
+   /// The numeric settings accept <c>0</c> (the feature is off) up to their
+   /// <c>Max*</c> constant; their setters throw
+   /// <see cref="ArgumentOutOfRangeException"/> outside that range. A vault
+   /// file holding a value out of range is brought back within it at login.
+   /// </remarks>
    public interface ISettings
    {
-      /// <summary>Minutes of inactivity before auto-logout.</summary>
+      /// <summary>Largest <see cref="LogoutTimeout"/>, in minutes (one day).</summary>
+      const int MaxLogoutTimeout = 1440;
+
+      /// <summary>Largest <see cref="CleaningClipboardTimeout"/>, in seconds (one hour).</summary>
+      const int MaxCleaningClipboardTimeout = 3600;
+
+      /// <summary>Largest <see cref="ShowPasswordDelay"/>, in milliseconds (one hour).</summary>
+      const int MaxShowPasswordDelay = 3_600_000;
+
+      /// <summary>Largest <see cref="NumberOfOldPasswordToKeep"/>.</summary>
+      const int MaxNumberOfOldPasswordToKeep = 1000;
+
+      /// <summary>Largest <see cref="NumberOfMonthActivitiesToKeep"/>, in months (100 years).</summary>
+      const int MaxNumberOfMonthActivitiesToKeep = 1200;
+
+      /// <summary>Minutes of inactivity before auto-logout (<c>0</c> = never).</summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxLogoutTimeout"/>.
+      /// </exception>
       int LogoutTimeout { get; set; }
 
-      /// <summary>Seconds to keep a copied secret on the clipboard.</summary>
+      /// <summary>Seconds to keep a copied secret on the clipboard (<c>0</c> = never cleaned).</summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxCleaningClipboardTimeout"/>.
+      /// </exception>
       int CleaningClipboardTimeout { get; set; }
 
       /// <summary>
       /// Milliseconds to keep a QR-code window open (<c>0</c> = until dismissed).
       /// Named historically for password reveal; the WPF client uses it for QR display.
       /// </summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxShowPasswordDelay"/>.
+      /// </exception>
       int ShowPasswordDelay { get; set; }
 
-      /// <summary>Max dated entries kept in password history.</summary>
+      /// <summary>Max dated entries kept in password history (<c>0</c> = keep all).</summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxNumberOfOldPasswordToKeep"/>.
+      /// </exception>
       int NumberOfOldPasswordToKeep { get; set; }
 
-      /// <summary>Months of activity history to retain.</summary>
+      /// <summary>Months of activity history to retain (<c>0</c> = keep all).</summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxNumberOfMonthActivitiesToKeep"/>.
+      /// </exception>
       int NumberOfMonthActivitiesToKeep { get; set; }
 
       /// <summary>

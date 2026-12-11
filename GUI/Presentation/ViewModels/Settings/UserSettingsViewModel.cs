@@ -32,25 +32,37 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          ExportCsvCommand = new AsyncRelayCommand(() => ExportAsync(json: false), () => !IsBusy && !IsNewUser);
          ViewActivitiesCommand = new AsyncRelayCommand(_viewActivitiesAsync, () => !IsNewUser);
 
-         // An empty or unknown value shows as System (Windows) or the default accent.
-         SelectedLanguage = LocalizationService.GetLanguageOrDefault(user?.Settings.Language);
-         SelectedTheme = ThemePreferences.GetOptionOrDefault(user?.Settings.Theme);
-         SelectedAccent = AccentPreferences.GetOptionOrDefault(user?.Settings.Accent);
+         _showSettings(user?.Settings);
 
-         if (user is null)
+         if (user is not null)
          {
-            _previewing = true;
+            Username = user.Username;
+         }
+
+         _previewing = true;
+      }
+
+      // Shows the vault's settings, or a new vault's defaults: when the dialog
+      // opens, and again after an import, since a save writes what it shows.
+      private void _showSettings(ISettings? settings)
+      {
+         // An empty or unknown value shows as System (Windows) or the default accent.
+         SelectedLanguage = LocalizationService.GetLanguageOrDefault(settings?.Language);
+         SelectedTheme = ThemePreferences.GetOptionOrDefault(settings?.Theme);
+         SelectedAccent = AccentPreferences.GetOptionOrDefault(settings?.Accent);
+
+         if (settings is null)
+         {
             return;
          }
 
-         Username = user.Username;
-         LogoutTimeout = user.Settings.LogoutTimeout;
-         CleaningClipboardTimeout = user.Settings.CleaningClipboardTimeout;
-         ShowPasswordDelay = user.Settings.ShowPasswordDelay;
-         NumberOfOldPasswordToKeep = user.Settings.NumberOfOldPasswordToKeep;
-         NumberOfMonthActivitiesToKeep = user.Settings.NumberOfMonthActivitiesToKeep;
+         LogoutTimeout = settings.LogoutTimeout;
+         CleaningClipboardTimeout = settings.CleaningClipboardTimeout;
+         ShowPasswordDelay = settings.ShowPasswordDelay;
+         NumberOfOldPasswordToKeep = settings.NumberOfOldPasswordToKeep;
+         NumberOfMonthActivitiesToKeep = settings.NumberOfMonthActivitiesToKeep;
 
-         AlertKindList notify = user.Settings.AlertsToNotify;
+         AlertKindList notify = settings.AlertsToNotify;
          NotifyActivityReview = notify.Contains(AlertKinds.ActivityReview);
          NotifyPasswordUpdateReminder = notify.Contains(AlertKinds.PasswordUpdateReminder);
          NotifyDuplicatedPasswords = notify.Contains(AlertKinds.DuplicatedPasswords);
@@ -62,7 +74,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          NotifyPasskeyLeaked = notify.Contains(AlertKinds.PasskeyLeaked);
          NotifyWeakAccountPassword = notify.Contains(AlertKinds.WeakAccountPassword);
          NotifyPasskeyReusedAsAccountPassword = notify.Contains(AlertKinds.PasskeyReusedAsAccountPassword);
-         _previewing = true;
       }
 
       // Live preview: once the dialog's values are loaded, picking a language,
@@ -176,7 +187,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxLogoutTimeout, nameof(LogoutTimeout)))
             {
                OnPropertyChanged(nameof(LogoutTimeoutChecked));
             }
@@ -185,7 +196,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool LogoutTimeoutChecked
       {
-         get => LogoutTimeout != 0;
+         get => LogoutTimeout > 0;
          set
          {
             if (LogoutTimeoutChecked != value)
@@ -200,7 +211,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxCleaningClipboardTimeout, nameof(CleaningClipboardTimeout)))
             {
                OnPropertyChanged(nameof(CleaningClipboardTimeoutChecked));
             }
@@ -209,7 +220,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool CleaningClipboardTimeoutChecked
       {
-         get => CleaningClipboardTimeout != 0;
+         get => CleaningClipboardTimeout > 0;
          set
          {
             if (CleaningClipboardTimeoutChecked != value)
@@ -224,7 +235,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxShowPasswordDelay, nameof(ShowPasswordDelay)))
             {
                OnPropertyChanged(nameof(ShowPasswordDelayChecked));
             }
@@ -233,7 +244,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool ShowPasswordDelayChecked
       {
-         get => ShowPasswordDelay != 0;
+         get => ShowPasswordDelay > 0;
          set
          {
             if (ShowPasswordDelayChecked != value)
@@ -248,7 +259,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfOldPasswordToKeep, nameof(NumberOfOldPasswordToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfOldPasswordToKeepChecked));
             }
@@ -257,7 +268,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfOldPasswordToKeepChecked
       {
-         get => NumberOfOldPasswordToKeep != 0;
+         get => NumberOfOldPasswordToKeep > 0;
          set
          {
             if (NumberOfOldPasswordToKeepChecked != value)
@@ -272,7 +283,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          get;
          set
          {
-            if (SetProperty(ref field, value))
+            if (_setBounded(ref field, value, ISettings.MaxNumberOfMonthActivitiesToKeep, nameof(NumberOfMonthActivitiesToKeep)))
             {
                OnPropertyChanged(nameof(NumberOfMonthActivitiesToKeepChecked));
             }
@@ -281,7 +292,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public bool NumberOfMonthActivitiesToKeepChecked
       {
-         get => NumberOfMonthActivitiesToKeep != 0;
+         get => NumberOfMonthActivitiesToKeep > 0;
          set
          {
             if (NumberOfMonthActivitiesToKeepChecked != value)
@@ -326,7 +337,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = LocalizationService.GetLanguageOrDefault(null);
 
       public IReadOnlyList<AppThemeOption> Themes
       {
@@ -350,7 +361,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = ThemePreferences.GetOptionOrDefault(null);
 
       public IReadOnlyList<AppAccentOption> Accents
       {
@@ -374,7 +385,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                }
             }
          }
-      }
+      } = AccentPreferences.GetOptionOrDefault(null);
 
       private static IDialogService _dialogs
          => AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
@@ -579,6 +590,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             if (imported == ImportExportError.None)
             {
+               // The import can replace the alerts to notify, and the broker
+               // keeps the saved mask for the session: re-read it now.
+               AppServices.Session.Alerts.RefreshSavedMask();
+
+               // The import replaced the settings: show them, or a save would
+               // write back those the dialog opened with.
+               _showSettings(database.User.Settings);
                await _dialogs.InfoAsync(Strings.Msg_ImportSuccess, Strings.Title_ImportSuccess).ConfigureAwait(true);
             }
             else
@@ -864,7 +882,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             await database.SaveAsync().ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+         // ArgumentException: a setting refused by the vault (out of its bounds).
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
          {
             AppServices.Log.Error($"User settings save failed: {ErrorText.ForLog(ex)}");
             user.Username = oldUsername;
@@ -916,6 +935,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          => AppServices.Session.User is { } user
             ? _dialogs.ShowAsync(new ActivitiesRequest(NeedsReview: false, SearchCriteria: user.ItemId))
             : Task.CompletedTask;
+
+      /// <summary>
+      /// Stores <paramref name="value"/> brought within [0, <paramref name="max"/>].
+      /// When the bound changes the value, the property is raised even if the
+      /// stored value stays the same, so the view shows the bounded value
+      /// rather than what was typed.
+      /// </summary>
+      private bool _setBounded(ref int field, int value, int max, string propertyName)
+      {
+         int bounded = Math.Clamp(value, 0, max);
+
+         if (SetProperty(ref field, bounded, propertyName))
+         {
+            return true;
+         }
+
+         if (bounded != value)
+         {
+            OnPropertyChanged(propertyName);
+         }
+
+         return false;
+      }
 
       private static string _buildTitle()
          => AppServices.Session.Database?.User is null

@@ -111,6 +111,7 @@
                            TextChanged="_value_TextBox_TextChanged"
                            PreviewTextInput="_value_TextBox_PreviewTextInput"
                            DataObject.Pasting="_value_TextBox_Pasting"
+                           MaxLength="4"
                            Text="{Binding LogoutTimeout, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                   <Label Grid.Row="0" Grid.Column="2"
                          Margin="8,0,0,0"
@@ -130,6 +131,7 @@
                            TextChanged="_value_TextBox_TextChanged"
                            PreviewTextInput="_value_TextBox_PreviewTextInput"
                            DataObject.Pasting="_value_TextBox_Pasting"
+                           MaxLength="4"
                            Text="{Binding CleaningClipboardTimeout, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                   <Label Grid.Row="1" Grid.Column="2"
                          Margin="8,0,0,0"
@@ -149,6 +151,7 @@
                            TextChanged="_value_TextBox_TextChanged"
                            PreviewTextInput="_value_TextBox_PreviewTextInput"
                            DataObject.Pasting="_value_TextBox_Pasting"
+                           MaxLength="7"
                            Text="{Binding ShowPasswordDelay, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                   <Label Grid.Row="2" Grid.Column="2"
                          Margin="8,0,0,0"
@@ -168,6 +171,7 @@
                            TextChanged="_value_TextBox_TextChanged"
                            PreviewTextInput="_value_TextBox_PreviewTextInput"
                            DataObject.Pasting="_value_TextBox_Pasting"
+                           MaxLength="4"
                            Text="{Binding NumberOfOldPasswordToKeep, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                   <Label Grid.Row="3" Grid.Column="2"
                          Margin="8,0,0,0"
@@ -187,6 +191,7 @@
                            TextChanged="_value_TextBox_TextChanged"
                            PreviewTextInput="_value_TextBox_PreviewTextInput"
                            DataObject.Pasting="_value_TextBox_Pasting"
+                           MaxLength="4"
                            Text="{Binding NumberOfMonthActivitiesToKeep, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                   <Label Grid.Row="4" Grid.Column="2"
                          Margin="8,0,0,0"

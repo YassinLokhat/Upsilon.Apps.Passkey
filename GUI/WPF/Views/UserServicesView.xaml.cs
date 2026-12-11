@@ -154,7 +154,16 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       }
 
       private void _database_DatabaseClosed(object? sender, Interfaces.Events.LogoutEventArgs e)
-          => this.DatabaseClosed(_isClosing);
+      {
+         // While the exit prompt is pending, its continuation ends the window
+         // once the prompt is gone: Closing refuses a DialogResult meanwhile.
+         if (Volatile.Read(ref _exitPromptActive))
+         {
+            return;
+         }
+
+         this.DatabaseClosed(_isClosing);
+      }
 
       public void OnLanguageChanged()
          => this.ForwardToDataContext();
@@ -255,55 +264,79 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             return;
          }
 
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         if (!update.IsBusy)
+         if (!AppServices.OfflineLeakFilterUpdate.IsBusy)
          {
             return;
          }
 
-         // App exit path — prompt while the filter job is busy.
+         // App exit path — prompt while the filter job is busy. The prompt is
+         // shown once Closing has returned: a modal opened here, or a Close()
+         // called here, leaves the window in its closing state, where the
+         // DialogResult set by an auto-logout is ignored and the vault stays
+         // on screen without a session.
          e.Cancel = true;
-         _exitPromptActive = true;
+         Volatile.Write(ref _exitPromptActive, true);
+         _ = Dispatcher.BeginInvoke(_promptExitAsync);
+      }
+
+      private async void _promptExitAsync()
+      {
+         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
+         VaultExitDecision decision = VaultExitDecision.Stay;
 
          try
          {
-            if (!update.IsBusy)
-            {
-               _forceClose = true;
-               Close();
-               return;
-            }
-
-            MessageBoxResult result = _dialogs.Confirm(
-               Strings.Msg_OfflineLeakUpdateExitPrompt,
-               Strings.Title_OfflineLeakUpdateInProgress,
-               MessageBoxButton.YesNoCancel,
-               MessageBoxImage.Question);
-
-            switch (result)
-            {
-               case MessageBoxResult.Yes:
-                  update.ContinueThroughExit = true;
-                  update.SkipClosePrompt = true;
-                  _forceClose = true;
-                  Close();
-                  break;
-
-               case MessageBoxResult.No:
-                  update.Cancel();
-                  update.SkipClosePrompt = true;
-                  _forceClose = true;
-                  Close();
-                  break;
-
-               default:
-                  break;
-            }
+            decision = await VaultExitPrompt.ConfirmExitAsync(_database, AppServices.AsyncDialogs, () => update.IsBusy).ConfigureAwait(true);
          }
          finally
          {
-            _exitPromptActive = false;
+            Volatile.Write(ref _exitPromptActive, false);
          }
+
+         if (_isClosing || !IsLoaded)
+         {
+            return;
+         }
+
+         // DatabaseClosed is raised after the user is cleared and skipped while
+         // the prompt was pending: checking the user once the flag is down
+         // leaves no gap for a session that ended meanwhile.
+         if (_database.User is null)
+         {
+            decision = VaultExitDecision.SessionEnded;
+         }
+
+         switch (decision)
+         {
+            case VaultExitDecision.SessionEnded:
+               DialogResult = true;
+               break;
+
+            case VaultExitDecision.ExitContinueUpdate:
+               update.ContinueThroughExit = true;
+               update.SkipClosePrompt = true;
+               _exit();
+               break;
+
+            case VaultExitDecision.ExitCancelUpdate:
+               update.Cancel();
+               update.SkipClosePrompt = true;
+               _exit();
+               break;
+
+            case VaultExitDecision.Exit:
+               _exit();
+               break;
+
+            default:
+               break;
+         }
+      }
+
+      private void _exit()
+      {
+         _forceClose = true;
+         Close();
       }
 
       private void _window_Closed(object sender, EventArgs e)

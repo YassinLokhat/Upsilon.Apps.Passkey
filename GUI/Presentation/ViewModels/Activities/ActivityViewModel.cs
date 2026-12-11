@@ -94,6 +94,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
             ActivityEventType.ItemAdded => StringsHelper.ComputeItemAddedStrings(activity),
             ActivityEventType.ItemDeleted => StringsHelper.ComputeItemItemDeletedStrings(activity),
             ActivityEventType.ActivityLogTampered => Strings.Format(nameof(Strings.Activity_ActivityLogTampered), activity.Username),
+            ActivityEventType.AutoSaveDiscarded => Strings.Format(nameof(Strings.Activity_AutoSaveDiscarded), activity.Username),
             _ => $"{activity}",
          };
 

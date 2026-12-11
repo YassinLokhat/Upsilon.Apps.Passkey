@@ -130,6 +130,29 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       internal void Save<T>(T obj, string fileEntry) where T : notnull => Save(obj, fileEntry, []);
 
+      /// <summary>
+      /// Writes or removes several entries in one atomic replace of the archive:
+      /// a reader, or the next session after a crash, finds either all of them
+      /// changed or none. An entry whose <see cref="ArchiveEntry.Json"/> is
+      /// <see langword="null"/> is removed.
+      /// </summary>
+      /// <exception cref="ArgumentException">An entry name is not allowed, or is given twice.</exception>
+      internal void Commit(IEnumerable<ArchiveEntry> entries)
+      {
+         lock (_gate)
+         {
+            Dictionary<string, string?> payloads = new(StringComparer.Ordinal);
+
+            foreach (ArchiveEntry entry in entries)
+            {
+               _ensureAllowedEntryName(entry.FileEntry);
+               payloads.Add(entry.FileEntry, entry.Json is null ? null : _seal(entry.Json, entry.Passkeys));
+            }
+
+            _commitPayloads(payloads);
+         }
+      }
+
       internal void Delete()
       {
          lock (_gate)
@@ -157,8 +180,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                return;
             }
 
-            byte[] updated = _buildArchive(fileEntry, payload: null);
-            _commitArchiveAtomically(updated);
+            _commitPayloads(new Dictionary<string, string?>(StringComparer.Ordinal) { [fileEntry] = null });
          }
       }
 
@@ -418,20 +440,27 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private void _writeContent(string content, string fileEntry, string[] passkeys)
       {
          _ensureAllowedEntryName(fileEntry);
+         _commitPayloads(new Dictionary<string, string?>(StringComparer.Ordinal) { [fileEntry] = _seal(content, passkeys) });
+      }
 
-         // Compress-then-encrypt: GZip the JSON first, then (optionally) wrap
-         // the compressed payload in the symmetric onion. Encrypting first
-         // would leave GZip with high-entropy input and almost no size gain.
+      // Compress-then-encrypt: GZip the JSON first, then (optionally) wrap
+      // the compressed payload in the symmetric onion. Encrypting first
+      // would leave GZip with high-entropy input and almost no size gain.
+      private string _seal(string content, string[] passkeys)
+      {
          string compressed = _compressString(content);
-         string payload = passkeys.Length != 0
+         return passkeys.Length != 0
             ? _cryptographicCenter.EncryptSymmetrically(compressed, passkeys)
             : compressed;
+      }
 
+      private void _commitPayloads(IReadOnlyDictionary<string, string?> payloads)
+      {
          // Build the full updated archive off to the side, then swap it in
          // atomically. In-place ZipArchiveMode.Update on a live FileStream can
          // leave trailing garbage when the archive shrinks, and a crash mid-
          // rewrite can leave a half-updated .pku with no intact predecessor.
-         byte[] updated = _buildArchive(fileEntry, payload);
+         byte[] updated = _buildArchive(payloads);
          if (updated.LongLength > ResourceBudgets.MaxArchiveBytes)
          {
             throw new CorruptedSourceException(
@@ -441,16 +470,17 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          _commitArchiveAtomically(updated);
       }
 
-      // When payload is non-null, add or replace fileEntry. When null, omit it
-      // (delete). Other existing entries are copied through unchanged.
-      private byte[] _buildArchive(string fileEntry, string? payload)
+      // Each payload adds or replaces its entry, in place when the entry
+      // exists; a null payload omits (deletes) it. Other existing entries are
+      // copied through unchanged.
+      private byte[] _buildArchive(IReadOnlyDictionary<string, string?> payloads)
       {
+         HashSet<string> written = new(StringComparer.Ordinal);
+
          using MemoryStream output = new();
 
          using (ZipArchive outArchive = new(output, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8))
          {
-            bool wroteTarget = false;
-
             if (_stream2.Length > 0)
             {
                _stream2.Position = 0;
@@ -458,12 +488,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
                foreach (ZipArchiveEntry entry in inArchive.Entries)
                {
-                  if (string.Equals(entry.FullName, fileEntry, StringComparison.Ordinal))
+                  if (payloads.TryGetValue(entry.FullName, out string? payload))
                   {
-                     if (payload is not null)
+                     if (payload is not null
+                        && written.Add(entry.FullName))
                      {
-                        _writeZipEntry(outArchive, fileEntry, payload);
-                        wroteTarget = true;
+                        _writeZipEntry(outArchive, entry.FullName, payload);
                      }
 
                      continue;
@@ -482,10 +512,13 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                }
             }
 
-            if (payload is not null
-               && !wroteTarget)
+            foreach ((string fileEntry, string? payload) in payloads)
             {
-               _writeZipEntry(outArchive, fileEntry, payload);
+               if (payload is not null
+                  && written.Add(fileEntry))
+               {
+                  _writeZipEntry(outArchive, fileEntry, payload);
+               }
             }
          }
 
@@ -655,4 +688,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          ex is UnauthorizedAccessException
             or IOException;
    }
+
+   /// <summary>
+   /// One entry of <see cref="FileLocker.Commit"/>: <paramref name="Json"/> (a
+   /// serialized object) stored under <paramref name="FileEntry"/>, sealed with
+   /// <paramref name="Passkeys"/> (none: stored in clear). A
+   /// <see langword="null"/> <paramref name="Json"/> removes the entry.
+   /// </summary>
+   internal readonly record struct ArchiveEntry(string FileEntry, string? Json, string[] Passkeys);
 }
