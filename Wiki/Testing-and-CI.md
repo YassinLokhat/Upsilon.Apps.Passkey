@@ -39,14 +39,14 @@ Linux CI builds Interfaces + Utils + Core + Presentation, runs the Multiplatefor
 
 ## GitHub Actions
 
-Windows and Linux build workflows run on push to `master` and on pull requests. CodeQL runs on **every** push (any branch) plus a weekly schedule (not on pull requests). `release.yml` publishes a GitHub Release for each component tag (see [Cutting a GitHub Release](#cutting-a-github-release)).
+Windows and Linux build workflows run on push to `master` and on pull requests. CodeQL runs on **every** push (any branch) and on pull requests, plus a weekly schedule. `release.yml` publishes a GitHub Release for each component tag (see [Cutting a GitHub Release](#cutting-a-github-release)).
 
 | Workflow | What it does |
 | -------- | ------------ |
 | `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core + Presentation line-coverage gates** |
 | `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Multiplateform + Presentation tests); `dotnet test` with the **90% Core + Presentation line-coverage gates** |
 | `.github/workflows/release.yml` | On `interfaces-v*`, `utils-v*`, `core-v*` and `wpf-v*` tags: checks the tag against `versions.json`, versions check, Release build + tests of `Upsilon.Apps.Passkey.Windows.slnx`, `Sync-Versions.ps1 -PublishOnly` for that component, then `gh release create` with the assets and their `.sha256` |
-| `.github/workflows/codeql.yml` | CodeQL on a Release build of production projects (test projects removed from the solution for the trace); weekly scan; SARIF filtered for `bin`/`obj`/`*.g.cs` |
+| `.github/workflows/codeql.yml` | CodeQL on a Release build of production projects (test projects removed from the solution for the trace); weekly scan; SARIF filtered for `bin`/`obj`/`*.g.cs`; a second job scans the GitHub Actions workflow files themselves (no build) |
 | `.github/workflows/publish-wiki.yml` | On `Wiki/**` changes to `master`: publish the `Wiki/` folder to the GitHub Wiki |
 
 ### Cutting a GitHub Release
