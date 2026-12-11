@@ -644,6 +644,53 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A credential change made while a save stretches the new passkeys fails
+       * that save: it would seal the vault with keys of passkeys the user no
+       * longer has. Nothing changes, and the next save seals the vault with the
+       * latest passkeys.
+      */
+      public void Case13_CredentialChangeWhileKeysStretch_FailsTheSave()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         string[] latestPasskeys = UnitTestsHelper.GetRandomStringArray();
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         IDatabase database = Database.Create(cryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            passkeys);
+         Database core = (Database)database;
+         string[] keys = [.. core.Passkeys];
+         _ = database.User!.AddService("Pending");
+         database.User.Passkeys = newPasskeys;
+         cryptographyCenter.SlowHashing = () =>
+         {
+            cryptographyCenter.SlowHashing = null;
+            database.User!.Passkeys = latestPasskeys;
+         };
+
+         _ = FluentActions.Invoking(database.Save).Should().Throw<InvalidOperationException>();
+         _ = core.Passkeys.Should().Equal(keys);
+         _ = core.User!.CredentialChanged.Should().BeTrue();
+
+         database.Save();
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(latestPasskeys, out _);
+         _ = reopened.User.Should().NotBeNull();
+         _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static readonly AlertKindList _dupAndReminderNotify = new(
       [
          AlertKinds.DuplicatedPasswords,
