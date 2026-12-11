@@ -78,3 +78,31 @@ jobs:
       with:
         sarif_file: sarif-results/csharp.sarif
         category: "/language:csharp"
+
+  analyze-actions:
+    name: Analyze (Actions)
+    # Scans the workflow files themselves (code injection, untrusted checkout,
+    # excessive permissions). They need no build, so a Linux runner is enough.
+    # Keep this job on every push and in the weekly schedule, without a paths
+    # filter: otherwise the /language:actions results go stale again.
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        languages: actions
+        build-mode: none
+        queries: security-and-quality
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        category: "/language:actions"
