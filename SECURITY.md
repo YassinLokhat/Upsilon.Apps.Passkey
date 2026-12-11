@@ -206,6 +206,14 @@ login:
   immediately afterwards. If `File.Move` still fails after retries (for example
   a sustained AV lock), Save **fails** and a complete sibling `.tmp` archive is
   left for recovery — the live `.pku` is not rewritten in place.
+- **Save is one commit**: `Save` writes the `header` and `database` entries and
+  removes the `autosave` entry in a single replace, and the session switches to
+  newly derived passkeys only once that replace succeeds. A crash therefore
+  never leaves a `database` sealed with new passkeys next to an `autosave`
+  sealed with the previous ones, and a failed Save keeps the current keys and
+  the unsaved changes. At login, an `autosave` the session's keys cannot read
+  (damaged, or left that way by an earlier version) is deleted with a
+  reviewable `AutoSaveDiscarded` activity instead of blocking the login.
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`

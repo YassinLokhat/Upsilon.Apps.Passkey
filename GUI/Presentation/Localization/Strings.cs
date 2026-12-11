@@ -84,6 +84,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Activity_ItemAdded => Get(nameof(Activity_ItemAdded));
       public static string Activity_ItemDeleted => Get(nameof(Activity_ItemDeleted));
       public static string Activity_ActivityLogTampered => Get(nameof(Activity_ActivityLogTampered));
+      public static string Activity_AutoSaveDiscarded => Get(nameof(Activity_AutoSaveDiscarded));
       public static string Activity_User => Get(nameof(Activity_User));
       public static string Button_Cancel => Get(nameof(Button_Cancel));
       public static string Button_No => Get(nameof(Button_No));

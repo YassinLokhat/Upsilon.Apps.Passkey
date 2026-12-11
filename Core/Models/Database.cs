@@ -1,4 +1,5 @@
-﻿using Upsilon.Apps.Passkey.Core.Utils;
+﻿using System.Text.Json;
+using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -136,13 +137,31 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             if (FileLocker.Exists(AutoSaveFileEntry))
             {
-               AutoSave.Dispose();
-               AutoSave = FileLocker.Open<AutoSave>(AutoSaveFileEntry, Passkeys);
-               AutoSave.Host = this;
+               if (_tryOpenAutoSave() is { } autoSave)
+               {
+                  AutoSave.Dispose();
+                  AutoSave = autoSave;
+                  AutoSave.Host = this;
 
-               AutoSaveDetectedEventArgs eventArg = new();
-               AutoSaveDetected?.Invoke(this, eventArg);
-               _handleAutoSave(eventArg.MergeBehavior);
+                  AutoSaveDetectedEventArgs eventArg = new();
+                  AutoSaveDetected?.Invoke(this, eventArg);
+                  _handleAutoSave(eventArg.MergeBehavior);
+               }
+               else
+               {
+                  // No login can ever read it: drop it, and leave a reviewable
+                  // trace of the unsaved changes lost with it.
+                  FileLocker.Delete(AutoSaveFileEntry);
+                  ActivityCenter.AddActivity(itemId: string.Empty,
+                     username: Username,
+                     serviceName: null,
+                     accountName: null,
+                     fieldName: null,
+                     fieldValue: null,
+                     parentName: null,
+                     eventType: ActivityEventType.AutoSaveDiscarded,
+                     needsReview: true);
+               }
             }
 
             _queueAlertScan();
@@ -154,6 +173,28 @@ namespace Upsilon.Apps.Passkey.Core.Models
       }
 
       public void Close() => Dispose();
+
+      /// <summary>
+      /// Opens the autosave entry with the session's keys, or returns
+      /// <see langword="null"/> when they cannot read it: an entry sealed with
+      /// other passkeys (left by a save of an earlier version interrupted after
+      /// it wrote the database with new passkeys) or a damaged one.
+      /// </summary>
+      private AutoSave? _tryOpenAutoSave()
+      {
+         try
+         {
+            return FileLocker.Open<AutoSave>(AutoSaveFileEntry, Passkeys);
+         }
+         catch (Exception ex) when (ex is WrongPasswordException
+            or IncompleteOnionException
+            or CorruptedSourceException
+            or JsonException
+            or NullValueException)
+         {
+            return null;
+         }
+      }
 
       public bool HasChanged(string itemId) => AutoSave.Any(itemId);
 

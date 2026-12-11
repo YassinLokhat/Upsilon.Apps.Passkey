@@ -40,8 +40,8 @@ Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `
 | `SessionLeftTime` | Seconds remaining before auto-logout; `null` when logged out |
 | `Activities` / `CoreAlerts` | Current audit trail and computed alerts |
 | `SecretMemoryProtector` | Injected at Create/Open; wraps account passwords, passkeys, and the RSA private key as `IProtectedSecret` |
-| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** |
-| `Save` / `SaveAsync` | Persist the logged-in user. Throws `NullValueException` if not logged in. Clears autosave. |
+| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** An `autosave` entry these keys cannot read is deleted (reviewable `AutoSaveDiscarded` activity) instead of raising `AutoSaveDetected`. |
+| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A failed Save (for example an `IOException`) keeps the session's keys and unsaved changes. |
 | `Delete` | Delete the vault file. Requires login. |
 | `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. |
 | `HasChanged(itemId)` / `HasChanged(itemId, fieldName)` | Dirty tracking for UI |

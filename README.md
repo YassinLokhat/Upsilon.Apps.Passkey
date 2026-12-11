@@ -104,6 +104,7 @@ classDiagram
         ItemAdded
         ItemDeleted
         ActivityLogTampered
+        AutoSaveDiscarded
     }
     class AlertSeverity {
         Info
