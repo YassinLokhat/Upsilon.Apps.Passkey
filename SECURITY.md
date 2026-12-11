@@ -210,11 +210,14 @@ login:
   removes the `autosave` entry in a single replace, and the session switches to
   newly derived passkeys only once that replace succeeds. A crash therefore
   never leaves a `database` sealed with new passkeys next to an `autosave`
-  sealed with the previous ones, and a failed Save keeps the current keys and
-  the unsaved changes. At login, an `autosave` the session cannot read
-  (damaged, left sealed with other passkeys by an earlier version, or in a
-  form this version does not read) is deleted instead of blocking the login,
-  once a reviewable `AutoSaveDiscarded` activity is written.
+  sealed with the previous ones, and a Save that fails before the replace
+  keeps the current keys and the unsaved changes. Known limit: when the file
+  cannot be reopened right after a successful replace, Save still reports a
+  failure although the file now holds the new passkeys. At login, an
+  `autosave` the session cannot read (damaged, left sealed with other
+  passkeys by an earlier version, or in a form this version does not read)
+  is deleted instead of blocking the login, once a reviewable
+  `AutoSaveDiscarded` activity is written.
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
