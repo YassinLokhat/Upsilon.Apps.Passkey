@@ -16,7 +16,7 @@ Severity values are `AlertSeverity` (`Info` / `Warning` / `Critical`).
 | `VaultSecuritySettings` | Core | `Warning` | Protective **vault** settings off — see `SecuritySettingsIssue` below |
 | `InsufficientPasskeys` | Core | `Critical` if ≤1 layer; else `Warning` | Fewer than `AlertKinds.RecommendedPasskeyCount` (2) onion passkeys |
 | `WeakPasskey` | Core | `Critical` | A passkey fails `SecretQuality` (length / classes / trivial / matches username) |
-| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in the offline leak filter (`.pkbf`); passkeys are never checked online |
+| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in the offline leak filter (`.pkbf`); the scan never checks passkeys online |
 | `PasskeyReusedAsAccountPassword` | Core | `Critical` | A passkey equals an account password |
 | `HostSecuritySettings` | Host (GUI) | `Warning` | App-level posture — see `HostSecurityIssue` |
 
