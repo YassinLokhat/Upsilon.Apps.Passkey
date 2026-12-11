@@ -1,5 +1,9 @@
 ﻿namespace Upsilon.Apps.Passkey.Interfaces.Models
 {
+   /// <summary>
+   /// Settings stored in a vault: timeouts, history retention, the alerts to
+   /// notify and the UI language, theme and accent.
+   /// </summary>
    /// <remarks>
    /// The numeric settings accept <c>0</c> (the feature is off) up to their
    /// <c>Max*</c> constant; their setters throw
