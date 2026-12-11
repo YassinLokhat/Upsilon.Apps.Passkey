@@ -154,9 +154,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
                }
                else
                {
-                  // No login can ever read it: drop it, and leave a reviewable
-                  // trace of the unsaved changes lost with it.
-                  FileLocker.Delete(AutoSaveFileEntry);
+                  // This session cannot read it: drop it, and leave a
+                  // reviewable trace of the unsaved changes lost with it. The
+                  // trace reaches the file first, so a crash in between
+                  // cannot lose both.
                   ActivityCenter.AddActivity(itemId: string.Empty,
                      username: Username,
                      serviceName: null,
@@ -166,6 +167,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      parentName: null,
                      eventType: ActivityEventType.AutoSaveDiscarded,
                      needsReview: true);
+                  ActivityCenter.FlushPending();
+                  FileLocker.Delete(AutoSaveFileEntry);
                }
             }
 
@@ -181,9 +184,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       /// <summary>
       /// Opens the autosave entry with the session's keys, or returns
-      /// <see langword="null"/> when they cannot read it: an entry sealed with
-      /// other passkeys (left by a save of an earlier version interrupted after
-      /// it wrote the database with new passkeys) or a damaged one.
+      /// <see langword="null"/> when this session cannot read it: an entry
+      /// sealed with other passkeys (left by a save of an earlier version
+      /// interrupted after it wrote the database with new passkeys), a damaged
+      /// one, or one in a form this version does not read.
       /// </summary>
       private AutoSave? _tryOpenAutoSave()
       {
