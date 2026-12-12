@@ -926,5 +926,359 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          UnitTestsHelper.ClearTestEnvironment();
       }
+
+      [TestMethod]
+      /*
+       * After a substitution of the log's public key, login puts the vault's own
+       * key back before writing anything: the tampering alert and every later
+       * entry are encrypted with the vault's key, so the attacker can read only
+       * the entry written before login, which the vault keeps as a row to review.
+      */
+      public void Case23_ActivityLogKeySubstitution_RestoresTheVaultKey()
+      {
+         // Given
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.Close();
+         string vaultPublicKey = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile);
+
+         // When (the log's public key is swapped for an attacker's)
+         UnitTestsHelper.TamperActivityLogPublicKey(databaseFile, out string attackerPrivateKey);
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+
+         // Then (one readable alert, and the entry written before login with the
+         // attacker's key kept as an unreadable row, both flagged for review)
+         Activity[] tampered = [.. databaseLoaded.Activities!.OfType<Activity>()
+            .Where(x => x.EventType == ActivityEventType.ActivityLogTampered)];
+         _ = tampered.Should().OnlyContain(x => x.NeedsReview && x.Username == username);
+         _ = tampered.Should().ContainSingle(x => x.UnreadableCiphertext == null);
+         string attackerEntry = tampered.Should().ContainSingle(x => x.UnreadableCiphertext != null).Which.UnreadableCiphertext!;
+
+         // When (the session ends)
+         databaseLoaded.Close();
+
+         // Then (the vault's key is back, and the attacker reads only the entry
+         // written before login)
+         _ = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile).Should().Be(vaultPublicKey);
+         string[] storedEntries = UnitTestsHelper.ReadActivityLogEntries(databaseFile);
+         string[] readableByAttacker = [.. storedEntries
+            .Select(x => UnitTestsHelper.TryDecryptActivityLogEntry(x, attackerPrivateKey))
+            .OfType<string>()];
+         _ = readableByAttacker.Should().ContainSingle();
+         _ = new Activity(readableByAttacker[0]).EventType.Should().Be(ActivityEventType.DatabaseOpened);
+         _ = storedEntries.Should().Contain(attackerEntry);
+
+         // When (reopened)
+         databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+
+         // Then (the vault reads the alert it recorded, the log verifies again,
+         // and the attacker's entry is still flagged)
+         tampered = [.. databaseLoaded.Activities!.OfType<Activity>()
+            .Where(x => x.EventType == ActivityEventType.ActivityLogTampered)];
+         _ = tampered.Should().HaveCount(2);
+         _ = tampered.Should().ContainSingle(x => x.UnreadableCiphertext == null);
+         _ = tampered.Should().ContainSingle(x => x.UnreadableCiphertext == attackerEntry);
+
+         // Finally
+         databaseLoaded.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An entry the vault cannot read (here: written with another key pair) is
+       * shown as an ActivityLogTampered row to review instead of being skipped.
+       * It stays stored as is while it needs review, even when other rows are
+       * reviewed, or it is unticked and ticked again, before a save. Once
+       * reviewed, it is stored as the readable alert it stands for.
+      */
+      public void Case24_UnreadableActivityEntry_IsKeptAndFlaggedUntilReviewed()
+      {
+         // Given (an entry written with another key pair, and failed logins)
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string[] wrongPasskeys = [.. passkeys];
+         wrongPasskeys[0] = UnitTestsHelper.GetRandomString();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.Close();
+
+         UnitTestsHelper.CryptographyCenter.GenerateRandomKeys(out string foreignPublicKey, out _);
+         string unreadable = UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically(_activityRow(DateTime.Now.Ticks, username), foreignPublicKey);
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, unreadable);
+
+         IDatabase databaseFailed = UnitTestsHelper.OpenTestDatabase(wrongPasskeys, out _);
+         _ = databaseFailed.User.Should().BeNull();
+         databaseFailed.Close();
+
+         // When
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+
+         // Then (one row to review, in the user's name, holding the stored entry)
+         Activity placeholder = databaseLoaded.Activities!.OfType<Activity>()
+            .Should().ContainSingle(x => x.EventType == ActivityEventType.ActivityLogTampered).Which;
+         _ = placeholder.NeedsReview.Should().BeTrue();
+         _ = placeholder.Username.Should().Be(username);
+         _ = placeholder.UnreadableCiphertext.Should().Be(unreadable);
+
+         // When (the failed logins are reviewed, and this row is unticked then
+         // ticked again, before a save)
+         foreach (IActivity failedLogin in databaseLoaded.Activities!.Where(x => x.EventType == ActivityEventType.LoginFailed))
+         {
+            failedLogin.NeedsReview = false;
+         }
+
+         placeholder.NeedsReview = false;
+         placeholder.NeedsReview = true;
+         databaseLoaded.Save();
+         databaseLoaded.Close();
+
+         // Then (the entry is still stored as is)
+         _ = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Should().Contain(unreadable);
+
+         // When (reviewed)
+         databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         databaseLoaded.Activities!.OfType<Activity>()
+            .Should().ContainSingle(x => x.UnreadableCiphertext == unreadable).Which.NeedsReview = false;
+         databaseLoaded.Save();
+         databaseLoaded.Close();
+
+         // Then (the stored entry is replaced by the reviewed alert)
+         _ = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Should().NotContain(unreadable);
+
+         databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         Activity reviewed = databaseLoaded.Activities!.OfType<Activity>()
+            .Should().ContainSingle(x => x.EventType == ActivityEventType.ActivityLogTampered).Which;
+         _ = reviewed.NeedsReview.Should().BeFalse();
+         _ = reviewed.UnreadableCiphertext.Should().BeNull();
+         _ = reviewed.Username.Should().Be(username);
+
+         // Finally
+         databaseLoaded.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A save that drops the entries older than the retention period rebuilds
+       * the stored log: an entry the vault cannot read survives it, still stored
+       * as is and still flagged, while the old entry is gone.
+      */
+      public void Case25_UnreadableActivityEntry_SurvivesTheRetentionPurge()
+      {
+         // Given (a vault keeping one month of activity, an entry older than
+         // that, and an entry the vault cannot read)
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         long oldTicks = new DateTime(2000, 1, 1).Ticks;
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.User!.Settings.NumberOfMonthActivitiesToKeep = 1;
+         databaseCreated.Save();
+         databaseCreated.Close();
+
+         string vaultPublicKey = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile);
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically(_activityRow(oldTicks, username), vaultPublicKey));
+         UnitTestsHelper.CryptographyCenter.GenerateRandomKeys(out string foreignPublicKey, out _);
+         string unreadable = UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically(_activityRow(DateTime.Now.Ticks, username), foreignPublicKey);
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, unreadable);
+
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = databaseLoaded.Activities!.Should().Contain(x => x.DateTime.Ticks == oldTicks);
+
+         // When (the save purges the old entry)
+         databaseLoaded.Save();
+         databaseLoaded.Close();
+
+         // Then
+         _ = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Should().Contain(unreadable);
+
+         databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = databaseLoaded.Activities!.Should().NotContain(x => x.DateTime.Ticks == oldTicks);
+         _ = databaseLoaded.Activities!.OfType<Activity>()
+            .Should().ContainSingle(x => x.UnreadableCiphertext == unreadable).Which.NeedsReview.Should().BeTrue();
+
+         // Finally
+         databaseLoaded.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Anyone can encrypt an entry with the log's public key, so an entry can
+       * decrypt and still have a date that cannot be read: ticks that are
+       * missing, not hexadecimal, signed, too long, or that no DateTime can hold.
+       * Like an entry that is not a ciphertext at all, each becomes an
+       * ActivityLogTampered row to review: login succeeds, and a save that reads
+       * every row's date (the retention purge) does not fail.
+      */
+      public void Case26_MalformedActivityEntries_AreFlaggedWithoutBreakingTheSession()
+      {
+         // Given
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.User!.Settings.NumberOfMonthActivitiesToKeep = 1;
+         databaseCreated.Save();
+         databaseCreated.Close();
+
+         string vaultPublicKey = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile);
+         string row = _activityRow(DateTime.Now.Ticks, username);
+         string columnsAfterTicks = row[row.IndexOf('|', StringComparison.Ordinal)..];
+         string[] malformed =
+         [
+            "not a ciphertext",
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically(columnsAfterTicks, vaultPublicKey),
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically($"zz-not-hex{columnsAfterTicks}", vaultPublicKey),
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically($"-1{columnsAfterTicks}", vaultPublicKey),
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically($"1{new string('0', 16)}{columnsAfterTicks}", vaultPublicKey),
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically($"FFFFFFFFFFFFFFFF{columnsAfterTicks}", vaultPublicKey),
+            UnitTestsHelper.CryptographyCenter.EncryptAsymmetrically($"{long.MaxValue:X}{columnsAfterTicks}", vaultPublicKey),
+         ];
+
+         foreach (string entry in malformed)
+         {
+            UnitTestsHelper.InjectActivityLogEntry(databaseFile, entry);
+         }
+
+         // When
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+
+         // Then (login succeeds and each entry is a row to review)
+         _ = databaseLoaded.User.Should().NotBeNull();
+         Activity[] placeholders = [.. databaseLoaded.Activities!.OfType<Activity>()
+            .Where(x => x.UnreadableCiphertext is not null)];
+         _ = placeholders.Select(x => x.UnreadableCiphertext).Should().BeEquivalentTo(malformed);
+         _ = placeholders.Should().OnlyContain(x => x.EventType == ActivityEventType.ActivityLogTampered && x.NeedsReview);
+
+         // When (a save reads every row's date to purge the old entries)
+         Action save = databaseLoaded.Save;
+
+         // Then
+         _ = save.Should().NotThrow();
+
+         // Finally
+         databaseLoaded.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Login puts the vault's own key back before anything that can fail: when
+       * a log with a substituted key also holds more entries than the resource
+       * budget allows, login fails and the session stays logged out, so closing
+       * it writes no entry with the substituted key and does not seal the log.
+      */
+      public void Case27_ActivityLogKeySubstitution_FailedLoginWritesNothingForTheOtherKey()
+      {
+         // Given (a log with a substituted key, over the resource budget)
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         const string filler = "filler";
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.Close();
+         string vaultPublicKey = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile);
+         int sealedCount = UnitTestsHelper.ReadActivityLogSealedCount(databaseFile);
+
+         UnitTestsHelper.TamperActivityLogPublicKey(databaseFile, out string attackerPrivateKey);
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, filler, ResourceBudgets.MaxActivityEntries);
+
+         // When
+         IDatabase databaseLoaded = Database.Open(UnitTestsHelper.CryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username);
+         Action login = () =>
+         {
+            foreach (string passkey in passkeys)
+            {
+               _ = databaseLoaded.Login(passkey);
+            }
+         };
+
+         // Then (login fails and the session stays logged out)
+         _ = login.Should().Throw<CorruptedSourceException>();
+         _ = databaseLoaded.User.Should().BeNull();
+
+         // When
+         databaseLoaded.Close();
+
+         // Then (the vault's key is back, the log was not sealed, and the other
+         // key reads only the entry written before login)
+         _ = UnitTestsHelper.ReadActivityLogPublicKey(databaseFile).Should().Be(vaultPublicKey);
+         _ = UnitTestsHelper.ReadActivityLogSealedCount(databaseFile).Should().Be(sealedCount);
+         string[] readableByAttacker = [.. UnitTestsHelper.ReadActivityLogEntries(databaseFile)
+            .Where(x => x != filler)
+            .Select(x => UnitTestsHelper.TryDecryptActivityLogEntry(x, attackerPrivateKey))
+            .OfType<string>()];
+         _ = readableByAttacker.Should().ContainSingle();
+         _ = new Activity(readableByAttacker[0]).EventType.Should().Be(ActivityEventType.DatabaseOpened);
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Before login, the vault holds only the rows written in this session, not
+       * the stored log: a row reviewed then (through Activities) must not make
+       * the next write rebuild the log from those rows and drop the stored
+       * entries.
+      */
+      public void Case28_ReviewBeforeLogin_KeepsTheStoredLog()
+      {
+         // Given (a failed login, not followed by a successful one)
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.Close();
+         string[] storedEntries = UnitTestsHelper.ReadActivityLogEntries(databaseFile);
+
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase([UnitTestsHelper.GetRandomString()], out _);
+         _ = databaseLoaded.User.Should().BeNull();
+
+         // When (that failed login is reviewed, then another entry is written)
+         databaseLoaded.Activities!.Single(x => x.EventType == ActivityEventType.LoginFailed).NeedsReview = false;
+         _ = databaseLoaded.Login(UnitTestsHelper.GetRandomString());
+         databaseLoaded.Close();
+
+         // Then (every entry stored before is still there)
+         _ = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Should().Contain(storedEntries);
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      // Plaintext of a well-formed log entry, as the vault writes one.
+      private static string _activityRow(long ticks, string username)
+         => new Activity(ticks,
+            itemId: string.Empty,
+            username,
+            serviceName: null,
+            accountName: null,
+            fieldName: null,
+            fieldValue: null,
+            parentName: null,
+            ActivityEventType.UserLoggedIn,
+            needsReview: false).ToString();
    }
 }
