@@ -50,6 +50,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // next sealed persist can rewrite that one row instead of the whole log.
       internal bool PersistenceDirty { get; set; }
 
+      // Stored ciphertext of an entry the vault could not read (see Unreadable).
+      // Persisted as is while the row needs review; null for a readable entry.
+      internal string? UnreadableCiphertext { get; set; }
+
       private bool _needsReview = true;
 
       public long DateTimeTicks { get; set; }
@@ -75,6 +79,30 @@ namespace Upsilon.Apps.Passkey.Core.Models
          EventType = eventType;
          _needsReview = needsReview;
       }
+
+      /// <summary>
+      /// Stands for a stored entry that cannot be read: it does not decrypt with
+      /// the vault's private key (written with another key pair's public key, or
+      /// damaged), or its date cannot be read. Anyone can write an entry, so such
+      /// an entry is shown as an <see cref="ActivityEventType.ActivityLogTampered"/>
+      /// row to review, dated when the log is loaded. Its ciphertext is kept while
+      /// the row needs review, so the log never drops it silently; once the row
+      /// is reviewed, this record is stored in its place.
+      /// </summary>
+      internal static Activity Unreadable(string ciphertext, string? username, long foundTicks)
+         => new(foundTicks,
+            itemId: string.Empty,
+            username,
+            serviceName: null,
+            accountName: null,
+            fieldName: null,
+            fieldValue: null,
+            parentName: null,
+            ActivityEventType.ActivityLogTampered,
+            needsReview: true)
+         {
+            UnreadableCiphertext = ciphertext,
+         };
 
       public Activity(string activity)
       {
