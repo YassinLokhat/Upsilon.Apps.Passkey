@@ -174,7 +174,13 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          return false;
       }
 
-      internal void LoadStringActivities()
+      /// <summary>
+      /// Decrypts the stored log into <see cref="Activities"/>, one row per stored
+      /// entry and in the same order. An entry that cannot be read becomes an
+      /// <see cref="Activity.Unreadable"/> row in <paramref name="username"/>'s
+      /// name, so both lists stay aligned and the entry is never dropped silently.
+      /// </summary>
+      internal void LoadStringActivities(string? username)
       {
          if (!Host.IsLoggedIn)
          {
@@ -204,12 +210,14 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
          // Preserve ActivityList order (newest-first). AsOrdered keeps that
          // sequence across parallel decrypts; sorting by DateTime alone was
-         // unstable when several entries shared the same tick.
+         // unstable when several entries shared the same tick. Every stored entry
+         // yields one row: index i of Activities must stay the row of index i of
+         // ActivityList, which the unsealed-row coalescing and the NeedsReview
+         // rewrite rely on.
+         long foundTicks = DateTime.Now.Ticks;
          List<IActivity> decrypted = [.. encryptedSnapshot.AsParallel()
             .AsOrdered()
-            .Select(_tryDecrypt)
-            .Where(x => x is not null)
-            .Cast<Activity>()];
+            .Select(x => _tryRead(x) ?? Activity.Unreadable(x, username, foundTicks))];
 
          lock (_gate)
          {
@@ -217,28 +225,32 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          }
       }
 
-      private Activity? _tryDecrypt(string encryptedActivity)
+      private Activity? _tryRead(string encryptedActivity)
       {
-         if (!Host.IsLoggedIn)
-         {
-            return null;
-         }
-
          try
          {
-            return new Activity(Host.DecryptActivity(encryptedActivity));
+            Activity activity = new(Host.DecryptActivity(encryptedActivity));
+
+            // Anyone can encrypt an entry with the public key, so a decryptable
+            // one can still carry ticks no DateTime can hold.
+            return activity.DateTimeTicks >= DateTime.MinValue.Ticks
+               && activity.DateTimeTicks <= DateTime.MaxValue.Ticks
+               ? activity
+               : null;
          }
          catch (Exception ex)
             when (ex is CorruptedSourceException
             or WrongPasswordException
-            or ArgumentNullException
-            or NullValueException)
+            or NullValueException
+            or ArgumentException
+            or FormatException
+            or OverflowException)
          {
             // An entry that cannot be decrypted (e.g. one forged with a different
-            // key) is skipped rather than aborting login; authenticity of the
-            // sealed portion is asserted separately by VerifyIntegrity. We still
-            // trace the failure so a skipped entry is diagnosable.
-            System.Diagnostics.Trace.TraceWarning($"Activity entry could not be decrypted and was skipped: {ex}");
+            // key) or parsed must not abort login; authenticity of the sealed
+            // portion is asserted separately by VerifyIntegrity. The caller keeps
+            // it as an Unreadable row; we still trace the failure for diagnosis.
+            System.Diagnostics.Trace.TraceWarning($"Activity entry could not be read: {ex}");
             return null;
          }
       }
@@ -298,6 +310,37 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // outside the gate.
          string trustedPublicKey = Host.GetTrustedPublicKey();
          return trustedPublicKey == publicKey && Host.VerifySeal(canonical, signature, trustedPublicKey);
+      }
+
+      /// <summary>
+      /// Puts the public key of the vault's own key pair back into the log when
+      /// the log holds another one. Every entry is encrypted with the log's public
+      /// key: a substituted key left in place would hand each later entry, the
+      /// tampering alert included, to whoever holds the matching private key.
+      /// Requires a logged-in user. Call it right after login, before anything
+      /// is written, and report a key that had to be put back as tampering:
+      /// <see cref="VerifyIntegrity"/> then checks the seal with the vault's key.
+      /// </summary>
+      /// <returns><see langword="true"/> when the key had to be put back.</returns>
+      internal bool RestoreTrustedPublicKey()
+      {
+         if (!Host.IsLoggedIn)
+         {
+            throw new NullValueException("User");
+         }
+
+         string trustedPublicKey = Host.GetTrustedPublicKey();
+
+         lock (_gate)
+         {
+            if (PublicKey == trustedPublicKey)
+            {
+               return false;
+            }
+
+            PublicKey = trustedPublicKey;
+            return true;
+         }
       }
 
       /// <summary>
@@ -405,8 +448,24 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private void _rebuildActivityList_NoLock()
       {
          ActivityList.Clear();
-         ActivityList.AddRange(Activities
-            .Select(x => Host.EncryptActivity(((Activity)x).ToString(), PublicKey)));
+         ActivityList.AddRange(Activities.Select(x => _encryptRow_NoLock((Activity)x)));
+      }
+
+      // Caller must hold _gate. An Unreadable row keeps its stored ciphertext
+      // while it needs review: it cannot be re-encrypted, and dropping it would
+      // erase the trace of the tampering. Once reviewed, the row is persisted
+      // as the readable alert it stands for.
+      private string _encryptRow_NoLock(Activity activity)
+      {
+         if (activity.UnreadableCiphertext is { } ciphertext
+            && activity.NeedsReview)
+         {
+            return ciphertext;
+         }
+
+         string encrypted = Host.EncryptActivity(activity.ToString(), PublicKey);
+         activity.UnreadableCiphertext = null;
+         return encrypted;
       }
 
       // Caller must hold _gate. Re-encrypts only rows whose NeedsReview flag
@@ -414,14 +473,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // the signature covers the updated payloads.
       private void _rewriteDirtyActivities_NoLock()
       {
+         // Before login, Activities holds only this session's rows, not the
+         // stored log: rebuilding the log from them would drop every other
+         // entry. Once logged in, both lists always hold the same rows.
          if (Activities.Count != ActivityList.Count)
          {
-            if (Activities.OfType<Activity>().Any(x => x.PersistenceDirty))
-            {
-               _rebuildActivityList_NoLock();
-               _clearPersistenceDirty_NoLock();
-            }
-
             return;
          }
 
@@ -432,7 +488,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                continue;
             }
 
-            ActivityList[i] = Host.EncryptActivity(activity.ToString(), PublicKey);
+            ActivityList[i] = _encryptRow_NoLock(activity);
             activity.PersistenceDirty = false;
          }
       }

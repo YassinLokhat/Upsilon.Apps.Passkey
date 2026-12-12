@@ -102,22 +102,44 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             User.Host = this;
 
-            // A vault written by another build, or by hand, can hold settings
-            // out of their bounds: bring them back before anything reads them.
-            User.NormalizeSettings();
+            bool activityLogIntact;
 
-            // Services or accounts made alike by an earlier version can share
-            // an id: split them before anything looks one up, the same way at
-            // every login, so autosaved changes still find their item.
-            User.EnsureUniqueItemIds();
+            try
+            {
+               // Entries are encrypted with the log's public key: put the
+               // vault's own key back first, so that no entry written from
+               // here on, the alert below included, uses a substituted key,
+               // even when this login fails.
+               bool publicKeyRestored = ActivityCenter.RestoreTrustedPublicKey();
 
-            ActivityCenter.LoadStringActivities();
+               // A vault written by another build, or by hand, can hold settings
+               // out of their bounds: bring them back before anything reads them.
+               User.NormalizeSettings();
 
-            // Assert the log's sealed portion is intact now that the private key
-            // (the verification anchor) is available. On failure we record a
-            // reviewable activity rather than blocking access, so the user is
-            // alerted while still being able to log in.
-            if (!ActivityCenter.VerifyIntegrity())
+               // Services or accounts made alike by an earlier version can share
+               // an id: split them before anything looks one up, the same way at
+               // every login, so autosaved changes still find their item.
+               User.EnsureUniqueItemIds();
+
+               ActivityCenter.LoadStringActivities(Username);
+
+               // Assert the log's sealed portion is intact now that the private key
+               // (the verification anchor) is available. On failure we record a
+               // reviewable activity rather than blocking access, so the user is
+               // alerted while still being able to log in. A key that had to be
+               // put back is a failure too.
+               activityLogIntact = ActivityCenter.VerifyIntegrity() && !publicKeyRestored;
+            }
+            catch
+            {
+               // A log that could not be loaded or verified must not be sealed:
+               // leave the session logged out, so that Close neither records a
+               // logout nor seals the log.
+               User = null;
+               throw;
+            }
+
+            if (!activityLogIntact)
             {
                ActivityCenter.AddActivity(itemId: string.Empty,
                   username: Username,
