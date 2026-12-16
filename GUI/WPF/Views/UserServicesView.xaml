@@ -226,37 +226,37 @@
                      <MenuItem Name="_activityAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertActivity}"
-                               Foreground="{Binding ShowActivityAlertsColor}"
+                               Foreground="{Binding ShowActivityAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowActivityAlertsCommand}"/>
                      <MenuItem Name="_duplicatedPasswordAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertDuplicated}"
-                               Foreground="{Binding ShowDuplicatedPasswordAlertsColor}"
+                               Foreground="{Binding ShowDuplicatedPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowDuplicatedPasswordAlertsCommand}"/>
                      <MenuItem Name="_expiredPasswordAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertExpired}"
-                               Foreground="{Binding ShowExpiredPasswordAlertsColor}"
+                               Foreground="{Binding ShowExpiredPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowExpiredPasswordAlertsCommand}"/>
                      <MenuItem Name="_leakedPasswordAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertLeaked}"
-                               Foreground="{Binding ShowLeakedPasswordAlertsColor}"
+                               Foreground="{Binding ShowLeakedPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowLeakedPasswordAlertsCommand}"/>
                      <MenuItem Name="_weakPasswordAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertWeak}"
-                               Foreground="{Binding ShowWeakPasswordAlertsColor}"
+                               Foreground="{Binding ShowWeakPasswordAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowWeakPasswordAlertsCommand}"/>
                      <MenuItem Name="_securitySettingsAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertSecuritySettings}"
-                               Foreground="{Binding ShowSecuritySettingsAlertsColor}"
+                               Foreground="{Binding ShowSecuritySettingsAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowSecuritySettingsAlertsCommand}"/>
                      <MenuItem Name="_passkeyQualityAlerts_MI"
                                Style="{StaticResource AlertItem}"
                                Header="{loc:Loc Label_AlertPasskeyQuality}"
-                               Foreground="{Binding ShowPasskeyQualityAlertsColor}"
+                               Foreground="{Binding ShowPasskeyQualityAlertsSeverity, Converter={StaticResource AlertSeverityBrush}}"
                                Command="{Binding ShowPasskeyQualityAlertsCommand}"/>
                   </MenuItem>
                </Menu>
