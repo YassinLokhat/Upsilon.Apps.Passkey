@@ -945,10 +945,10 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     anti-mistype only — see [SECURITY.md](SECURITY.md) and
     [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
 *   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
-    `Ctrl+P` password generator (while a vault is open, each password you
-    generate is copied to the clipboard at once and cleared after the vault's
-    delay; with no vault open, or a vault that never clears the clipboard,
-    use **Copy**). While the services window is open,
+    `Ctrl+P` password generator (each password it generates, the one shown on
+    opening included, is copied to the clipboard at once and cleared after the
+    vault's delay, or after 30 s with no vault open; with a vault that never
+    clears the clipboard, use **Copy**). While the services window is open,
     **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
     the selected password to the clipboard (no automatic paste; the clipboard
     still auto-clears).
@@ -1019,9 +1019,9 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 11. Close while an offline leak-database build/update is running: Yes / No / Cancel
     (finish after vault lock, cancel, or stay open).
 12. Password generator (`Ctrl+P`) with a vault open: the password shown on
-    opening is not copied; **Regenerate** puts the new one in the clipboard,
-    absent from `Win+V` history and cleared after the timeout. With no vault
-    open, **Regenerate** copies nothing and **Copy** does.
+    opening is in the clipboard, and **Regenerate** replaces it; each one is
+    absent from `Win+V` history and cleared after the vault's timeout. With no
+    vault open, the same happens with a 30 s timeout.
 
 **CI**
 ------

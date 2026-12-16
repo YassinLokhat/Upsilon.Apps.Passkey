@@ -166,7 +166,7 @@ The GUI keeps the typed secret in `PasswordBox.SecurePassword` and reads it thro
 | `Ctrl+O` | Open vault |
 | `Ctrl+N` | New user |
 | `Ctrl+,` | App Settings (default vault folder, login idle timeout, offline leak database) |
-| `Ctrl+P` | Password generator. While a vault that clears the clipboard is open, each password generated on request (**Regenerate** or an option change) is copied at once and cleared after that vault's delay; not the one shown on opening, nor a result that lands once the generator is no longer the active window. With no vault open, **Copy** copies it, with no auto-clear |
+| `Ctrl+P` | Password generator. Each password it generates (the one shown on opening, on first activation if it lands before, **Regenerate** or an option change) is copied at once and cleared after the open vault's delay, or after 30 s with no vault open (`LoginAutoClearAfter`); not a result that lands once the generator is no longer the active window or after the session changed. With a vault that never clears the clipboard, only **Copy** copies, with no auto-clear; **Copy** with no vault open is not auto-cleared either |
 | `Ctrl+Shift+L` | While the services window is open: copy the selected **identifier** to the clipboard |
 | `Ctrl+Shift+P` | Copy the selected **password** to the clipboard |
 
@@ -213,6 +213,6 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 10. In the services window, press Ctrl+Shift+L / Ctrl+Shift+P: the selected identifier / password is copied (never pasted) and cleared after the timeout.
 11. Show a password as a QR code and confirm the window closes after the configured delay.
 12. Close while an offline leak-database build/update is running: Yes / No / Cancel (finish after vault lock, cancel, or stay open).
-13. Password generator (`Ctrl+P`) with a vault open: the password shown on opening is not copied; **Regenerate** puts the new one in the clipboard, absent from `Win+V` history and cleared after the timeout. With no vault open, **Regenerate** copies nothing and **Copy** does.
+13. Password generator (`Ctrl+P`) with a vault open: the password shown on opening is in the clipboard, and **Regenerate** replaces it; each one is absent from `Win+V` history and cleared after the vault's timeout. With no vault open, the same happens with a 30 s timeout.
 
 There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard shortcuts, themed confirmation dialogs (`ThemedMessageBoxView`), and `CredentialsConfirmationView` stay out of the automated suite — [[Testing and CI]]. ViewModel coverage for the confirmation sequence lives in `CredentialsConfirmationViewModelTests`.

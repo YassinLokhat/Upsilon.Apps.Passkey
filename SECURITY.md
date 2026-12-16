@@ -342,18 +342,22 @@ login:
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
   Ctrl+Shift+P shortcuts copy the selected identifier / password through the
   same clipboard path; they do not paste (no synthetic Ctrl+V).
-- **Password generator copies**: while a vault whose
-  `CleaningClipboardTimeout` is above `0` is open, a password generated on
-  request (Regenerate or an option change) is copied at once through the same
-  path, cleared after that vault's delay as read when the generation started.
-  The copy is skipped when the result lands after that vault closed (nothing
-  would clear it) or once the generator is no longer the active window (it
-  would replace what the user copied elsewhere). The password shown when the
-  generator opens is not copied, so a password copied earlier can still be
-  pasted into it to be checked. With no vault open, or a vault that never
-  clears the clipboard, the generator copies only on **Copy**; with no vault
-  open that copy is not auto-cleared and stays in the clipboard after the
-  application exits.
+- **Password generator copies**: every password the generator produces (the
+  one shown when it opens, Regenerate, an option change) is copied at once
+  through the same path. While a vault whose `CleaningClipboardTimeout` is
+  above `0` is open, the copy is cleared after that vault's delay as read when
+  the generation started; with no vault open (login screen), after a fixed
+  30 s (`PasswordGeneratorViewModel.LoginAutoClearAfter`). The password shown on
+  opening is copied when the window is first activated if it lands before;
+  opening the generator therefore replaces the clipboard, and a password
+  copied earlier can no longer be pasted into it straight away to be checked.
+  The copy is skipped when the result lands after the session it was generated
+  for changed (a vault closed or opened: nothing would clear it with the right
+  delay) or once the generator is no longer the active window (it would
+  replace what the user copied elsewhere). With a vault that never clears the
+  clipboard, the generator copies only on **Copy**. **Copy** with no vault open
+  is not auto-cleared and stays in the clipboard after the application exits;
+  an automatic copy still pending is cleared on exit.
 - **Service URL storage (Core)**: `IService.Url` refuses absolute URIs that are
   not `http`/`https` (same allowlist as import/`ServiceUrlHelper`). Relative
   values may still be stored while typing; shell open re-validates.
