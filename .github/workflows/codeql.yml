@@ -152,8 +152,11 @@ jobs:
         build-mode: manual
         queries: security-and-quality
 
+    # In Release, the configuration built below: for a Windows Release build the MAUI SDK
+    # turns on ReadyToRun, which needs the .NET runtime pack, and a Debug restore does not
+    # download it (NETSDK1112).
     - name: Restore dependencies
-      run: dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode
+      run: dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode -p:Configuration=Release
 
     - name: Install Android SDK components
       if: matrix.platform == 'Android'

@@ -41,16 +41,17 @@ jobs:
     - name: Install MAUI workload
       run: dotnet workload install maui-android --version "$MAUI_WORKLOAD_SET_VERSION"
 
-    # Locked restore. A missing or stale (NU1004) lock file fails the job; the regenerated
-    # file is uploaded as an artifact, to review and commit as
-    # GUI/MAUI/packages.android.lock.json. Any other restore error fails the job as it is.
+    # Locked restore, in Release as in the Windows job; the Debug build reuses it. A missing
+    # or stale (NU1004) lock file fails the job; the regenerated file is uploaded as an
+    # artifact, to review and commit as GUI/MAUI/packages.android.lock.json. Any other restore
+    # error fails the job as it is.
     - name: Restore dependencies
       id: restore
       run: |
         set -o pipefail
         lock_file=GUI/MAUI/packages.android.lock.json
         if [ -f "$lock_file" ]; then
-          if dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode 2>&1 | tee "$RUNNER_TEMP/restore.log"; then
+          if dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode -p:Configuration=Release 2>&1 | tee "$RUNNER_TEMP/restore.log"; then
             exit 0
           fi
           if ! grep -q NU1004 "$RUNNER_TEMP/restore.log"; then
@@ -58,7 +59,7 @@ jobs:
             exit 1
           fi
         fi
-        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate
+        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate -p:Configuration=Release
         echo "lock_regenerated=true" >> "$GITHUB_OUTPUT"
         echo "::error file=$lock_file::$lock_file is missing or out of date: review and commit the file from the packages-lock-android artifact."
         exit 1
@@ -116,17 +117,20 @@ jobs:
     - name: Install MAUI workloads
       run: dotnet workload install maui-windows maui-android --version "$env:MAUI_WORKLOAD_SET_VERSION"
 
-    # Locked restore. A missing or stale (NU1004) lock file fails the job; the regenerated
-    # file is uploaded as an artifact, to review and commit as GUI/MAUI/packages.lock.json.
-    # This is also how the Windows lock file is created: it cannot be generated on Linux.
-    # Any other restore error fails the job as it is.
+    # Locked restore, in Release: for a Windows Release build the MAUI SDK turns on ReadyToRun,
+    # which needs the .NET runtime pack, and a Debug restore does not download it (NETSDK1112).
+    # The lock files do not depend on the configuration, and the Debug build reuses this restore.
+    # A missing or stale (NU1004) lock file fails the job; the regenerated file is uploaded as an
+    # artifact, to review and commit as GUI/MAUI/packages.lock.json. This is also how the Windows
+    # lock file is created: it cannot be generated on Linux. Any other restore error fails the
+    # job as it is.
     - name: Restore dependencies
       id: restore
       shell: pwsh
       run: |
         $lockFile = 'GUI/MAUI/packages.lock.json'
         if (Test-Path -LiteralPath $lockFile) {
-          $output = dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode 2>&1 | Out-String
+          $output = dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode -p:Configuration=Release 2>&1 | Out-String
           $output | Out-Host
           if ($LASTEXITCODE -eq 0) { exit 0 }
           if ($output -notmatch 'NU1004') {
@@ -134,7 +138,7 @@ jobs:
             exit 1
           }
         }
-        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate
+        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate -p:Configuration=Release
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'lock_regenerated=true'
         Write-Output "::error file=$lockFile::$lockFile is missing or out of date: review and commit the file from the packages-lock-windows artifact."
