@@ -63,15 +63,24 @@ shared Presentation `AppServices` locator so ViewModels stay testable without a 
 
 ### Class diagram
 ```mermaid
+---
+title: "Upsilon.Apps.Passkey.Interfaces"
+---
 classDiagram
   direction LR
   class EventArgs
-  class IReadOnlyList
   class JsonConverter
   class IDisposable
   class EventHandler
   class IEquatable
-  class Exception
+  class IOException
+  class IEnumerator
+  class Utf8JsonReader
+  class JsonSerializerOptions
+  class Utf8JsonWriter
+  class Stream
+  class T
+  class Regex
   namespace Upsilon.Apps.Passkey.Interfaces.Enums {
     class AccountOption {
         <<Flags>>
@@ -172,6 +181,8 @@ classDiagram
   }
   namespace Upsilon.Apps.Passkey.Interfaces.Events {
     class AlertsChangedEventArgs {
+        + kind : string
+        + alerts : IReadOnlyList~IAlert~
         + Kind : string
         + Alerts : IReadOnlyList~IAlert~
     }
@@ -179,15 +190,18 @@ classDiagram
         + MergeBehavior : AutoSaveMergeBehavior
     }
     class LogoutEventArgs {
+        + loginTimeoutReached : bool
         + LoginTimeoutReached : bool
     }
   }
   namespace Upsilon.Apps.Passkey.Interfaces.Models {
     class AlertKindList {
+        + kinds : IEnumerable~string~?
+        - _kinds : string[]
         + Default : AlertKindList$
         + Count : int
-        + this int : string
         + GetEnumerator() IEnumerator~string~
+        - GetEnumerator() IEnumerator
         + ToArray() string[]
         + Contains(kind : string) bool
         + ToString() string
@@ -222,6 +236,7 @@ classDiagram
         + Identifiers : IEnumerable~IIdentifier~
         + Password : string
         + Passwords : Dictionary~DateTime, string~
+        + MaxPasswordUpdateReminderDelay : int
         + PasswordUpdateReminderDelay : int
         + Options : AccountOption
     }
@@ -282,8 +297,12 @@ classDiagram
         + HasChanged(itemId : string, fieldName : string)* bool
         + ImportFromFile(filePath : string)* ImportExportError
         + ImportFromFileAsync(filePath : string, cancellationToken : CancellationToken)* Task~ImportExportError~
+        + ImportFromStream(stream : Stream, formatExtension : string)* ImportExportError
+        + ImportFromStreamAsync(stream : Stream, formatExtension : string, cancellationToken : CancellationToken)* Task~ImportExportError~
         + ExportToFile(filePath : string)* ImportExportError
         + ExportToFileAsync(filePath : string, cancellationToken : CancellationToken)* Task~ImportExportError~
+        + ExportToStream(stream : Stream, formatExtension : string)* ImportExportError
+        + ExportToStreamAsync(stream : Stream, formatExtension : string, cancellationToken : CancellationToken)* Task~ImportExportError~
     }
     class IEditHistory {
         + CanUndo : bool
@@ -329,13 +348,18 @@ classDiagram
         + DeleteAccount(account : IAccount)* void
     }
     class ISettings {
+        + MaxLogoutTimeout : int
+        + MaxCleaningClipboardTimeout : int
+        + MaxShowPasswordDelay : int
+        + MaxNumberOfOldPasswordToKeep : int
+        + MaxNumberOfMonthActivitiesToKeep : int
         + LogoutTimeout : int
         + CleaningClipboardTimeout : int
         + ShowPasswordDelay : int
         + NumberOfOldPasswordToKeep : int
         + NumberOfMonthActivitiesToKeep : int
         + AlertsToNotify : AlertKindList
-        + FollowAppCode string$
+        + FollowAppCode : string
         + Language : string
         + Theme : string
         + Accent : string
@@ -355,6 +379,9 @@ classDiagram
     class Identifier {
         + Type : IdentifierType
         + Value : string
+        + Identifier()
+        + Identifier(identifier : IIdentifier)
+        + Identifier(type : IdentifierType, value : string)
         + Equals(other : Identifier?) bool
         + Equals(obj : object?) bool
         + GetHashCode() int
@@ -362,14 +389,40 @@ classDiagram
     }
   }
   namespace Upsilon.Apps.Passkey.Interfaces.Utils {
-    class CorruptedSourceException
-    class InsufficientKdfParametersException
-    class IncompleteOnionException
+    class CorruptedSourceException {
+        + CorruptedSourceException()
+        + CorruptedSourceException(message : string)
+        + CorruptedSourceException(message : string, innerException : Exception)
+    }
+    class InsufficientKdfParametersException {
+        + InsufficientKdfParametersException()
+        + InsufficientKdfParametersException(message : string)
+        + InsufficientKdfParametersException(message : string, innerException : Exception)
+    }
+    class IncompleteOnionException {
+        + IncompleteOnionException()
+        + IncompleteOnionException(message : string)
+        + IncompleteOnionException(message : string, innerException : Exception)
+    }
     class WrongPasswordException {
         + PasswordLevel : int
+        + WrongPasswordException(passwordLevel : int)
+        + WrongPasswordException(passwordLevel : int, message : string)
+        + WrongPasswordException(passwordLevel : int, message : string, innerException : Exception)
+        + WrongPasswordException()
+        + WrongPasswordException(message : string)
+        + WrongPasswordException(message : string, innerException : Exception)
     }
     class NullValueException {
         + Name : string
+        + NullValueException()
+        + NullValueException(message : string)
+        + NullValueException(message : string, innerException : Exception)
+    }
+    class ExternalVaultReplacedException {
+        + ExternalVaultReplacedException()
+        + ExternalVaultReplacedException(message : string)
+        + ExternalVaultReplacedException(message : string, innerException : Exception)
     }
     class IClipboardManager {
         + SetText(text : string, autoClearAfter : TimeSpan?)* void
@@ -384,7 +437,7 @@ classDiagram
         + EnsureSufficientSlowHashParameters(parameters : KdfParameters)* void
         + EncryptSymmetrically(source : string, passwords : IEnumerable~string~)* string
         + DecryptSymmetrically(source : string, passwords : IEnumerable~string~)* string
-        + GenerateRandomKeys(out publicKey string, out privateKey string)* void
+        + GenerateRandomKeys(publicKey : string, privateKey : string)* void
         + EncryptAsymmetrically(source : string, key : string)* string
         + DecryptAsymmetrically(source : string, key : string)* string
         + GetPublicKey(privateKey : string)* string
@@ -401,6 +454,7 @@ classDiagram
         + GeneratePasswordAsync(length : int, alphabet : string, checkIfLeaked : bool, cancellationToken : CancellationToken)* Task~string~
         + PasswordLeaked(password : string)* bool
         + PasswordLeakedAsync(password : string, cancellationToken : CancellationToken)* Task~bool~
+        + PasswordLeakedOffline(password : string) bool?
     }
     class IProtectedSecret {
         + Reveal()* string
@@ -415,6 +469,8 @@ classDiagram
     class IdentifierTypeDetector {
         <<static>>
         + Detect(value : string?)$ IdentifierType
+        - _phoneRegex()$ Regex
+        - _mailRegex()$ Regex
     }
     class ItemExtensions {
         <<static>>
@@ -427,16 +483,19 @@ classDiagram
         + Salt : string
     }
     class PlaintextSecret {
+        - _value : string
+        - PlaintextSecret(value : string)
         + Wrap(secret : string?)$ IProtectedSecret
         + Reveal() string
         + ToString() string
     }
     class SecretQuality {
         <<static>>
-        + MinimumLength : int$
-        + MinimumCharacterClasses : int$
+        + MinimumLength : int
+        + MinimumCharacterClasses : int
         + Evaluate(secret : string, username : string?)$ SecretQualityIssue
         + IsWeak(secret : string, username : string?)$ bool
+        - _isTrivial(secret : string)$ bool
     }
   }
   <<enumeration>> AccountOption
@@ -478,12 +537,18 @@ classDiagram
   <<interface>> ISecretMemoryProtector
   <<interface>> ISerializationCenter
   <<external>> EventArgs
-  <<external>> IReadOnlyList
   <<external>> JsonConverter
   <<external>> IDisposable
   <<external>> EventHandler
   <<external>> IEquatable
-  <<external>> Exception
+  <<external>> IOException
+  <<external>> IEnumerator
+  <<external>> Utf8JsonReader
+  <<external>> JsonSerializerOptions
+  <<external>> Utf8JsonWriter
+  <<external>> Stream
+  <<external>> T
+  <<external>> Regex
 
   style AccountOption fill:#2563eb1f,stroke:#2563eb80
   style ActivityEventType fill:#2563eb1f,stroke:#2563eb80
@@ -529,6 +594,7 @@ classDiagram
   style IncompleteOnionException fill:#9333ea1f,stroke:#9333ea80
   style WrongPasswordException fill:#9333ea1f,stroke:#9333ea80
   style NullValueException fill:#9333ea1f,stroke:#9333ea80
+  style ExternalVaultReplacedException fill:#9333ea1f,stroke:#9333ea80
   style IClipboardManager fill:#9333ea1f,stroke:#9333ea80
   style ICryptographyCenter fill:#9333ea1f,stroke:#9333ea80
   style IPasswordFactory fill:#9333ea1f,stroke:#9333ea80
@@ -542,75 +608,81 @@ classDiagram
   style SecretQuality fill:#9333ea1f,stroke:#9333ea80
 
   EventArgs <|-- AlertsChangedEventArgs
-  AlertsChangedEventArgs o--> "*" IAlert : Alerts
+  AlertsChangedEventArgs o--> "*" IAlert : + alerts
+  AlertsChangedEventArgs o--> "*" IAlert : + Alerts
   EventArgs <|-- AutoSaveDetectedEventArgs
-  AutoSaveDetectedEventArgs *--> "1" AutoSaveMergeBehavior : MergeBehavior
+  AutoSaveDetectedEventArgs *--> "1" AutoSaveMergeBehavior : + MergeBehavior
   EventArgs <|-- LogoutEventArgs
-  IReadOnlyList <|-- AlertKindList
   JsonConverter <|-- AlertKindListJsonConverter
   IItem <|.. IAccount
-  IAccount o--> "1" IService : Service
-  IAccount o--> "*" IIdentifier : Identifiers
-  IAccount *--> "1" AccountOption : Options
+  IAccount o--> "1" IService : + Service
+  IAccount o--> "*" IIdentifier : + Identifiers
+  IAccount *--> "1" AccountOption : + Options
   IAlert <|.. IAccountsAlert
-  IAccountsAlert o--> "*" IAccount : Accounts
+  IAccountsAlert o--> "*" IAccount : + Accounts
   IAccountsAlert <|.. IPasswordUpdateReminderAlert
   IAccountsAlert <|.. IDuplicatedPasswordsAlert
   IAccountsAlert <|.. IPasswordLeakedAlert
   IAccountsAlert <|.. IWeakAccountPasswordAlert
   IAccountsAlert <|.. IPasskeyReuseAlert
-  IActivity *--> "1" ActivityEventType : EventType
+  IActivity *--> "1" ActivityEventType : + EventType
   IAlert <|.. IActivityReviewAlert
-  IActivityReviewAlert o--> "*" IActivity : Activities
-  IAlert *--> "1" AlertSeverity : Severity
+  IActivityReviewAlert o--> "*" IActivity : + Activities
+  IAlert *--> "1" AlertSeverity : + Severity
   IDisposable <|-- IDatabase
-  IDatabase o--> "0..1" IUser : User
-  IDatabase o--> "1" IEditHistory : EditHistory
-  IDatabase o--> "*" IActivity : Activities
-  IDatabase o--> "1" ISerializationCenter : SerializationCenter
-  IDatabase o--> "1" ICryptographyCenter : CryptographyCenter
-  IDatabase o--> "1" IPasswordFactory : PasswordFactory
-  IDatabase o--> "1" IClipboardManager : ClipboardManager
-  IDatabase o--> "1" ISecretMemoryProtector : SecretMemoryProtector
-  IDatabase o--> "*" IAlert : CoreAlerts
-  IDatabase ..> AlertsChangedEventArgs : CoreAlertsChanged
-  IDatabase ..> AutoSaveDetectedEventArgs : AutoSaveDetected
-  IDatabase ..> LogoutEventArgs : DatabaseClosed
+  IDatabase o--> "0..1" IUser : + User
+  IDatabase o--> "1" IEditHistory : + EditHistory
+  IDatabase o--> "*" IActivity : + Activities
+  IDatabase o--> "1" ISerializationCenter : + SerializationCenter
+  IDatabase o--> "1" ICryptographyCenter : + CryptographyCenter
+  IDatabase o--> "1" IPasswordFactory : + PasswordFactory
+  IDatabase o--> "1" IClipboardManager : + ClipboardManager
+  IDatabase o--> "1" ISecretMemoryProtector : + SecretMemoryProtector
+  IDatabase o--> "*" IAlert : + CoreAlerts
+  IDatabase o--> "0..1" AlertsChangedEventArgs : + CoreAlertsChanged
+  IDatabase o--> "0..1" EventHandler : + CoreAlertsScanCompleted
+  IDatabase o--> "0..1" AutoSaveDetectedEventArgs : + AutoSaveDetected
+  IDatabase o--> "0..1" EventHandler : + DatabaseSaved
+  IDatabase o--> "0..1" LogoutEventArgs : + DatabaseClosed
+  IEditHistory o--> "0..1" EventHandler : + HistoryChanged
   IAlert <|.. IHostSecuritySettingsAlert
-  IHostSecuritySettingsAlert *--> "1" HostSecurityIssue : Issues
-  IIdentifier *--> "1" IdentifierType : Type
-  IItem o--> "1" IDatabase : Database
+  IHostSecuritySettingsAlert *--> "1" HostSecurityIssue : + Issues
+  IIdentifier *--> "1" IdentifierType : + Type
+  IItem o--> "1" IDatabase : + Database
   IAlert <|.. IInsufficientPasskeysAlert
   IAlert <|.. IWeakPasskeyAlert
-  IWeakPasskeyAlert *--> "1" SecretQualityIssue : Issues
+  IWeakPasskeyAlert *--> "1" SecretQualityIssue : + Issues
   IAlert <|.. IPasskeyLeakedAlert
   IItem <|.. IService
-  IService o--> "1" IUser : User
-  IService o--> "*" IAccount : Accounts
-  ISettings o--> "1" AlertKindList : AlertsToNotify
+  IService o--> "1" IUser : + User
+  IService o--> "*" IAccount : + Accounts
+  ISettings o--> "1" AlertKindList : + AlertsToNotify
   IItem <|.. IUser
-  IUser o--> "1" ISettings : Settings
-  IUser o--> "*" IService : Services
+  IUser o--> "1" ISettings : + Settings
+  IUser o--> "*" IService : + Services
   IAlert <|.. IVaultSecuritySettingsAlert
-  IVaultSecuritySettingsAlert *--> "1" SecuritySettingsIssue : Issues
+  IVaultSecuritySettingsAlert *--> "1" SecuritySettingsIssue : + Issues
   IIdentifier <|.. Identifier
   IEquatable <|-- Identifier
-  Identifier *--> "1" IdentifierType : Type
-  Exception <|-- CorruptedSourceException
-  Exception <|-- InsufficientKdfParametersException
-  Exception <|-- IncompleteOnionException
-  Exception <|-- WrongPasswordException
-  Exception <|-- NullValueException
-  ICryptographyCenter o--> "1" KdfParameters : DefaultSlowHashParameters
-  KdfParameters *--> "1" KdfAlgorithm : Algorithm
+  Identifier *--> "1" IdentifierType : + Type
+  IOException <|-- ExternalVaultReplacedException
+  ICryptographyCenter o--> "1" KdfParameters : + DefaultSlowHashParameters
+  KdfParameters *--> "1" KdfAlgorithm : + Algorithm
   IProtectedSecret <|.. PlaintextSecret
-  AlertKindListJsonConverter ..> AlertKindList : Read
-  IDatabase ..> ImportExportError : ImportFromFile
-  IService ..> IIdentifier : AddAccount
-  ISecretMemoryProtector ..> IProtectedSecret : Protect
-  IdentifierTypeDetector ..> IdentifierType : Detect
-  ItemExtensions ..> IItem : HasChanged
-  SecretQuality ..> SecretQualityIssue : Evaluate
+  AlertKindList ..> IEnumerator : GetEnumerator()
+  AlertKindListJsonConverter ..> AlertKindList : Read()
+  AlertKindListJsonConverter ..> Utf8JsonReader : Read()
+  AlertKindListJsonConverter ..> JsonSerializerOptions : Read()
+  AlertKindListJsonConverter ..> Utf8JsonWriter : Write()
+  IDatabase ..> ImportExportError : ImportFromFile()
+  IDatabase ..> Stream : ImportFromStream()
+  IService ..> IIdentifier : AddAccount()
+  ISecretMemoryProtector ..> IProtectedSecret : Protect()
+  ISerializationCenter ..> T : Serialize()
+  IdentifierTypeDetector ..> IdentifierType : Detect()
+  IdentifierTypeDetector ..> Regex : _phoneRegex()
+  ItemExtensions ..> IItem : HasChanged()
+  SecretQuality ..> SecretQualityIssue : Evaluate()
 ```
 
 **Example Use Cases**
