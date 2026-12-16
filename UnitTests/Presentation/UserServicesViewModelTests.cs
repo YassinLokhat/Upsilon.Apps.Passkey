@@ -433,6 +433,105 @@ namespace UnitTests.Presentation
          _ = vm.SelectedService!.ServiceName.Should().Be("Gamma");
       }
 
+      [TestMethod]
+      public void Case19_ApplyNotifiedAlerts_UpdatesTheButtonTheServicesAndTheMenu()
+      {
+         IUser user = _database!.User!;
+         IAccount alpha = user.AddService("Alpha").AddAccount("A", UnitTestsHelper.Ids("a@test"), "pw-a-123456");
+         _ = user.AddService("Beta").AddAccount("B", UnitTestsHelper.Ids("b@test"), "pw-b-123456");
+
+         using UserServicesViewModel vm = new("Test");
+         vm.RefreshFilters();
+
+         vm.ApplyNotifiedAlerts([new FakeAccountsAlert(alpha)]);
+
+         _ = vm.AlertCount.Should().Be(1);
+         _ = vm.HasAlerts.Should().BeTrue();
+         _ = vm.ShowWeakPasswordAlertsSeverity.Should().Be(AlertSeverity.Warning);
+         _ = vm.Services.Single(s => s.ServiceName == "Alpha").NeedsAttention.Should().BeTrue();
+         _ = vm.Services.Single(s => s.ServiceName == "Beta").NeedsAttention.Should().BeFalse();
+         _ = vm.AlertsMenu.Title.Should().Be(Strings.FormatCount(nameof(Strings.Msg_AlertTotal), 1));
+
+         AlertsMenuEntry weak = vm.AlertsMenu.Sections.Should().ContainSingle().Which.Entries.Should().ContainSingle().Which;
+         _ = weak.Group.Should().Be(AlertGroup.WeakPasswords);
+         _ = weak.Subtitle.Should().Be("Alpha");
+         _ = weak.Command.Should().BeSameAs(vm.ShowWeakPasswordAlertsCommand);
+      }
+
+      [TestMethod]
+      public void Case20_ApplyNotifiedAlerts_AfterDispose_ChangesNothing()
+      {
+         IAccount alpha = _database!.User!.AddService("Alpha").AddAccount("A", UnitTestsHelper.Ids("a@test"), "pw-a-123456");
+         UserServicesViewModel vm = new("Test");
+         vm.Dispose();
+
+         vm.ApplyNotifiedAlerts([new FakeAccountsAlert(alpha)]);
+
+         _ = vm.AlertCount.Should().Be(0);
+         _ = vm.AlertsMenu.Title.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public async Task Case21_WarnIfNoAlertsToNotify_WarnsOnlyWhenNoNotificationIsEnabled()
+      {
+         IUser user = _database!.User!;
+         using UserServicesViewModel vm = new("Test");
+
+         user.Settings.AlertsToNotify = new AlertKindList([AlertKinds.DuplicatedPasswords]);
+         await vm.WarnIfNoAlertsToNotifyAsync();
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+
+         user.Settings.AlertsToNotify = new AlertKindList([]);
+         await vm.WarnIfNoAlertsToNotifyAsync();
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().Equal(Strings.Msg_NoAlertsToNotify);
+      }
+
+      [TestMethod]
+      public void Case22_ApplyNotifiedAlerts_OnceTheAlertsClear_HidesTheButtonAndEmptiesTheMenu()
+      {
+         IAccount alpha = _database!.User!.AddService("Alpha").AddAccount("A", UnitTestsHelper.Ids("a@test"), "pw-a-123456");
+
+         using UserServicesViewModel vm = new("Test");
+         vm.RefreshFilters();
+         vm.ApplyNotifiedAlerts([new FakeAccountsAlert(alpha)]);
+
+         vm.ApplyNotifiedAlerts([]);
+
+         _ = vm.AlertCount.Should().Be(0);
+         _ = vm.HasAlerts.Should().BeFalse();
+         _ = vm.Services.Single(s => s.ServiceName == "Alpha").NeedsAttention.Should().BeFalse();
+         _ = vm.AlertsMenu.Title.Should().Be(Strings.FormatCount(nameof(Strings.Msg_AlertTotal), 0));
+         _ = vm.AlertsMenu.Sections.Should().BeEmpty();
+         _ = vm.AlertsMenu.HiddenEntries.Should().HaveCount(Enum.GetValues<AlertGroup>().Length);
+      }
+
+      [TestMethod]
+      public async Task Case23_WarnIfNoAlertsToNotify_AfterDispose_DoesNotWarn()
+      {
+         _database!.User!.Settings.AlertsToNotify = new AlertKindList([]);
+         UserServicesViewModel vm = new("Test");
+         vm.Dispose();
+
+         await vm.WarnIfNoAlertsToNotifyAsync();
+
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public async Task Case24_WarnIfNoAlertsToNotify_OnceTheSessionEnded_DoesNotWarn()
+      {
+         _database!.User!.Settings.AlertsToNotify = new AlertKindList([]);
+         using UserServicesViewModel vm = new("Test");
+
+         AppServices.Session.EndSession(closeDatabase: false);
+         _database?.Close();
+         _database = null;
+
+         await vm.WarnIfNoAlertsToNotifyAsync();
+
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+      }
+
       private sealed class FakeAccountsAlert(params IAccount[] accounts) : IAccountsAlert
       {
          public IEnumerable<IAccount> Accounts { get; } = accounts;

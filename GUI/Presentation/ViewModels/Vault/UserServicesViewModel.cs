@@ -577,6 +577,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          private set => SetProperty(ref field, value);
       } = [];
 
+      /// <summary>Content of the alerts menu, rebuilt by <see cref="ApplyNotifiedAlerts"/>.</summary>
+      public AlertsMenuViewModel AlertsMenu { get; } = new();
+
       /// <summary>Selected identifier of the selected account, or its first identifier.</summary>
       public string? CurrentIdentifier
       {
@@ -627,6 +630,47 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          ShowPasskeyQualityAlerts = Strings.Format(nameof(Strings.Msg_ShowPasskeyQualityAlerts), summary[AlertGroup.PasskeyQuality].Count);
          HasAlerts = summary.TotalCount != 0;
          AlertGroups = summary.OrderedGroups;
+      }
+
+      /// <summary>
+      /// Applies the alerts to notify to the vault view: the Alerts button
+      /// (<see cref="ApplyAlertSummary"/>, <see cref="AlertCount"/>), the services
+      /// that need attention and the passkey offer (<see cref="ApplyAlerts"/>), and
+      /// <see cref="AlertsMenu"/>. The texts are built in the current language, so
+      /// the host applies the alerts again when they change and on
+      /// <see cref="LanguageRefreshed"/>.
+      /// </summary>
+      public void ApplyNotifiedAlerts(IReadOnlyCollection<IAlert> alerts)
+      {
+         ArgumentNullException.ThrowIfNull(alerts);
+
+         if (_disposed)
+         {
+            return;
+         }
+
+         AlertSummary summary = AlertSummary.From(alerts);
+         ApplyAlertSummary(summary);
+         ApplyAlerts(alerts);
+         AlertCount = summary.TotalCount;
+         AlertsMenu.Apply(summary, alerts, ServiceNamesFor, CommandFor);
+      }
+
+      /// <summary>
+      /// Warns when the user has no alert notification enabled. The host calls it
+      /// once the vault is shown.
+      /// </summary>
+      public async Task WarnIfNoAlertsToNotifyAsync()
+      {
+         if (_disposed
+            || AppServices.Session.Database?.User is not { } user
+            || user.Settings.AlertsToNotify.Count != 0
+            || AppServices.Dialogs is not { } dialogs)
+         {
+            return;
+         }
+
+         await dialogs.WarnAsync(Strings.Msg_NoAlertsToNotify, Strings.Title_NoAlertsToNotify).ConfigureAwait(true);
       }
 
       /// <summary>
