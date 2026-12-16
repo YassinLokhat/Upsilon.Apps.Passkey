@@ -171,8 +171,23 @@ login:
   must match the key pair in the database (defeats a **key substitution**), and
   the signature must be valid over the sealed entries (defeats **modification,
   forgery and reordering** of the sealed portion).
+- Entries are encrypted with the public key stored in the log. When that key
+  does not match the key pair in the database, login puts the vault's own
+  public key back **before writing anything**, even if the login then fails,
+  so the tampering alert and every later entry stay readable by the vault's
+  owner only. Only entries written before the vault is unlocked (such as
+  `DatabaseOpened` or failed logins) can have been encrypted with a substituted
+  key (see "Known Limitations").
+- An entry that cannot be read (it does not decrypt with the vault's private
+  key, or its date cannot be read) is **never skipped or dropped**. Until the
+  user reviews it, it shows at each login as an `ActivityLogTampered` row to
+  review, dated to that login, and its stored ciphertext is kept unchanged,
+  retention purges included. Once it is reviewed, the reviewed alert is stored
+  in its place.
 - If any check fails, login is **not** blocked; instead a reviewable
-  `ActivityLogTampered` activity is recorded so the user is alerted.
+  `ActivityLogTampered` activity is recorded so the user is alerted. A log that
+  cannot be loaded at all (for example one over the resource budgets) makes
+  login fail instead, and is left unsealed.
 
 ### Storage format (`.pku`)
 
@@ -550,6 +565,13 @@ These are conscious trade-offs, documented for transparency:
   out of scope for a purely local, offline tool. Everything sealed at the last
   login, however, remains tamper-evident, and a wholesale rollback of the sealed
   portion is detected via the watermark stored in the encrypted database.
+- **Entries written before login**: with no secret available yet, they are
+  encrypted with the public key stored in the log. Someone who replaced that
+  key can read the entries written until the vault is next unlocked, such as
+  opening the vault or a failed login, including the username entered and
+  which passkey failed. That login reports the substitution and puts the
+  vault's key back, and the vault shows each of those entries as an
+  `ActivityLogTampered` row to review.
 - **No login-attempt rollback**: a wrong passkey cannot be undone without closing
   and reopening the database (see "Progressive login without rollback"). This
   raises the cost of interactive guessing at the expense of UX: a legitimate
