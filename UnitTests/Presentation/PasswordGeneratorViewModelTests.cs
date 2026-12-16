@@ -121,11 +121,11 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * With no vault open, a generated password is not copied at once: nothing
-       * would clear it from the clipboard. Copy still copies it, with no
-       * auto-clear.
+       * With no vault open (login screen), a generated password is copied at
+       * once, cleared after the fixed login delay. Copy still copies it, with
+       * no auto-clear.
       */
-      public void Case06_NoVault_GeneratedPasswordIsCopiedWithCopyOnly()
+      public void Case06_NoVault_GeneratedPasswordIsCopiedAtOnce_WithTheLoginDelay()
       {
          AppServices.PasswordFactory = _factory;
          PasswordGeneratorViewModel vm = new() { IsActive = true };
@@ -134,7 +134,8 @@ namespace UnitTests.Presentation
          vm.PasswordLength = 12;
 
          _ = vm.GeneratedPassword.Should().HaveLength(12);
-         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("no vault would clear it");
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(PasswordGeneratorViewModel.LoginAutoClearAfter));
 
          vm.CopyCommand.Execute(null);
 
@@ -231,11 +232,11 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The password shown on opening is not copied, even when it lands once the
-       * generator is active: a password copied before can still be pasted into
-       * the box to be checked.
+       * The password shown on opening is copied too: when it lands once the
+       * generator is active, and when it lands before the window is first
+       * activated (copied on activation). Not on a later reactivation.
       */
-      public void Case10_PasswordShownOnOpening_IsNotCopied()
+      public void Case10_PasswordShownOnOpening_IsCopied()
       {
          _ = _startSession(cleaningClipboardTimeout: 15);
          _factory.Hold();
@@ -245,7 +246,24 @@ namespace UnitTests.Presentation
          _factory.Release();
 
          _ = vm.GeneratedPassword.Should().NotBeEmpty();
-         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(15));
+
+         ViewModelTestServices.Clipboard.Texts.Clear();
+         PasswordGeneratorViewModel early = new();
+
+         _ = early.GeneratedPassword.Should().NotBeEmpty();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("the window is not active yet");
+
+         early.IsActive = true;
+
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(early.GeneratedPassword);
+
+         ViewModelTestServices.Clipboard.Texts.Clear();
+         early.IsActive = false;
+         early.IsActive = true;
+
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty("only the first activation copies a pending result");
       }
 
       [TestMethod]
