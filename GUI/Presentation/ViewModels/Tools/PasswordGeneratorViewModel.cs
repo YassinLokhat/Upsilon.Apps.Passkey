@@ -4,15 +4,20 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
-   /// Password generator shared by hosts. Results that arrive after a newer
-   /// request, or after <see cref="Close"/>, are dropped.
+   /// Password generator shared by hosts. While a vault with a clipboard
+   /// auto-clear is open, a password generated on request (Regenerate or an
+   /// option change) is copied to the clipboard as soon as it is shown, if the
+   /// generator is still the active window; otherwise it is copied with Copy
+   /// only. Results that arrive after a newer request, or after
+   /// <see cref="Close"/>, are dropped.
    /// </summary>
-   internal sealed class PasswordGeneratorViewModel : ObservableObject
+   internal sealed class PasswordGeneratorViewModel : ObservableObject, IThemeRefreshable
    {
       public string Title
       {
@@ -23,6 +28,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       public void OnLanguageChanged()
          => Title = _title();
 
+      public void OnThemeChanged()
+         => OnPropertyChanged(nameof(PasswordState));
+
       public bool CheckIfLeaked
       {
          get;
@@ -30,7 +38,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          {
             if (SetProperty(ref field, value))
             {
-               _includeCharactersChanged();
+               // Checks the password shown (generated, maybe already copied,
+               // or typed), or clears its mark once checks are off. Not a new
+               // generation: that would replace a password pasted to be checked.
+               _scheduleLeakCheck();
             }
          }
       } = true;
@@ -129,6 +140,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       public static int ClipboardAutoClearAfter
          => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
 
+      /// <summary>
+      /// Whether the generator is the active window, kept by the host. A
+      /// generated password is copied at once only while it is: a result that
+      /// lands after the user went to another window must not replace what
+      /// they copied there.
+      /// </summary>
+      public bool IsActive
+      {
+         get;
+         set
+         {
+            field = value;
+
+            if (value && !_wasActive)
+            {
+               // A result that landed before the window was first activated
+               // (the password shown on opening) is copied now.
+               _wasActive = true;
+               if (_pendingCopy is { } target && ReferenceEquals(AppServices.Session.User, target.User))
+               {
+                  _copy(target.AutoClearAfter);
+               }
+            }
+
+            _pendingCopy = null;
+         }
+      }
+
+      /// <summary>
+      /// Clipboard auto-clear delay in seconds for a password generated with no
+      /// vault open (the login screen), where no user setting applies.
+      /// </summary>
+      public const int LoginAutoClearAfter = 30;
+
       public ICommand RegenerateCommand { get; }
       public ICommand CopyCommand { get; }
       public ICommand InsertCommand { get; }
@@ -159,15 +204,45 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       private int _leakCheck;
       private bool _isLeaked;
       private bool _closed;
+      private bool _wasActive;
+      // A generation that landed before the window was first activated.
+      private AutoCopy? _pendingCopy;
 
       internal void GeneratePassword()
       {
          GeneratedPassword = string.Empty;
+         _pendingCopy = null;
 
          if (!_closed)
          {
-            _ = _generatePasswordAsync(Interlocked.Increment(ref _generation));
+            AutoCopy? copy = _autoCopyTarget();
+            _ = _generatePasswordAsync(Interlocked.Increment(ref _generation), copy);
          }
+      }
+
+      /// <summary>
+      /// The vault a generation is copied for (null: no vault open), and its
+      /// clipboard auto-clear delay in seconds, both read when the generation starts.
+      /// </summary>
+      private readonly record struct AutoCopy(IUser? User, int AutoClearAfter);
+
+      /// <summary>
+      /// With no vault open (login screen), the copy is cleared after
+      /// <see cref="LoginAutoClearAfter"/>. With a vault that never clears the
+      /// clipboard, nothing is copied without Copy: an automatic copy would
+      /// stay in the clipboard after the generator closes, and after the app exits.
+      /// </summary>
+      private static AutoCopy? _autoCopyTarget()
+      {
+         IUser? user = AppServices.Session.User;
+
+         if (user is null)
+         {
+            return new AutoCopy(null, LoginAutoClearAfter);
+         }
+
+         int autoClearAfter = user.Settings.CleaningClipboardTimeout;
+         return autoClearAfter > 0 ? new AutoCopy(user, autoClearAfter) : null;
       }
 
       /// <summary>Drops in-flight results and clears the generated secret when the view closes.</summary>
@@ -176,18 +251,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          _closed = true;
          _ = Interlocked.Increment(ref _generation);
          _ = Interlocked.Increment(ref _leakCheck);
+         _pendingCopy = null;
          GeneratedPassword = string.Empty;
       }
 
       private void _copy()
+         => _copy(ClipboardAutoClearAfter);
+
+      private void _copy(int autoClearAfter)
       {
          if (!string.IsNullOrEmpty(GeneratedPassword))
          {
-            AppServices.Clipboard?.SetText(GeneratedPassword, ClipboardAutoClearAfter);
+            AppServices.Clipboard?.SetText(GeneratedPassword, autoClearAfter);
          }
       }
 
-      private async Task _generatePasswordAsync(int generation)
+      private async Task _generatePasswordAsync(int generation, AutoCopy? copy)
       {
          try
          {
@@ -200,6 +279,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             if (generation == Volatile.Read(ref _generation))
             {
                GeneratedPassword = password;
+
+               // Ready to paste without pressing Copy, cleared after the vault's
+               // delay. Not when the result lands after that vault closed (it
+               // would stay in the clipboard) or once the user left the
+               // generator (it would replace what they copied elsewhere). A
+               // result that lands before the window is first activated is
+               // copied on activation. Text typed into the box is copied with
+               // Copy only.
+               if (copy is { } target
+                   && ReferenceEquals(AppServices.Session.User, target.User))
+               {
+                  if (IsActive)
+                  {
+                     _copy(target.AutoClearAfter);
+                  }
+                  else if (!_wasActive)
+                  {
+                     _pendingCopy = target;
+                  }
+               }
             }
          }
          catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or InvalidOperationException or ArgumentException or IOException)

@@ -22,9 +22,15 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// </summary>
       Dictionary<DateTime, string> Passwords { get; }
 
+      /// <summary>Largest <see cref="PasswordUpdateReminderDelay"/>, in months (100 years).</summary>
+      const int MaxPasswordUpdateReminderDelay = 1200;
+
       /// <summary>
       /// Months before a password-update reminder; <c>0</c> means never.
       /// </summary>
+      /// <exception cref="ArgumentOutOfRangeException">
+      /// Set to a negative value or above <see cref="MaxPasswordUpdateReminderDelay"/>.
+      /// </exception>
       int PasswordUpdateReminderDelay { get; set; }
 
       AccountOption Options { get; set; }

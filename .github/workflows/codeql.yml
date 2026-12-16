@@ -46,11 +46,15 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore Upsilon.Apps.Passkey.Windows.slnx
 
-    # Build production projects only. CodeQL traces this compilation, so
-    # excluding UnitTests keeps test code out of the database
+    # Build production projects only. CodeQL traces this compilation, so every
+    # UnitTests project is removed from the solution (add any new one here): a
+    # test project left in would also build the test projects it references,
+    # e.g. UnitTests.Multiplateform. Test code stays out of the database as
+    # long as no production project references a test project.
     - name: Build Release
       run: |
         dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Multiplateform/UnitTests.Multiplateform.csproj
+        dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Presentation/UnitTests.Presentation.csproj
         dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Windows/UnitTests.Windows.csproj
         dotnet build Upsilon.Apps.Passkey.Windows.slnx --no-restore --configuration Release
 

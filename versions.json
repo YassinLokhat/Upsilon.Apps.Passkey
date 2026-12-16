@@ -13,12 +13,12 @@
     "utils": {
       "id": "Upsilon.Apps.Passkey.Utils",
       "project": "Utils/Upsilon.Apps.Passkey.Utils.csproj",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "kind": "library",
       "ship": true,
       "tagPrefix": "utils",
       "dependencies": {
-        "interfaces": "[2.0.0,3.0.0)"
+        "interfaces": "[2.1.0,3.0.0)"
       }
     },
     "core": {
@@ -41,7 +41,7 @@
       "tagPrefix": "presentation",
       "dependencies": {
         "core": "[2.1.0,3.0.0)",
-        "utils": "[2.0.0,3.0.0)"
+        "utils": "[2.1.0,3.0.0)"
       }
     },
     "wpf": {
@@ -55,7 +55,7 @@
       "publishDir": "GUI/WPF/bin/Release/net10.0-windows10.0.18362.0/publish/win-x64",
       "dependencies": {
         "core": "[2.1.0,3.0.0)",
-        "utils": "[2.0.0,3.0.0)",
+        "utils": "[2.1.0,3.0.0)",
         "presentation": "[2.1.0,3.0.0)"
       }
     },

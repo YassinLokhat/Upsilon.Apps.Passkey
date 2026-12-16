@@ -208,22 +208,22 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void Case08_ResolveEffectiveLanguageCode_UserOverrideBeatsApp()
+      public void Case08_Apply_NoVaultLanguageFollowsWindows_ElseEnglish()
       {
          AppLanguage satellite = _satelliteLanguages().First();
+         LocalizationService.DetectSystemLanguageCode = () => satellite.Code;
 
-         _ = LocalizationService.ResolveEffectiveLanguageCode(LocalizationService.DefaultLanguageCode, satellite.Code)
-            .Should().Be(satellite.Code);
-         _ = LocalizationService.ResolveEffectiveLanguageCode(satellite.Code, null)
-            .Should().Be(satellite.Code);
-         _ = LocalizationService.ResolveEffectiveLanguageCode(satellite.Code, string.Empty)
-            .Should().Be(satellite.Code);
-         _ = LocalizationService.ResolveEffectiveLanguageCode(satellite.Code, "not-a-language")
-            .Should().Be(satellite.Code);
-         _ = LocalizationService.ResolveEffectiveLanguageCode(LocalizationService.SystemCode, null)
-            .Should().Be(LocalizationService.SystemCode);
-         _ = LocalizationService.ResolveEffectiveLanguageCode(LocalizationService.DefaultLanguageCode, LocalizationService.SystemCode)
-            .Should().Be(LocalizationService.SystemCode);
+         _ = LocalizationService.Apply(string.Empty).Should().BeTrue("an empty vault language follows Windows");
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(satellite.Code);
+
+         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode).Should().BeTrue("a vault language of its own wins");
+         _ = LocalizationService.Apply("not-a-language").Should().BeTrue("an unknown one follows Windows too");
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(satellite.Code);
+
+         LocalizationService.DetectSystemLanguageCode = static () => "not-a-language";
+         _ = LocalizationService.Apply(null).Should().BeTrue();
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(
+            LocalizationService.DefaultLanguageCode, "a Windows language the client does not ship falls back to English");
       }
 
       [TestMethod]
@@ -263,8 +263,7 @@ namespace UnitTests.Presentation
 
          _ = LocalizationService.Apply(LocalizationService.SystemCode).Should().BeFalse();
 
-         _ = LocalizationService.ApplyEffective(LocalizationService.SystemCode, LocalizationService.DefaultLanguageCode)
-            .Should().BeTrue();
+         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode).Should().BeTrue();
          _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode);
       }
 
@@ -366,6 +365,23 @@ namespace UnitTests.Presentation
          _ = AccessKeyText.Strip("a__b_c_").Should().Be("a_bc");
          _ = AccessKeyText.Strip("Plain").Should().Be("Plain");
          _ = AccessKeyText.Strip("_").Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A vault's accent color is logged as its code, or as the follow-app
+       * sentinel once cleared; both read in the UI language.
+      */
+      public void Case18_EnumDisplayHelper_FormatsAccentPreferences()
+      {
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "Pink")
+            .Should().Be(Strings.EnumValue_Accent_Pink);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "violet")
+            .Should().Be(Strings.EnumValue_Accent_Violet);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", ISettings.FollowAppCode)
+            .Should().Be(Strings.EnumValue_FollowApp);
+         _ = EnumDisplayHelper.FormatFieldValue("Accent", "not-an-accent")
+            .Should().Be("not-an-accent");
       }
    }
 }

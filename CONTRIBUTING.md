@@ -3,6 +3,10 @@
 Contributions are welcome. Please open a pull request against `master` with a
 focused change and enough context for review.
 
+**Contributions made with an AI agent** (Claude Code, Copilot, Codex, Cursor…)
+must target the `master-ai` branch instead of `master`. The maintainer then
+merges `master-ai` into `master`.
+
 ## Before you start
 
 - **Security issues** must not be filed as public GitHub issues. Follow
