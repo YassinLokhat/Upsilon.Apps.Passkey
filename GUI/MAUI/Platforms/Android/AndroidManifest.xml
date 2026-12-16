@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+  <!--
+    Hardened from the start:
+    - no backup and no device-to-device transfer of app data (allowBackup, backup and extraction rules);
+    - HTTPS only, system certificate authorities only (network security config).
+  -->
+  <application
+      android:allowBackup="false"
+      android:fullBackupContent="@xml/backup_rules"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:networkSecurityConfig="@xml/network_security_config"
+      android:usesCleartextTraffic="false"
+      android:icon="@mipmap/appicon"
+      android:roundIcon="@mipmap/appicon_round"
+      android:supportsRtl="true">
+    <!-- AndroidX adds this receiver, exported for adb and benchmark tools (DUMP permission).
+         Removed so that the launcher activity stays the only exported component. -->
+    <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
+  </application>
+  <!-- The only permission the app asks for: the online leak checks. Vaults are opened through the
+       Storage Access Framework, which needs no storage permission. AndroidX adds a signature-level
+       permission of the app's own to the merged manifest (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION):
+       it keeps the receivers AndroidX registers at run time private to the app. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

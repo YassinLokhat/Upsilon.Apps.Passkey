@@ -1,6 +1,6 @@
 # Architecture
 
-Upsilon.Apps.Passkey is four layers and two solution files. The only **OS-specific** dependency the host must supply is `IClipboardManager`. In-memory secret wrapping is injected as `ISecretMemoryProtector` (Utils ships a default). File I/O lives in Core (BCL). HTTP leak checks (on by default, turned off per account) and the optional offline HIBP Bloom filter live in Utils (`PasswordFactory`, `Utils/LeakFilter/`). Those are not injected ports. **Core references Interfaces only** — it never takes a ProjectReference to Utils; the host (WPF, tests, or your app) composes the defaults.
+Upsilon.Apps.Passkey is four layers and three solution files. The only **OS-specific** dependency the host must supply is `IClipboardManager`. In-memory secret wrapping is injected as `ISecretMemoryProtector` (Utils ships a default). File I/O lives in Core (BCL). HTTP leak checks (on by default, turned off per account) and the optional offline HIBP Bloom filter live in Utils (`PasswordFactory`, `Utils/LeakFilter/`). Those are not injected ports. **Core references Interfaces only** — it never takes a ProjectReference to Utils; the host (WPF, tests, or your app) composes the defaults.
 
 ## Repository layout
 
@@ -11,6 +11,7 @@ Upsilon.Apps.Passkey is four layers and two solution files. The only **OS-specif
 | `Core/` | Vault implementation: onion encryption, `.pku` I/O, alerts, import/export. **Zero NuGet packages** (BCL only). Depends on Interfaces only. Vault-internal helpers stay under `Core/Utils/` (`QrCode`, file lock, activity, import/export). |
 | `GUI/Presentation/` | Shared ports / ViewModels (`net10.0`, zero NuGet) host-agnostic. |
 | `GUI/WPF/` | Windows desktop client (MVVM + a small `AppServices` locator). Composes Utils defaults and supplies `IClipboardManager`. |
+| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (an empty host for now). Shares `GUI/Presentation` with WPF. |
 | `UnitTests/Multiplateform/` | OS-independent Core/Utils tests (`net10.0`). |
 | `UnitTests/Presentation/` | Presentation ports, services and shared ViewModels (`net10.0`). |
 | `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows (`net10.0-windows`; references WPF + Multiplateform). |
@@ -19,6 +20,7 @@ Upsilon.Apps.Passkey is four layers and two solution files. The only **OS-specif
 | -------- | -------- |
 | `Upsilon.Apps.Passkey.Windows.slnx` | Interfaces, Utils, Core, Presentation, WPF GUI, tests |
 | `Upsilon.Apps.Passkey.Linux.slnx` | Interfaces, Utils, Core, Presentation, Multiplateform + Presentation tests |
+| `Upsilon.Apps.Passkey.MAUI.slnx` | Interfaces, Utils, Core, Presentation, MAUI host (needs the MAUI workloads) |
 
 The WPF app supplies `IClipboardManager` and `ISecretMemoryProtector`, and hosts dialogs, session, and navigation behind `AppServices` so ViewModels stay unit-testable without a window.
 
@@ -285,4 +287,4 @@ Event-arg types (`AlertsChangedEventArgs`, `AutoSaveDetectedEventArgs`, `LogoutE
 * **Internal host surfaces.** `Database` is a partial class. Narrow internal hosts (`IActivityHost`, `IAutoSaveHost`, `IUserHost`) keep `ActivityCenter`, `AutoSave`, and `User` from digging into `Database` members (CodeQL `cs/coupled-types`). Public API stays on `IDatabase` / `IUser`.
 * **Sticky KDF header** in the `.pku`. Reopen always uses the parameters stored in the file. There is no automatic upgrade to `DefaultSlowHashParameters` on save today. That header is the hook for a future work-factor or algorithm migration. See [[Vault Format]].
 * **Deferred ZIP writes** (~500 ms debounce) while logged in. Pre-login audit events (open, failed login) still write immediately so the trail survives a crash before the session starts.
-* **Zero-dependency Core, Utils, Interfaces, and WPF.** `Directory.Build.targets` fails the build if a third-party `PackageReference` appears (SDK toolchain packages such as `Microsoft.NET.ILLink.Tasks` are allowlisted). Supply-chain surface is the .NET BCL plus CI (CodeQL on GitHub runners). See [[Contributing]].
+* **Zero-dependency Core, Utils, Interfaces, and WPF.** `Directory.Build.targets` fails the build if a third-party `PackageReference` appears (SDK toolchain packages such as `Microsoft.NET.ILLink.Tasks` are allowlisted). Supply-chain surface is the .NET BCL plus CI (CodeQL on GitHub runners). The MAUI host is the one exception: it may only reference the `Microsoft.Maui.*` packages it lists by exact name. See [[Contributing]].

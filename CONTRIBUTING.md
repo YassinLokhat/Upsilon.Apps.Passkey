@@ -12,6 +12,8 @@ merges `master-ai` into `master`.
 - **Security issues** must not be filed as public GitHub issues. Follow
   [SECURITY.md](SECURITY.md) instead.
 - Keep Core, Utils, Interfaces, Presentation, and the WPF GUI free of third-party NuGet packages.
+  The MAUI host may only reference the `Microsoft.Maui.*` packages it lists (see
+  [The MAUI host exception](#the-maui-host-exception)).
 - Prefer a small PR over a mixed refactor + feature + docs dump.
 
 ## Repository layout
@@ -23,14 +25,17 @@ merges `master-ai` into `master`.
 | `Core/` | Vault implementation (Interfaces only — no ProjectReference to Utils): onion encryption, `.pku` I/O, alerts, import/export. `Database` is a partial class; internal hosts (`IActivityHost`, `IAutoSaveHost`, `IUserHost`) keep ActivityCenter / AutoSave / User from digging into Database members. |
 | `GUI/Presentation/` | Shared ViewModels/ports (`net10.0`, zero NuGet), host-agnostic. |
 | `GUI/WPF/` | Windows desktop client (WPF, .NET 10 Windows TFM). |
+| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (an empty host for now). |
 | `UnitTests/Multiplateform/` | Core/Utils tests (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Presentation/` | Shared Presentation ports, services and ViewModels (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows (`net10.0-windows`). |
 
-Two solution files exist on purpose:
+Three solution files exist on purpose:
 
 - `Upsilon.Apps.Passkey.Windows.slnx` — Interfaces, Utils, Core, Presentation, WPF GUI, and Windows/Presentation/Multiplateform tests.
 - `Upsilon.Apps.Passkey.Linux.slnx` — Interfaces, Utils, Core, Presentation, Multiplateform + Presentation tests (no WPF host).
+- `Upsilon.Apps.Passkey.MAUI.slnx` — Interfaces, Utils, Core, Presentation, MAUI host. It is the only one
+  that needs the MAUI workloads (see [Building the MAUI host](#building-the-maui-host)).
 
 ## Build and test
 
@@ -57,6 +62,49 @@ dotnet test UnitTests/Presentation/UnitTests.Presentation.csproj
 There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard
 shortcuts, and themed confirmation dialogs (`ThemedMessageBoxView`) stay in the [manual smoke list](README.md#manual-smoke-gui).
 
+## Building the MAUI host
+
+`GUI/MAUI` needs more than the .NET SDK, so it has its own solution and its own
+workflow (`.github/workflows/csharp-dotnet-maui.yml`). Prerequisites, at the
+versions CI pins:
+
+- .NET SDK **10.0.405** and the MAUI workloads of workload set **10.0.405.1**:
+  `dotnet workload install maui-android --version 10.0.405.1`, plus `maui-windows`
+  on Windows.
+- For Android, a JDK (CI uses Temurin 21) and the Android SDK. The build can
+  install the SDK components it needs:
+
+```bash
+dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory=<android-sdk-folder> -p:AcceptAndroidSDKLicenses=True
+```
+
+Build the project with `-f`, not the solution: with `-f`, a solution build would
+also force the platform framework on the `net10.0` libraries. The Windows target
+only exists when building on Windows; elsewhere the project targets Android only.
+
+```bash
+dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj -f net10.0-android
+dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj -f net10.0-windows10.0.19041.0
+```
+
+### MAUI lock files
+
+The MAUI host restores in locked mode. A lock file must list exactly the
+project's target frameworks, so there are two:
+
+- `GUI/MAUI/packages.lock.json`, written on Windows (Android + Windows);
+- `GUI/MAUI/packages.android.lock.json`, written elsewhere (Android only).
+
+After changing a package version, the SDK pin or the workload set, refresh both
+with `dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate` (once on
+Windows, once on Linux or WSL), review the diffs and commit them. You can also
+push without them: each job of the MAUI workflow fails on a missing or stale lock
+file and uploads the regenerated one as an artifact (`packages-lock-windows`,
+`packages-lock-android`) to review and commit.
+
+Restore with the pinned SDK: the `Microsoft.NET.ILLink.Tasks` version in the lock
+files follows the SDK, so another SDK rewrites them. Do not commit such a change.
+
 ## Zero-dependency policy (Core, Utils, Interfaces, Presentation, and WPF)
 
 `Core`, `Utils`, `Interfaces`, `GUI/Presentation`, and the WPF GUI must not take
@@ -73,15 +121,49 @@ Allowed:
 - SDK toolchain packages injected by the .NET SDK during publish (today:
   `Microsoft.NET.ILLink.Tasks` for `PublishSingleFile` / trim / AOT). These are
   not app dependencies and are allowlisted in `Directory.Build.targets`.
+- In `GUI/MAUI` only: the packages described below.
+
+### The MAUI host exception
+
+`GUI/MAUI` opts in to the same gate, and lists the packages it may reference, by
+exact name, in `<ZeroDependencyAllowedPackages>` (semicolon-separated). Today the
+list is `Microsoft.Maui.Controls`; it brings the other `Microsoft.Maui.*`
+packages, the AndroidX bindings (Android) and the Windows App SDK (Windows) as
+transitive dependencies. The gate fails if another project sets that property, or
+if the list names a package outside `Microsoft.Maui.*`: no toolkit, no
+third-party plugin. The version is explicit in the project file, not
+`$(MauiVersion)`, which follows the installed workload.
+
+### NuGet sources and signatures
+
+`nuget.config` applies to every restore in the repository: nuget.org is the only
+source (`packageSourceMapping` maps every package ID to it), and
+`signatureValidationMode=require` accepts only packages signed by a trusted
+signer, here nuget.org's repository signature. When nuget.org rotates its signing
+certificate, restore fails with `NU3034` until the list is refreshed:
+
+```bash
+dotnet nuget trust sync nuget.org --configfile nuget.config
+```
+
+Review the certificate change in the diff before committing it.
+
+### CI pins and audits
 
 Workflow `uses:` entries are **pinned to full commit SHAs** (with a `# vX.Y.Z`
-comment). Dependabot is enabled for the `github-actions` ecosystem only
-(`.github/dependabot.yml`) so those pins can be refreshed without opening NuGet
-PRs against Core/Utils/Interfaces.
+comment). Dependabot refreshes those pins (`github-actions` ecosystem,
+`.github/dependabot.yml`). No NuGet package gets version updates (the
+`GUI/MAUI` entry sets `open-pull-requests-limit: 0`). Security fix pull requests
+are for the MAUI host only: they come from a repository-level Dependabot rule
+("Open a pull request") filtered on the `GUI/MAUI` manifests. Keep the
+repository-wide **Dependabot security updates** setting off: the rule only takes
+effect while it is off, and the setting would open pull requests for every NuGet
+manifest, test projects included. Such a PR must also refresh both
+[MAUI lock files](#maui-lock-files).
 
-Windows and Linux CI run `dotnet list <sln> package --vulnerable --include-transitive`
-after restore and fail if vulnerable packages are reported (test projects are the
-usual surface).
+Windows, Linux and MAUI CI run `dotnet list <sln> package --vulnerable --include-transitive`
+after restore and fail if vulnerable packages are reported (test projects and the
+MAUI host are the usual surface).
 
 ## Adding a UI language
 
@@ -95,6 +177,9 @@ usual surface).
 5. Every new dialog `Window` must implement `ILanguageAware` and forward to its
    DataContext in `OnLanguageChanged` (see **Live-refresh contract** in
    `Wiki/WPF-Client.md`). Titles and combo snapshots will not update otherwise.
+6. Add the culture to `SatelliteResourceLanguages` in
+   `GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj`: the MAUI client keeps the
+   .NET MAUI packages' own translations for the listed languages only.
 
 Key prefixes, and why each `ActivityEventType` has both
 `EnumValue_ActivityEventType_*` (short filter label) and `Activity_*` (full
@@ -164,6 +249,7 @@ dependency notes.
 
 Use a prerelease suffix (`wpf-v1.1.0-rc.1`) to mark a GitHub Release as a
 prerelease. Tags are `interfaces-v*`, `utils-v*`, `core-v*` and `wpf-v*`. Do not retag an existing version.
+The MAUI client (`maui` in `versions.json`) is `ship: false`: no tag and no release yet.
 
 CI runs `.\scripts\Sync-Versions.ps1 -Check` so `versions.json`, `.csproj`, and
 docs stay aligned.

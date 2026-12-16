@@ -1,5 +1,6 @@
 # Keep GitHub Actions pinned SHAs fresh without opening NuGet noise
-# (production libraries stay zero-PackageReference).
+# (production libraries stay zero-PackageReference; the MAUI host is the one
+# exception, with no version updates, see the nuget entry below).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -17,3 +18,14 @@ updates:
         applies-to: security-updates
         patterns:
           - "github/codeql-action*"
+
+  # The MAUI host's Microsoft.Maui.* packages: no version updates
+  # (open-pull-requests-limit: 0). Security fixes come from a repository-level
+  # Dependabot rule limited to GUI/MAUI; the repository-wide "Dependabot security
+  # updates" setting stays off, as it would cover every manifest (see
+  # CONTRIBUTING.md). Such a PR must also refresh both GUI/MAUI lock files.
+  - package-ecosystem: nuget
+    directory: /GUI/MAUI
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0

@@ -40,7 +40,7 @@ Non-security bugs: public [GitHub issues](https://github.com/YassinLokhat/Upsilo
 
 ## Supply chain
 
-All cryptography is implemented in `Utils/CryptographyCenter.cs` on the .NET BCL. **Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time.** GitHub CodeQL scans a Release build of production projects (tests excluded) on every push (any branch) and weekly. CodeQL is not a NuGet dependency of those libraries.
+All cryptography is implemented in `Utils/CryptographyCenter.cs` on the .NET BCL. **Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time.** The MAUI client (in progress, not released) may only reference the `Microsoft.Maui.*` packages it lists by exact name. Every restore uses nuget.org only and requires its repository signature. GitHub CodeQL scans a Release build of production projects (tests excluded), and the MAUI client once per platform, on every push (any branch) and weekly. CodeQL is not a NuGet dependency of those libraries.
 
 All security-relevant randomness uses `System.Security.Cryptography.RandomNumberGenerator` (keys, salts, nonces, generated passwords via `GetInt32`). `System.Random` is never used for secrets.
 
@@ -82,6 +82,10 @@ Combined with the expensive PBKDF2 stretch on every attempt, an interactive gues
 * Duplicate-password and password-update reminder alerts are local.
 
 These leak-check HTTP calls are the **only** outbound network the application makes. The check is on by default for each account and can be turned off per account (`WarnIfPasswordLeaked`). **The alert scan never checks master passkeys online**: a hash prefix would narrow the passkey search for whoever holds the `.pku`, defeating the slow hash. They are checked against the offline filter only (`IPasswordFactory.PasswordLeakedOffline`), and so is any account password equal to a passkey; without a filter, no passkey leak check runs. The password generator is not covered: with **Check if leaked** on, it checks the text of its field online at every edit, like an account password, so never type or paste a master passkey there. The offline filter is **application-scoped** (shared by all vaults; not stored in the `.pku`).
+
+## Android host (in progress)
+
+The MAUI client is not released yet; its Android manifest is hardened from the start. App data is excluded from cloud backup and device-to-device transfer, cleartext traffic is refused and only the system certificate authorities are trusted, the launcher activity is the only exported component, touches are ignored while another window covers the app (tapjacking), and `INTERNET` (online leak checks) is the only permission it asks for. Release builds are not debuggable.
 
 ## Known limitations
 

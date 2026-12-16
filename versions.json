@@ -59,6 +59,19 @@
         "presentation": "[2.1.0,3.0.0)"
       }
     },
+    "maui": {
+      "id": "Upsilon.Apps.Passkey.GUI.MAUI",
+      "project": "GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj",
+      "version": "0.1.0",
+      "kind": "app",
+      "ship": false,
+      "tagPrefix": "maui",
+      "dependencies": {
+        "core": "[2.1.0,3.0.0)",
+        "utils": "[2.1.0,3.0.0)",
+        "presentation": "[2.1.0,3.0.0)"
+      }
+    },
     "unitTestsMultiplateform": {
       "id": "UnitTests.Multiplateform",
       "project": "UnitTests/Multiplateform/UnitTests.Multiplateform.csproj",

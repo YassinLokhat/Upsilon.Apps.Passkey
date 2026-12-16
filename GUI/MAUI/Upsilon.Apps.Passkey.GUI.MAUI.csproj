@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Android everywhere; Windows only when building on Windows (WinUI needs the maui-windows workload). -->
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <Description>A local stored Password Manager GUI for Windows and Android (.NET MAUI). Work in progress, not shipped yet.</Description>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0</AssemblyVersion>
+    <FileVersion>0.1.0</FileVersion>
+    <RootNamespace>Upsilon.Apps.Passkey.GUI.MAUI</RootNamespace>
+
+    <ApplicationTitle>Passkey</ApplicationTitle>
+    <ApplicationId>com.upsilon.apps.passkey</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- Android versionCode: must increase with every release that ships. -->
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- XAML compiled to C# at build time, so XAML errors fail the build. -->
+    <MauiXamlInflator>SourceGen</MauiXamlInflator>
+
+    <!-- Unpackaged, self-contained Windows host: zip distribution, like WPF. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android'">29.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+
+    <!-- Utils/JsonSerializationCenter.cs serializes by reflection: trim the SDK assemblies only,
+         and keep reflection-based System.Text.Json on in trimmed (Release) builds. -->
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+
+    <!-- Keep in sync with LocalizationService.Shipped: drops the packages' other satellite assemblies. -->
+    <SatelliteResourceLanguages>en;fr</SatelliteResourceLanguages>
+
+    <!-- Locked restore. A lock file must list exactly the project's target frameworks, so Windows
+         (Android + Windows) and other systems (Android only) each have their own. See CONTRIBUTING.md. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath Condition="!$([MSBuild]::IsOSPlatform('windows'))">packages.android.lock.json</NuGetLockFilePath>
+
+    <!-- Enforced by Directory.Build.targets: the only NuGet exception, limited to this project. See CONTRIBUTING.md. -->
+    <EnforceZeroExternalDependencies>true</EnforceZeroExternalDependencies>
+    <ZeroDependencyAllowedPackages>Microsoft.Maui.Controls</ZeroDependencyAllowedPackages>
+  </PropertyGroup>
+
+  <!-- The Windows App SDK compiles UndockedRegFreeWinRT-AutoInitializer.cs into the app: its P/Invoke
+       has no DefaultDllImportSearchPaths and the file cannot be edited. -->
+  <PropertyGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">
+    <NoWarn>$(NoWarn);CA5392</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The product icon (repository root) on a white background, for the app icon and the splash screen. -->
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="..\..\icon.png" ForegroundScale="0.65" Color="#FFFFFF" />
+    <MauiSplashScreen Include="..\..\icon.png" Color="#FFFFFF" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- An explicit version, not $(MauiVersion): that follows the installed workload, which differs
+         between machines and breaks locked restore. -->
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.130" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Upsilon.Apps.Passkey.Core.csproj" />
+    <ProjectReference Include="..\..\Utils\Upsilon.Apps.Passkey.Utils.csproj" />
+    <ProjectReference Include="..\Presentation\Upsilon.Apps.Passkey.GUI.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

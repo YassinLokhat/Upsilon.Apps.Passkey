@@ -83,6 +83,117 @@ jobs:
         sarif_file: sarif-results/csharp.sarif
         category: "/language:csharp"
 
+  analyze-maui:
+    name: Analyze (C#, MAUI ${{ matrix.platform }})
+    # The .NET MAUI host: its Android and Windows code each compile only for their
+    # own target framework, so each platform is built and analyzed on its own runner,
+    # under its own category. Toolchain pins: keep in sync with csharp-dotnet-maui.yml.
+    # The shared projects (Core, Utils, Interfaces, Presentation) are compiled again
+    # here, so that data flowing from the host into them is analyzed.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Android
+            os: ubuntu-latest
+            workloads: maui-android
+            framework: net10.0-android
+            category: "/language:csharp/maui-android"
+          - platform: Windows
+            os: windows-2025-vs2026
+            # The project also targets Android: restoring it needs the Android workload.
+            workloads: maui-windows maui-android
+            framework: net10.0-windows10.0.19041.0
+            category: "/language:csharp/maui-windows"
+
+    env:
+      DOTNET_SDK_VERSION: "10.0.405"
+      MAUI_WORKLOAD_SET_VERSION: "10.0.405.1"
+      MAUI_WORKLOADS: ${{ matrix.workloads }}
+      MAUI_FRAMEWORK: ${{ matrix.framework }}
+
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+    - name: Pin the .NET SDK for this job
+      run: dotnet new globaljson --sdk-version "$DOTNET_SDK_VERSION" --roll-forward disable
+
+    - name: Setup JDK
+      if: matrix.platform == 'Android'
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    - name: Install MAUI workloads
+      run: dotnet workload install $MAUI_WORKLOADS --version "$MAUI_WORKLOAD_SET_VERSION"
+
+    # Before any MSBuild run: an MSBuild node started outside the tracer, then reused by
+    # the traced build, would hide the compilations it runs.
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        languages: csharp
+        build-mode: manual
+        queries: security-and-quality
+
+    # In Release, the configuration built below: for a Windows Release build the MAUI SDK
+    # turns on ReadyToRun, which needs the .NET runtime pack, and a Debug restore does not
+    # download it (NETSDK1112).
+    - name: Restore dependencies
+      run: dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode -p:Configuration=Release
+
+    - name: Install Android SDK components
+      if: matrix.platform == 'Android'
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+
+    # The MAUI project, not the solution: with -f, a solution build would also force
+    # the platform framework on the net10.0 libraries.
+    - name: Build Release
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore --configuration Release -f "$MAUI_FRAMEWORK"
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        category: ${{ matrix.category }}
+        output: sarif-results
+        upload: failure-only
+
+    # Same filter as the analyze job, plus the C# that MAUI generates from XAML.
+    - name: Filter SARIF (exclude build output)
+      uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
+      with:
+        input: sarif-results/csharp.sarif
+        output: sarif-results/csharp.sarif
+        patterns: |
+          -**/bin/**
+          -**/obj/**
+          -**/*.g.cs
+          -**/*.sg.cs
+          -**/*.xsg.cs
+          -**/Global.Xmlns.cs
+
+    - name: Upload SARIF
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        sarif_file: sarif-results/csharp.sarif
+        category: ${{ matrix.category }}
+
   analyze-actions:
     name: Analyze (Actions)
     # Scans the workflow files themselves (code injection, untrusted checkout,

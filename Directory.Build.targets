@@ -1,19 +1,26 @@
 <Project>
 
   <!--
-    Zero-dependency gate for Core / Utils / Interfaces / WPF / Presentation.
+    Zero-dependency gate for Core / Utils / Interfaces / WPF / Presentation / MAUI.
     Opt in with <EnforceZeroExternalDependencies>true</EnforceZeroExternalDependencies>.
-    See CONTRIBUTING.md.
+    The one exception is the .NET MAUI host (Upsilon.Apps.Passkey.GUI.MAUI): it lists the
+    Microsoft.Maui.* packages it may reference, by exact name, in <ZeroDependencyAllowedPackages>
+    (semicolon-separated). See CONTRIBUTING.md.
   -->
   <Target Name="EnforceZeroExternalDependencies"
           BeforeTargets="Build;Pack"
           Condition="'$(EnforceZeroExternalDependencies)' == 'true'">
+    <Error Condition="'$(ZeroDependencyAllowedPackages)' != '' and '$(MSBuildProjectName)' != 'Upsilon.Apps.Passkey.GUI.MAUI'"
+           Text="Zero-dependency policy violated in '$(MSBuildProjectName)': only the .NET MAUI host (Upsilon.Apps.Passkey.GUI.MAUI) may set ZeroDependencyAllowedPackages." />
+    <Error Condition="'$(ZeroDependencyAllowedPackages)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(ZeroDependencyAllowedPackages)', '^Microsoft\.Maui\.[\w.]+(;Microsoft\.Maui\.[\w.]+)*$'))"
+           Text="Zero-dependency policy violated in '$(MSBuildProjectName)': ZeroDependencyAllowedPackages may only list Microsoft.Maui.* packages (found: $(ZeroDependencyAllowedPackages))." />
     <!--
       The .NET SDK injects Microsoft.NET.ILLink.Tasks as a PackageReference when
       PublishSingleFile / trim / AOT paths run. That is toolchain, not an app dependency.
     -->
     <ItemGroup>
-      <_DisallowedPackageReference Include="@(PackageReference)" Exclude="Microsoft.NET.ILLink.Tasks" />
+      <_ZeroDependencyAllowedPackage Include="Microsoft.NET.ILLink.Tasks;$(ZeroDependencyAllowedPackages)" />
+      <_DisallowedPackageReference Include="@(PackageReference)" Exclude="@(_ZeroDependencyAllowedPackage)" />
     </ItemGroup>
     <Error Condition="'@(_DisallowedPackageReference)' != ''"
            Text="Zero-dependency policy violated in '$(MSBuildProjectName)': external NuGet packages are not allowed (found: @(_DisallowedPackageReference))." />

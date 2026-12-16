@@ -26,7 +26,7 @@ independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.jso
 **Architecture**
 ----------------
 
-Four layers, two solution files:
+Four layers, three solution files:
 
 ```
 Interfaces/     Public contracts (IDatabase, IUser, crypto, clipboard, IProtectedSecret, ISecretMemoryProtector, …)
@@ -34,6 +34,7 @@ Utils/          Default crypto, JSON, password factory, SecretMemoryProtector / 
 Core/           Vault implementation (Interfaces only — no ProjectReference to Utils). Zero NuGet packages (BCL only).
 GUI/Presentation/ Shared ViewModels/ports (net10.0, zero NuGet), host-agnostic.
 GUI/WPF/        Windows desktop client (MVVM + a small AppServices locator); composes Utils defaults.
+GUI/MAUI/       .NET MAUI client for Windows and Android, in progress (empty host, not released).
 UnitTests/      Multiplateform (Core/Utils) + Presentation (shared ViewModels) + Windows (WPF host).
 ```
 
@@ -41,6 +42,7 @@ UnitTests/      Multiplateform (Core/Utils) + Presentation (shared ViewModels) +
 | -------- | -------- |
 | `Upsilon.Apps.Passkey.Windows.slnx` | Interfaces, Utils, Core, Presentation, WPF GUI, tests |
 | `Upsilon.Apps.Passkey.Linux.slnx` | Interfaces, Utils, Core, Presentation, Multiplateform + Presentation tests |
+| `Upsilon.Apps.Passkey.MAUI.slnx` | Interfaces, Utils, Core, Presentation, MAUI host (needs the MAUI workloads) |
 
 Core talks to the OS for clipboard only through an injected port
 (`IClipboardManager` must be OS-specific). In-memory secret wrapping goes through
@@ -56,7 +58,7 @@ shared Presentation `AppServices` locator so ViewModels stay testable without a 
 *   **At rest**: AES-256-GCM onion (HKDF-SHA256 per layer) over ordered passkeys; the activity log uses RSA-4096 hybrid encryption plus a login-time seal. See [SECURITY.md](SECURITY.md).
 *   **In memory**: account passwords, passkeys, and the RSA private key are held as `IProtectedSecret` via an injected `ISecretMemoryProtector` (default: Utils `ProtectedSecret`, process-wide AES-GCM) and only revealed just in time.
 *   **Session**: configurable auto-logout, clipboard auto-clear (including Windows clipboard history), and progressive login without rollback.
-*   **Supply chain**: Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time. GitHub CodeQL scans production code and the GitHub Actions workflows on CI.
+*   **Supply chain**: Core, Utils, Interfaces, Presentation, and the WPF GUI refuse any third-party NuGet package at build time; the in-progress MAUI client may only reference the `Microsoft.Maui.*` packages it lists, and restores them from lock files. Every restore takes packages from nuget.org only and checks their signature. GitHub CodeQL scans production code and the GitHub Actions workflows on CI.
 
 **Models**
 ----------
@@ -1032,14 +1034,17 @@ GitHub Actions on `master` and pull requests:
 | -------- | ------------ |
 | `.github/workflows/csharp-dotnet-windows.yml` | Restore, **versions.json sync check**, Debug + Release build, tests with Cobertura, **90% Core + Presentation line-coverage gates** |
 | `.github/workflows/csharp-dotnet-linux.yml` | Restore, **versions.json sync check**, Debug + Release build of the Linux solution (Interfaces + Utils + Core + Presentation + tests); `dotnet test` with the **90% Core + Presentation line-coverage gates** |
-| `.github/workflows/codeql.yml` | CodeQL on every push (any branch) and weekly. C#: Release build of production projects (tests excluded); SARIF filtered for `bin`/`obj`/`*.g.cs`. GitHub Actions: the workflow files themselves (no build) |
+| `.github/workflows/csharp-dotnet-maui.yml` | MAUI host, with a pinned SDK and workload set: **locked restore** (a stale lock file fails the job and is uploaded regenerated), NuGet vulnerability audit, Debug + Release build for Android (Linux runner) and for Windows |
+| `.github/workflows/codeql.yml` | CodeQL on every push (any branch) and weekly. C#: Release build of production projects (tests excluded), and of the MAUI host for Android and for Windows; SARIF filtered for `bin`/`obj`/`*.g.cs` (plus the C# generated from MAUI XAML). GitHub Actions: the workflow files themselves (no build) |
 | `.github/workflows/publish-wiki.yml` | On `Wiki/**` changes to `master`: publish the `Wiki/` folder to the GitHub Wiki |
 
 Pushing a per-component tag (`interfaces-v*`, `utils-v*`, `core-v*` or `wpf-v*`) runs `.github/workflows/release.yml`: it checks the tag against `versions.json`, builds and tests the Windows solution, then creates the GitHub Release with the `.nupkg` / `.zip` assets and their `.sha256` files. See [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
-Dependabot is configured for the **`github-actions`** ecosystem only (pinned
-workflow SHAs). Test NuGet packages (MSTest, FluentAssertions) are not
-auto-bumped.
+Dependabot is configured for the **`github-actions`** ecosystem (pinned
+workflow SHAs). For NuGet, only the MAUI host gets security fix pull requests,
+through a Dependabot rule limited to `GUI/MAUI` (see
+[CI pins and audits](CONTRIBUTING.md#ci-pins-and-audits)). Test NuGet packages
+(MSTest, FluentAssertions) are not auto-bumped.
 
 **Getting Started**
 -------------------
@@ -1054,6 +1059,7 @@ To build from source:
 1.  Clone the repository: `git clone https://github.com/YassinLokhat/Upsilon.Apps.Passkey.git`
 2.  Windows (GUI + tests): `dotnet build Upsilon.Apps.Passkey.Windows.slnx` then `dotnet run --project GUI/WPF`
 3.  Linux (Interfaces + Utils + Core + Presentation, with their tests): `dotnet build Upsilon.Apps.Passkey.Linux.slnx`
+4.  MAUI client (in progress, Windows + Android): see [Building the MAUI host](CONTRIBUTING.md#building-the-maui-host)
 
 Requires the .NET 10 SDK. The WPF app targets `net10.0-windows10.0.18362.0`.
 
