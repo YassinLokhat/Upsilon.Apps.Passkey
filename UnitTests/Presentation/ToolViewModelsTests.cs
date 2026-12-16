@@ -20,7 +20,7 @@ namespace UnitTests.Presentation
          FakeTimerFactory timers = new();
          QrCodeViewModel vm = new("secret", 1500, timers);
          int expired = 0;
-         vm.Expired += (s, e) => expired++;
+         vm.CloseRequested += (s, e) => expired++;
 
          vm.Modules.Should().NotBeEmpty();
          timers.Last!.Interval.Should().Be(TimeSpan.FromMilliseconds(1500));
@@ -42,7 +42,7 @@ namespace UnitTests.Presentation
          FakeTimerFactory timers = new();
          QrCodeViewModel vm = new("secret", 1000, timers);
          bool expired = false;
-         vm.Expired += (s, e) => expired = true;
+         vm.CloseRequested += (s, e) => expired = true;
 
          vm.Close();
          timers.Last!.Fire();

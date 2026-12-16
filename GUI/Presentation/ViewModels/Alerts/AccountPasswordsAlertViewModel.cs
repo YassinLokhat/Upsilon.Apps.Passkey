@@ -1,5 +1,6 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
@@ -7,8 +8,18 @@ using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
 {
-   internal sealed class AccountPasswordsAlertViewModel : ObservableObject, ILanguageRefreshable
+   internal sealed class AccountPasswordsAlertViewModel : ObservableObject, ISingletonDialogViewModel<AccountPasswordsAlertRequest>, ILanguageRefreshable
    {
+      /// <summary>Never raised: the user closes the view.</summary>
+      public event EventHandler? CloseRequested
+      {
+         add { }
+         remove { }
+      }
+
+      /// <summary>Always <c>true</c>: the view was shown.</summary>
+      public bool Result => true;
+
       public string Title
       {
          get;
@@ -61,6 +72,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       {
          ClearFiltersCommand = new RelayCommand(ClearFilters);
          RefreshFilters();
+      }
+
+      /// <summary>Shows the passwords of the kind <paramref name="request"/> asks for.</summary>
+      public void Apply(AccountPasswordsAlertRequest request)
+      {
+         ArgumentNullException.ThrowIfNull(request);
+         Kind = request.Kind;
+      }
+
+      /// <summary>Nothing to release.</summary>
+      public void OnClosed()
+      {
       }
 
       public void OnLanguageChanged()

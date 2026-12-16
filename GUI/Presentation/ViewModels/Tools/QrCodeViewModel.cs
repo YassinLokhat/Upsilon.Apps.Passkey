@@ -8,9 +8,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
    /// QR code of a secret shown for a limited time. Hosts render <see cref="Modules"/>
-   /// and close the view on <see cref="Expired"/>. The source text is not retained.
+   /// and close the view on <see cref="CloseRequested"/>. The source text is not retained.
    /// </summary>
-   internal sealed class QrCodeViewModel : ObservableObject
+   internal sealed class QrCodeViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable
    {
       private IUiTimer? _timer;
 
@@ -52,10 +52,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          private set => SetProperty(ref field, value);
       }
 
-      /// <summary>Raised once when the display delay elapses.</summary>
-      public event EventHandler? Expired;
+      /// <summary>
+      /// Raised once when the display delay elapses, after the matrix is
+      /// cleared: the host closes the view.
+      /// </summary>
+      public event EventHandler? CloseRequested;
+
+      /// <summary>Always <c>true</c>: the code was shown, whatever closed the view.</summary>
+      public bool Result => true;
 
       public void OnLanguageChanged() => Title = _title();
+
+      /// <summary>Calls <see cref="Close"/>, so the matrix is cleared however the view closed.</summary>
+      public void OnClosed()
+         => Close();
 
       /// <summary>Stops the timer and clears the matrix; idempotent.</summary>
       public void Close()
@@ -85,7 +95,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          }
 
          Close();
-         Expired?.Invoke(this, EventArgs.Empty);
+         CloseRequested?.Invoke(this, EventArgs.Empty);
       }
 
       private void _stopTimer()

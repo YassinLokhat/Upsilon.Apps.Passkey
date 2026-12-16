@@ -25,10 +25,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          Title = _viewModel.Title;
          _qrCode_I.Source = _getBitmap(_viewModel.Modules);
 
-         _viewModel.Expired += (s, e) => DialogResult = true;
+         _viewModel.CloseRequested += (s, e) => DialogResult = true;
          Closed += (s, e) =>
          {
-            _viewModel.Close();
+            _viewModel.OnClosed();
             _qrCode_I.Source = null;
          };
          Loaded += (s, e) => this.PostLoadSetup();

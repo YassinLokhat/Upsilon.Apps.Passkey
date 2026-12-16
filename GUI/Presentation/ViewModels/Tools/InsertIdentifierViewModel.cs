@@ -5,13 +5,17 @@ using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
-   /// <summary>Filters known identifiers (prefix matches first, then substring) for the insert dialog.</summary>
-   internal sealed class InsertIdentifierViewModel : ObservableObject
+   /// <summary>
+   /// Filters known identifiers (prefix matches first, then substring) for the
+   /// insert dialog, which closes on <see cref="Accept"/> or <see cref="Dismiss"/>.
+   /// </summary>
+   internal sealed class InsertIdentifierViewModel : ObservableObject, IDialogViewModel<IIdentifier>
    {
       /// <summary>Sentinel type meaning "any identifier type"; never stored in a vault.</summary>
       public static IdentifierType AllIdentifierType => (IdentifierType)byte.MaxValue;
 
       private readonly IIdentifier[] _identifiers;
+      private bool _done;
 
       public ObservableCollection<string> Identifiers { get; } = [];
 
@@ -49,7 +53,46 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          _refreshIdentifiers();
       }
 
+      /// <summary>Raised once, by <see cref="Accept"/> or <see cref="Dismiss"/>: the host closes the view.</summary>
+      public event EventHandler? CloseRequested;
+
+      /// <summary>
+      /// The identifier chosen by <see cref="Accept"/>, taken when it was called;
+      /// null when the view was dismissed or closed otherwise.
+      /// </summary>
+      public IIdentifier? Result { get; private set; }
+
       public IIdentifier ToIdentifier() => new Identifier(Type, Identifier.Trim());
+
+      /// <summary>
+      /// Chooses <see cref="ToIdentifier"/> and closes the view. Only the first
+      /// call to Accept or <see cref="Dismiss"/> counts.
+      /// </summary>
+      public void Accept()
+         => _complete(ToIdentifier());
+
+      /// <summary>
+      /// Closes the view without an identifier. Only the first call to
+      /// <see cref="Accept"/> or Dismiss counts.
+      /// </summary>
+      public void Dismiss()
+         => _complete(null);
+
+      /// <summary>Nothing to release: a later <see cref="Accept"/> or <see cref="Dismiss"/> does nothing.</summary>
+      public void OnClosed()
+         => _done = true;
+
+      private void _complete(IIdentifier? result)
+      {
+         if (_done)
+         {
+            return;
+         }
+
+         _done = true;
+         Result = result;
+         CloseRequested?.Invoke(this, EventArgs.Empty);
+      }
 
       private void _refreshIdentifiers()
       {

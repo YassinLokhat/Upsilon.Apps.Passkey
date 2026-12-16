@@ -1,5 +1,6 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using System.Windows.Input;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
@@ -8,7 +9,7 @@ using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
 {
-   internal sealed class SecuritySettingsAlertViewModel : ObservableObject, ILanguageRefreshable, IDisposable
+   internal sealed class SecuritySettingsAlertViewModel : ObservableObject, ISingletonDialogViewModel<SecuritySettingsAlertRequest>, ILanguageRefreshable, IDisposable
    {
       public string Title
       {
@@ -26,7 +27,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       public ICommand OpenAppSettingsCommand { get; }
       public ICommand OkCommand { get; }
 
+      /// <summary>
+      /// Raised by Ok, and right after <see cref="OpenUserSettingsRequested"/> or
+      /// <see cref="OpenAppSettingsRequested"/>: the host closes the view.
+      /// </summary>
       public event EventHandler? CloseRequested;
+
+      /// <summary>Always <c>true</c>: the view was shown.</summary>
+      public bool Result => true;
 
       /// <summary>Host opens the user settings view; raised before <see cref="CloseRequested"/>.</summary>
       public event EventHandler? OpenUserSettingsRequested;
@@ -63,6 +71,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
          OpenUserSettingsRequested = null;
          OpenAppSettingsRequested = null;
       }
+
+      /// <summary>Nothing to apply: the view lists every security settings issue.</summary>
+      public void Apply(SecuritySettingsAlertRequest request)
+         => ArgumentNullException.ThrowIfNull(request);
+
+      /// <summary>Calls <see cref="Dispose"/>.</summary>
+      public void OnClosed()
+         => Dispose();
 
       private void _alerts_NotifiedAlertsChanged(object? sender, EventArgs e)
          => UiThread.Post(() => _reloadIssues(alsoTitle: false));

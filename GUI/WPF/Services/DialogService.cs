@@ -58,10 +58,19 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default)
          => Task.FromResult(PickSaveFile(filter, title, defaultFileName, initialDirectory));
 
+      /// <summary>
+      /// A token already cancelled gives <c>default</c> without showing anything.
+      /// A modal window does not observe a later cancellation: no caller passes
+      /// a token yet.
+      /// </summary>
       public Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default)
       {
          ArgumentNullException.ThrowIfNull(request);
-         cancellationToken.ThrowIfCancellationRequested();
+
+         if (cancellationToken.IsCancellationRequested)
+         {
+            return Task.FromResult<TResult?>(default);
+         }
 
          object? result = request switch
          {
@@ -69,10 +78,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             InsertIdentifierRequest r => InsertIdentifierView.InsertIdentifierDialog(r.Identifiers, r.Current),
             ShowQrCodeRequest r => _done(() => QrCodeView.ShowQrCode(r.Content, r.DelayMilliseconds)),
             ConfirmCredentialsRequest r => CredentialsConfirmationView.ShowConfirmationDialog(r.Credentials, r.IsNew),
-            ActivitiesRequest r => _done(() => _showActivities(r)),
+            ActivitiesRequest r => _done(() => ShowSingleton(
+               () => new UserActivitiesView(r.NeedsReview),
+               view => view.ViewModel.Apply(r))),
             AccountPasswordsAlertRequest r => _done(() => ShowSingleton(
                () => new AccountPasswordsAlertView(r.Kind),
-               view => view.SetKind(r.Kind))),
+               view => view.ViewModel.Apply(r))),
             DuplicatedPasswordsAlertRequest => _done(() => ShowSingleton(() => new DuplicatedPasswordsAlertView())),
             PasskeyQualityAlertRequest => _done(() => ShowSingleton(() => new PasskeyQualityAlertView())),
             SecuritySettingsAlertRequest => _done(() => ShowSingleton(() => new SecuritySettingsAlertView())),
@@ -82,29 +93,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          };
 
          return Task.FromResult(result is TResult typed ? typed : default);
-      }
-
-      private void _showActivities(ActivitiesRequest request)
-      {
-         void apply(UserActivitiesView view)
-         {
-            if (request.SearchCriteria is not null)
-            {
-               view.ViewModel.ClearFilters();
-               view.ViewModel.SearchCriteria = request.SearchCriteria;
-            }
-
-            view.ViewModel.NeedsReview = request.NeedsReview;
-         }
-
-         _ = ShowSingleton(
-            () =>
-            {
-               UserActivitiesView view = new(request.NeedsReview);
-               apply(view);
-               return view;
-            },
-            apply);
       }
 
       private static bool _done(Action show)

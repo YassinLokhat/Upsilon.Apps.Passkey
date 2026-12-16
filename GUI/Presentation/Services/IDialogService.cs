@@ -15,8 +15,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default);
 
+      /// <summary>Asks for a file to read; <c>null</c> when the user cancels.</summary>
+      /// <param name="filter">
+      /// Win32 file filter, labels and patterns alternating, such as
+      /// <c>"Label|*.a;*.b|Other|*.c"</c> (the <c>Filter_*</c> resources). A host
+      /// whose pickers take extensions reads it with <see cref="FileFilter.Parse"/>.
+      /// </param>
+      /// <param name="title">Title of the picker.</param>
+      /// <param name="cancellationToken">Cancels the request where the host supports it; the WPF pickers ignore it.</param>
       Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default);
 
+      /// <summary>Asks for a file to write; <c>null</c> when the user cancels.</summary>
+      /// <param name="filter">
+      /// Win32 file filter, labels and patterns alternating, such as
+      /// <c>"Label|*.a;*.b|Other|*.c"</c> (the <c>Filter_*</c> resources). A host
+      /// whose pickers take extensions reads it with <see cref="FileFilter.Parse"/>.
+      /// </param>
+      /// <param name="title">Title of the picker.</param>
+      /// <param name="defaultFileName">File name suggested, if any.</param>
+      /// <param name="initialDirectory">Folder shown first, if any.</param>
+      /// <param name="cancellationToken">Cancels the request where the host supports it; the WPF pickers ignore it.</param>
       Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default);
 
       /// <summary>
@@ -24,6 +42,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// it closes; <c>default</c> when cancelled or when the host has no view
       /// for this request yet.
       /// </summary>
+      /// <remarks>
+      /// <list type="bullet">
+      /// <item>A token already cancelled shows nothing and gives <c>default</c>.</item>
+      /// <item>A view shown while a vault is open must not outlive that
+      /// session: the host closes it when the session ends (logout, lock,
+      /// deletion), and its result may then be <c>default</c>, since nothing
+      /// may be applied to the closed vault. A view shown from the login screen
+      /// is not tied to a session. The WPF host does not close the credentials
+      /// confirmation yet: it is shown without an owner window.</item>
+      /// <item>A view that only shows something (QR code, settings, activities,
+      /// alerts) gives <c>true</c>. Activities and alerts open next to the other
+      /// views and give it once shown; a new request re-targets the one already
+      /// open.</item>
+      /// <item>A request with no view is logged by its type name only, never
+      /// with its content (it may hold secrets), and gives <c>default</c>.</item>
+      /// </list>
+      /// </remarks>
+      /// <typeparam name="TResult">Value the view returns.</typeparam>
+      /// <param name="request">What to show; its type selects the view.</param>
+      /// <param name="cancellationToken">Cancels the request; the WPF host checks it only before showing the view.</param>
       Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default);
    }
 }

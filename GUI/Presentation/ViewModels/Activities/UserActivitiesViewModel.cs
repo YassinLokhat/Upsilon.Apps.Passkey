@@ -1,5 +1,6 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
@@ -7,8 +8,22 @@ using Upsilon.Apps.Passkey.Interfaces.Enums;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
 {
-   internal sealed class UserActivitiesViewModel : ObservableObject, ILanguageRefreshable
+   /// <summary>
+   /// Activity log of the open vault, shown in a single view that each
+   /// <see cref="ActivitiesRequest"/> re-targets.
+   /// </summary>
+   internal sealed class UserActivitiesViewModel : ObservableObject, ISingletonDialogViewModel<ActivitiesRequest>, ILanguageRefreshable
    {
+      /// <summary>Never raised: the user closes the view.</summary>
+      public event EventHandler? CloseRequested
+      {
+         add { }
+         remove { }
+      }
+
+      /// <summary>Always <c>true</c>: the view was shown.</summary>
+      public bool Result => true;
+
       public string Title
       {
          get;
@@ -169,6 +184,28 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
             .ThenByDescending(x => x.Activity.DateTime),
          _ => activities.OrderByDescending(x => x.Activity.DateTime),
       };
+
+      /// <summary>
+      /// Shows the activities <paramref name="request"/> asks for: a search
+      /// replaces the filters, then the review filter is set as asked.
+      /// </summary>
+      public void Apply(ActivitiesRequest request)
+      {
+         ArgumentNullException.ThrowIfNull(request);
+
+         if (request.SearchCriteria is not null)
+         {
+            ClearFilters();
+            SearchCriteria = request.SearchCriteria;
+         }
+
+         NeedsReview = request.NeedsReview;
+      }
+
+      /// <summary>Nothing to release.</summary>
+      public void OnClosed()
+      {
+      }
 
       private bool _locked;
       public void ClearFilters()
