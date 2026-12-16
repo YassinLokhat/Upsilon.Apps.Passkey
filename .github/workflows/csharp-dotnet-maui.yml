@@ -1,0 +1,176 @@
+name: C# Build with Dot Net - MAUI
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+
+concurrency:
+  group: maui-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned toolchain for the MAUI host only (no global.json in the repository: it would also
+  # change the other workflows). The SDK decides the Microsoft.NET.ILLink.Tasks version written
+  # in the lock files; the workload set decides the MAUI and Android packs. Bump both together,
+  # here and in codeql.yml, then refresh both lock files (see CONTRIBUTING.md).
+  DOTNET_SDK_VERSION: "10.0.405"
+  MAUI_WORKLOAD_SET_VERSION: "10.0.405.1"
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+    - name: Pin the .NET SDK for this job
+      run: dotnet new globaljson --sdk-version "$DOTNET_SDK_VERSION" --roll-forward disable
+
+    - name: Setup JDK
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    - name: Install MAUI workload
+      run: dotnet workload install maui-android --version "$MAUI_WORKLOAD_SET_VERSION"
+
+    # Locked restore. A missing or stale (NU1004) lock file fails the job; the regenerated
+    # file is uploaded as an artifact, to review and commit as
+    # GUI/MAUI/packages.android.lock.json. Any other restore error fails the job as it is.
+    - name: Restore dependencies
+      id: restore
+      run: |
+        set -o pipefail
+        lock_file=GUI/MAUI/packages.android.lock.json
+        if [ -f "$lock_file" ]; then
+          if dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode 2>&1 | tee "$RUNNER_TEMP/restore.log"; then
+            exit 0
+          fi
+          if ! grep -q NU1004 "$RUNNER_TEMP/restore.log"; then
+            echo "::error::Locked restore failed, and not because of the lock file: see the log above."
+            exit 1
+          fi
+        fi
+        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate
+        echo "lock_regenerated=true" >> "$GITHUB_OUTPUT"
+        echo "::error file=$lock_file::$lock_file is missing or out of date: review and commit the file from the packages-lock-android artifact."
+        exit 1
+
+    - name: Upload regenerated lock file
+      if: failure() && steps.restore.outputs.lock_regenerated == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: packages-lock-android
+        path: GUI/MAUI/packages.android.lock.json
+        if-no-files-found: error
+
+    - name: NuGet vulnerability audit
+      shell: pwsh
+      run: |
+        $output = dotnet list Upsilon.Apps.Passkey.MAUI.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+        $output | Tee-Object -FilePath nuget-vulnerable.txt | Out-Host
+        "## NuGet vulnerability audit (MAUI, Android)" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        $output | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        # Match only the affirmative finding line; "no vulnerable packages" must not fail.
+        if ($output -match '(?i)has the following vulnerable packages') {
+          Write-Error "One or more NuGet packages have known vulnerabilities."
+          exit 1
+        }
+
+    - name: Install Android SDK components
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+
+    # Build the MAUI project, not the solution: with -f, a solution build would also force
+    # the Android framework on the net10.0 libraries.
+    - name: Build Debug
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore --configuration Debug -f net10.0-android
+
+    # Release also runs the trimmer.
+    - name: Build Release
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore --configuration Release -f net10.0-android
+
+  windows:
+    name: Windows
+    runs-on: windows-2025-vs2026
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+    - name: Pin the .NET SDK for this job
+      run: dotnet new globaljson --sdk-version "$env:DOTNET_SDK_VERSION" --roll-forward disable
+
+    # The project also targets Android: restoring it needs the Android workload, not the Android SDK.
+    - name: Install MAUI workloads
+      run: dotnet workload install maui-windows maui-android --version "$env:MAUI_WORKLOAD_SET_VERSION"
+
+    # Locked restore. A missing or stale (NU1004) lock file fails the job; the regenerated
+    # file is uploaded as an artifact, to review and commit as GUI/MAUI/packages.lock.json.
+    # This is also how the Windows lock file is created: it cannot be generated on Linux.
+    # Any other restore error fails the job as it is.
+    - name: Restore dependencies
+      id: restore
+      shell: pwsh
+      run: |
+        $lockFile = 'GUI/MAUI/packages.lock.json'
+        if (Test-Path -LiteralPath $lockFile) {
+          $output = dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --locked-mode 2>&1 | Out-String
+          $output | Out-Host
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          if ($output -notmatch 'NU1004') {
+            Write-Output "::error::Locked restore failed, and not because of the lock file: see the log above."
+            exit 1
+          }
+        }
+        dotnet restore Upsilon.Apps.Passkey.MAUI.slnx --force-evaluate
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'lock_regenerated=true'
+        Write-Output "::error file=$lockFile::$lockFile is missing or out of date: review and commit the file from the packages-lock-windows artifact."
+        exit 1
+
+    - name: Upload regenerated lock file
+      if: failure() && steps.restore.outputs.lock_regenerated == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: packages-lock-windows
+        path: GUI/MAUI/packages.lock.json
+        if-no-files-found: error
+
+    - name: NuGet vulnerability audit
+      shell: pwsh
+      run: |
+        $output = dotnet list Upsilon.Apps.Passkey.MAUI.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+        $output | Tee-Object -FilePath nuget-vulnerable.txt | Out-Host
+        "## NuGet vulnerability audit (MAUI, Windows)" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        $output | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        '```' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+        # Match only the affirmative finding line; "no vulnerable packages" must not fail.
+        if ($output -match '(?i)has the following vulnerable packages') {
+          Write-Error "One or more NuGet packages have known vulnerabilities."
+          exit 1
+        }
+
+    # Build the MAUI project, not the solution: with -f, a solution build would also force
+    # the Windows framework on the net10.0 libraries.
+    - name: Build Debug
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore --configuration Debug -f net10.0-windows10.0.19041.0
+
+    - name: Build Release
+      run: dotnet build GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj --no-restore --configuration Release -f net10.0-windows10.0.19041.0
+
+
+permissions:
+  contents: read

@@ -83,6 +83,12 @@ All cryptography is implemented in `Utils/CryptographyCenter.cs` on top of
 zero-external-dependency policy for the `Core`, `Utils`, `Interfaces`,
 `GUI/Presentation`, and WPF GUI projects**: no third-party cryptographic package
 is used, which keeps the security-critical supply-chain attack surface minimal.
+The .NET MAUI client (`GUI/MAUI`, in progress and not released) is the one
+exception: the build lets it reference only the `Microsoft.Maui.*` packages it
+lists by exact name (today `Microsoft.Maui.Controls`), and cryptography stays in
+`Utils`. Every restore uses nuget.org as its only source and requires the
+nuget.org repository signature (`nuget.config`); the MAUI client restores in
+locked mode from committed lock files.
 
 ### Master passkeys (multi-factor "onion")
 
@@ -252,13 +258,16 @@ login:
   NuGet dependency of Core, Utils, or Interfaces; it runs on GitHub's
   infrastructure against a Release build of the production projects (unit tests
   are omitted from that compilation). Generated `bin`/`obj`/`*.g.cs` findings
-  are filtered from the uploaded SARIF. A second job scans the GitHub Actions
+  are filtered from the uploaded SARIF. The MAUI client is analyzed by its own
+  job, once per platform (Android, Windows) under a separate category, with the
+  C# generated from its XAML filtered too. Another job scans the GitHub Actions
   workflows themselves (code injection, untrusted checkout, excessive token
   permissions), so the release and wiki pipelines are covered too.
 - CI also runs `dotnet list … package --vulnerable --include-transitive` on the
-  Windows and Linux solutions after restore. Production libraries take no NuGet
-  packages; the audit covers test (and any future) package graphs and fails the
-  job when known vulnerabilities are reported.
+  Windows, Linux, and MAUI solutions after restore. Production libraries take no
+  NuGet packages; the audit covers the MAUI client's `Microsoft.Maui.*` graph
+  and the test package graphs, and fails the job when known vulnerabilities are
+  reported.
 
 ### Randomness
 
@@ -459,6 +468,26 @@ login:
   first. Application logs still live under `%LocalAppData%\Passkey\logs` —
   that path is unrelated to the Bloom filter.
 - **Duplicate-password** and **password-update reminder** alerts are computed locally.
+
+### Android host (MAUI, in progress)
+
+The .NET MAUI client is not released yet. Its Android manifest is hardened from
+the first version:
+
+- **No backup, no device transfer**: `allowBackup="false"`, and the backup rules
+  (Android 11 and earlier) and data extraction rules (Android 12 and later)
+  exclude every app data domain, from cloud backup and device-to-device
+  transfer alike.
+- **HTTPS only**: cleartext traffic is refused, and only the system certificate
+  authorities are trusted (user-installed CAs are not).
+- **One exported component**: the launcher activity, with no `VIEW` or `SEND`
+  intent filter. The profile-installer receiver that AndroidX exports is removed
+  from the merged manifest. Release builds are not debuggable.
+- **Tapjacking**: touches are ignored while another window covers the app's.
+- **One permission**: `INTERNET`, for the online leak checks. AndroidX also adds
+  a signature-level permission of the app's own
+  (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it
+  registers at run time private to the app.
 
 ## Known Limitations
 

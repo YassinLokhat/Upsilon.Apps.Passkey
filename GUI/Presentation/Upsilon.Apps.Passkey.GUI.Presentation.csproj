@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Upsilon.Apps.Passkey.GUI.WPF" />
+    <InternalsVisibleTo Include="Upsilon.Apps.Passkey.GUI.MAUI" />
     <InternalsVisibleTo Include="UnitTests.Presentation" />
     <InternalsVisibleTo Include="UnitTests.Windows" />
   </ItemGroup>

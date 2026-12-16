@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/Multiplateform/">
+    <Project Path="Interfaces/Upsilon.Apps.Passkey.Interfaces.csproj" />
+    <Project Path="Utils/Upsilon.Apps.Passkey.Utils.csproj" />
+    <Project Path="Core/Upsilon.Apps.Passkey.Core.csproj" />
+  </Folder>
+  <Folder Name="/GUI/">
+    <Project Path="GUI/Presentation/Upsilon.Apps.Passkey.GUI.Presentation.csproj" />
+    <Project Path="GUI/MAUI/Upsilon.Apps.Passkey.GUI.MAUI.csproj">
+      <Deploy />
+    </Project>
+  </Folder>
+</Solution>

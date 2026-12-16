@@ -6,7 +6,7 @@ This page mirrors [`CONTRIBUTING.md`](https://github.com/YassinLokhat/Upsilon.Ap
 
 ## Before you start
 
-* Keep Core, Utils, Interfaces, and the WPF GUI free of third-party NuGet packages.
+* Keep Core, Utils, Interfaces, and the WPF GUI free of third-party NuGet packages. The MAUI host may only reference the `Microsoft.Maui.*` packages it lists (see below).
 * Prefer a small PR over a mixed refactor + feature + docs dump.
 * When changing Core internals, respect the host surfaces (`IActivityHost`, `IAutoSaveHost`, `IUserHost`) documented in [[Architecture]] — do not reintroduce reverse dependencies from ActivityCenter / AutoSave / User into `Database` members.
 
@@ -34,6 +34,9 @@ Allowed:
 * Packages in `UnitTests` (MSTest, FluentAssertions 7.x)
 * GitHub Actions / CodeQL on the CI runners (not referenced by the libraries)
 * SDK toolchain packages injected by the .NET SDK during publish (today: `Microsoft.NET.ILLink.Tasks` for `PublishSingleFile` / trim / AOT), allowlisted in `Directory.Build.targets`
+* In `GUI/MAUI` only (the .NET MAUI client, in progress): the packages it lists by exact name in `<ZeroDependencyAllowedPackages>`, today `Microsoft.Maui.Controls`. The gate fails if another project sets that property, or if the list names a package outside `Microsoft.Maui.*`.
+
+`nuget.config` applies to every restore: nuget.org is the only source, and packages must carry its repository signature. The MAUI host restores from lock files; building it needs the MAUI workloads and is described in [`CONTRIBUTING.md`](https://github.com/YassinLokhat/Upsilon.Apps.Passkey/blob/master/CONTRIBUTING.md#building-the-maui-host).
 
 ## Adding a UI language
 

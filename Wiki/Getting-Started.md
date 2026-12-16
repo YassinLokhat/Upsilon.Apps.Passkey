@@ -5,6 +5,7 @@
 * **Windows 10** (1809 / build 18362) or later for the WPF client
 * **.NET 10 SDK** only if you build from source (release zips are self-contained)
 * **Linux** can build Interfaces + Utils + Core + Presentation and their tests (`Upsilon.Apps.Passkey.Linux.slnx`) — there is no official Linux GUI
+* A .NET MAUI client for Windows and Android is in progress (`GUI/MAUI`, not released). Building it needs the MAUI workloads: see [[Contributing]]
 
 ## Install a release
 
