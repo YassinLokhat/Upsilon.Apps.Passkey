@@ -15,21 +15,19 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    {
       private readonly PasswordGeneratorViewModel _viewModel;
 
-      public string? GeneratedPassword { get; private set; }
-
       internal PasswordGenerator()
       {
          InitializeComponent();
 
          DataContext = _viewModel = new PasswordGeneratorViewModel();
-         _viewModel.InsertRequested += _viewModel_InsertRequested;
+         _viewModel.CloseRequested += (s, e) => DialogResult = true;
 
          Loaded += (s, e) => this.PostLoadSetup();
          // A generated password is copied at once only while this window is
          // the active one.
          Activated += (s, e) => _viewModel.IsActive = true;
          Deactivated += (s, e) => _viewModel.IsActive = false;
-         Closed += (s, e) => _viewModel.Close();
+         Closed += (s, e) => _viewModel.OnClosed();
       }
 
       public void OnLanguageChanged()
@@ -38,15 +36,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       public static string? ShowGeneratePasswordDialog()
       {
          PasswordGenerator passwordGenerator = new();
-         return AppServices.Dialogs.ShowDialog(passwordGenerator) ?? false
-            ? passwordGenerator.GeneratedPassword
-            : null;
-      }
-
-      private void _viewModel_InsertRequested(object? sender, EventArgs e)
-      {
-         GeneratedPassword = _viewModel.GeneratedPassword;
-         DialogResult = true;
+         _ = AppServices.Dialogs.ShowDialog(passwordGenerator);
+         return passwordGenerator._viewModel.Result;
       }
 
       private void _length_TextBox_TextChanged(object sender, TextChangedEventArgs e)

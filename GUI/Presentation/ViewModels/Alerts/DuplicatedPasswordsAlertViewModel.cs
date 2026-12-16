@@ -1,12 +1,23 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
 {
-   internal sealed class DuplicatedPasswordsAlertViewModel : ObservableObject, ILanguageRefreshable
+   internal sealed class DuplicatedPasswordsAlertViewModel : ObservableObject, ISingletonDialogViewModel<DuplicatedPasswordsAlertRequest>, ILanguageRefreshable
    {
+      /// <summary>Never raised: the user closes the view.</summary>
+      public event EventHandler? CloseRequested
+      {
+         add { }
+         remove { }
+      }
+
+      /// <summary>Always <c>true</c>: the view was shown.</summary>
+      public bool Result => true;
+
       public string Title
       {
          get;
@@ -29,6 +40,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       {
          Alerts = _loadAlerts();
          SelectedAlert = Alerts.FirstOrDefault();
+      }
+
+      /// <summary>Nothing to apply: the view lists every duplicated password.</summary>
+      public void Apply(DuplicatedPasswordsAlertRequest request)
+         => ArgumentNullException.ThrowIfNull(request);
+
+      /// <summary>Nothing to release.</summary>
+      public void OnClosed()
+      {
       }
 
       public void OnLanguageChanged()

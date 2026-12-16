@@ -14,13 +14,14 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed partial class InsertIdentifierView : Window
    {
       private readonly InsertIdentifierViewModel _viewModel;
-      private IIdentifier? _selectedIdentifier;
 
       private InsertIdentifierView(IEnumerable<IIdentifier> identifiers, IIdentifier? identifier)
       {
          InitializeComponent();
 
          DataContext = _viewModel = new(identifiers, identifier);
+         _viewModel.CloseRequested += (s, e) => DialogResult = true;
+         Closed += (s, e) => _viewModel.OnClosed();
          IdentifierType identifierType = identifier?.Type ?? (IdentifierType)0xFF;
 
          foreach (object? child in _identifierTypes_SP.Children)
@@ -58,7 +59,7 @@ public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
       {
          InsertIdentifierView insertIdentifierView = new(identifiers, identifier);
          _ = AppServices.Dialogs.ShowDialog(insertIdentifierView);
-         return insertIdentifierView._selectedIdentifier;
+         return insertIdentifierView._viewModel.Result;
       }
 
       private void _identifier_TextBox_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)
@@ -67,8 +68,7 @@ public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
          {
             if (string.IsNullOrEmpty(_viewModel.Identifier))
             {
-               _selectedIdentifier = null;
-               DialogResult = true;
+               _viewModel.Dismiss();
             }
             _viewModel.Identifier = string.Empty;
          }
@@ -81,8 +81,7 @@ public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
             }
             else if (_viewModel.Identifiers.Count == 0)
             {
-               _selectedIdentifier = _viewModel.ToIdentifier();
-               DialogResult = true;
+               _viewModel.Accept();
             }
          }
       }
@@ -95,8 +94,7 @@ public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
          }
 
          _viewModel.Identifier = value;
-         _selectedIdentifier = _viewModel.ToIdentifier();
-         DialogResult = true;
+         _viewModel.Accept();
       }
 
       private void _insertIdentifierType_RadioButton_Checked(object sender, RoutedEventArgs e)

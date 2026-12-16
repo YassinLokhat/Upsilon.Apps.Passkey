@@ -16,7 +16,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
    /// The offline leak filter section is only meaningful when
    /// <see cref="IHostCapabilities.SupportsOfflineLeakFilter"/> is set.
    /// </summary>
-   internal sealed class AppSettingsViewModel : ObservableObject, ILanguageRefreshable, IDisposable
+   internal sealed class AppSettingsViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable, IDisposable
    {
       public AppSettingsViewModel()
       {
@@ -47,6 +47,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       /// <summary>Raised after Save or Reset so the host closes the settings view.</summary>
       public event EventHandler? CloseRequested;
+
+      /// <summary>Always <c>true</c>: the settings were shown, saved or not.</summary>
+      public bool Result => true;
 
       private static IAppSettingsStore _store
          => AppServices.Settings ?? throw new InvalidOperationException("No application settings store registered.");
@@ -385,6 +388,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          update.ProgressChanged -= _onUpdateProgressChanged;
          CloseRequested = null;
       }
+
+      /// <summary>Calls <see cref="Dispose"/>.</summary>
+      public void OnClosed()
+         => Dispose();
 
       private void _close(Action action)
       {

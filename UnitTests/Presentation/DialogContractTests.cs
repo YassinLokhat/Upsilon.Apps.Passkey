@@ -1,0 +1,461 @@
+using FluentAssertions;
+using System.Windows.Input;
+using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
+using Upsilon.Apps.Passkey.Interfaces.Enums;
+using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
+
+namespace UnitTests.Presentation
+{
+   /// <summary>
+   /// The dialog contract every host relies on: a ViewModel sets its result and
+   /// asks once to be closed, <see cref="IDialogViewModel{TResult}.OnClosed"/>
+   /// releases what it holds without clearing the result, and singletons apply
+   /// each new request.
+   /// </summary>
+   [TestClass]
+   [DoNotParallelize]
+   public sealed class DialogContractTests
+   {
+      private const string GENERATED = "generated-secret";
+
+      [TestInitialize]
+      public void Initialize()
+      {
+         ViewModelTestServices.Install();
+         AppServices.PasswordFactory = new FixedPasswordFactory(GENERATED);
+      }
+
+      [TestCleanup]
+      public void Cleanup() => ViewModelTestServices.Reset();
+
+      [TestMethod]
+      public void PasswordGenerator_Insert_CopiesThenClosesOnce_WithThePasswordShown()
+      {
+         PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };
+         List<string?> resultsAtClose = [];
+         vm.CloseRequested += (s, e) =>
+         {
+            resultsAtClose.Add(vm.Result);
+            _ = ViewModelTestServices.Clipboard.LastText.Should().Be(GENERATED, "Insert copies before it closes");
+         };
+
+         vm.InsertCommand.Execute(null);
+         vm.InsertCommand.Execute(null);
+
+         _ = resultsAtClose.Should().Equal(GENERATED);
+         _ = ViewModelTestServices.Clipboard.Texts.Should().Equal(GENERATED);
+
+         vm.OnClosed();
+         vm.OnClosed();
+
+         _ = vm.GeneratedPassword.Should().BeEmpty("closing clears the password shown");
+         _ = vm.Result.Should().Be(GENERATED, "the host reads the result after the view closed");
+      }
+
+      [TestMethod]
+      public void PasswordGenerator_InsertWithNothingShown_ClosesWithAnEmptyResult()
+      {
+         PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+         vm.GeneratedPassword = string.Empty;
+
+         vm.InsertCommand.Execute(null);
+
+         _ = closes.Should().Be(1);
+         _ = vm.Result.Should().BeEmpty();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public void PasswordGenerator_InsertAfterClose_NeitherCopiesNorCloses()
+      {
+         PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.OnClosed();
+         vm.InsertCommand.Execute(null);
+
+         _ = closes.Should().Be(0);
+         _ = vm.Result.Should().BeNull();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public void PasswordGenerator_IsActive_IsTheActivationTheHostSets()
+      {
+         PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };
+         IActivationAware activation = vm;
+
+         activation.IsActive = true;
+
+         _ = vm.IsActive.Should().BeTrue();
+         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(GENERATED, "the password shown on opening is copied on first activation");
+      }
+
+      [TestMethod]
+      public void QrCode_Expiry_ClearsTheMatrixBeforeAskingToClose()
+      {
+         FakeTimerFactory timers = new();
+         QrCodeViewModel vm = new("secret", 1000, timers);
+         List<int> sizesAtClose = [];
+         vm.CloseRequested += (s, e) => sizesAtClose.Add(vm.Size);
+
+         timers.Last!.Fire();
+         timers.Last.Fire();
+
+         _ = sizesAtClose.Should().Equal(0);
+         _ = vm.Result.Should().BeTrue();
+      }
+
+      [TestMethod]
+      public void QrCode_ClosedByTheUser_ClearsTheMatrix_AndNeverAsksToClose()
+      {
+         FakeTimerFactory timers = new();
+         QrCodeViewModel vm = new("secret", 1000, timers);
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.OnClosed();
+         vm.OnClosed();
+         timers.Last!.Fire();
+
+         _ = closes.Should().Be(0);
+         _ = vm.IsClosed.Should().BeTrue();
+         _ = vm.Modules.Should().BeEmpty();
+         _ = timers.Last.IsDisposed.Should().BeTrue();
+         _ = vm.Result.Should().BeTrue("the code was shown");
+      }
+
+      [TestMethod]
+      public void CredentialsConfirmation_LastFactor_SetsTheResult_AndAsksToCloseOnce()
+      {
+         CredentialsConfirmationViewModel vm = new(["alice", "one", "two"], isNew: false);
+         List<bool> resultsAtClose = [];
+         vm.CloseRequested += (s, e) => resultsAtClose.Add(vm.Result);
+
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         _ = vm.ValidateCredentials("one").Should().BeFalse();
+         _ = resultsAtClose.Should().BeEmpty();
+         _ = vm.ValidateCredentials("two").Should().BeTrue();
+         _ = vm.ValidateCredentials("two").Should().BeFalse("the sequence is complete");
+
+         // Escape, then the whole sequence again: completion is final.
+         vm.ClearCredentials();
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         _ = vm.ValidateCredentials("one").Should().BeFalse();
+         _ = vm.ValidateCredentials("two").Should().BeFalse("the sequence completed once already");
+
+         _ = resultsAtClose.Should().Equal(true);
+
+         vm.OnClosed();
+         vm.OnClosed();
+
+         _ = vm.Result.Should().BeTrue("neither Escape nor closing clears it");
+      }
+
+      [TestMethod]
+      public void CredentialsConfirmation_HostClosingInsideCloseRequested_StillCompletes()
+      {
+         // WPF closes the window while CloseRequested is raised: OnClosed runs
+         // before ValidateCredentials returns.
+         CredentialsConfirmationViewModel vm = new(["alice", "one"], isNew: true);
+         vm.CloseRequested += (s, e) => vm.OnClosed();
+
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         _ = vm.ValidateCredentials("one").Should().BeTrue();
+
+         _ = vm.Result.Should().BeTrue();
+         _ = vm.ValidateCredentials("alice").Should().BeFalse("the sequence is complete and the digests are released");
+      }
+
+      [TestMethod]
+      public void CredentialsConfirmation_PoisonedSequence_NeverCloses_UntilEscape()
+      {
+         CredentialsConfirmationViewModel vm = new(["alice", "one"], isNew: false);
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         _ = vm.ValidateCredentials("bob").Should().BeFalse();
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         _ = vm.ValidateCredentials("one").Should().BeFalse();
+
+         _ = closes.Should().Be(0);
+         _ = vm.Result.Should().BeFalse();
+
+         vm.ClearCredentials();
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         _ = vm.ValidateCredentials("one").Should().BeTrue();
+
+         _ = closes.Should().Be(1);
+      }
+
+      [TestMethod]
+      public void CredentialsConfirmation_ClosedBeforeTheEnd_NeverCompletes()
+      {
+         CredentialsConfirmationViewModel vm = new(["alice", "one"], isNew: false);
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         _ = vm.ValidateCredentials("alice").Should().BeFalse();
+         vm.OnClosed();
+
+         _ = vm.ValidateCredentials("one").Should().BeFalse();
+         _ = closes.Should().Be(0);
+         _ = vm.Result.Should().BeFalse();
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_Accept_TakesTheIdentifierWhenCalled_AndTheFirstCallWins()
+      {
+         InsertIdentifierViewModel vm = new([], new Identifier(IdentifierType.Email, "  bob@x.io  "));
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.Accept();
+         vm.Identifier = "changed";
+         vm.Dismiss();
+         vm.Accept();
+
+         _ = closes.Should().Be(1);
+         _ = vm.Result.Should().NotBeNull();
+         _ = vm.Result!.Type.Should().Be(IdentifierType.Email);
+         _ = vm.Result.Value.Should().Be("bob@x.io");
+
+         vm.OnClosed();
+         _ = vm.Result.Value.Should().Be("bob@x.io");
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_Dismiss_ClosesWithoutAnIdentifier_AndTheFirstCallWins()
+      {
+         InsertIdentifierViewModel vm = new([], null);
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.Dismiss();
+         vm.Accept();
+
+         _ = closes.Should().Be(1);
+         _ = vm.Result.Should().BeNull();
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_AfterClose_AcceptAndDismissDoNothing()
+      {
+         InsertIdentifierViewModel vm = new([], new Identifier(IdentifierType.Username, "alice"));
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.OnClosed();
+         vm.OnClosed();
+         vm.Accept();
+         vm.Dismiss();
+
+         _ = closes.Should().Be(0);
+         _ = vm.Result.Should().BeNull();
+      }
+
+      [TestMethod]
+      public void AppSettings_Save_AsksToClose_AndOnClosedDropsTheHostHandlers()
+      {
+         MemorySettingsStore store = new();
+         AppServices.Settings = store;
+         AppSettingsViewModel vm = new();
+         IDialogViewModel<bool> dialog = vm;
+         int closes = 0;
+         dialog.CloseRequested += (s, e) => closes++;
+
+         vm.SaveCommand.Execute(null);
+
+         _ = closes.Should().Be(1);
+         _ = store.SaveCount.Should().Be(1);
+         _ = dialog.Result.Should().BeTrue();
+
+         dialog.OnClosed();
+         dialog.OnClosed();
+         vm.SaveCommand.Execute(null);
+
+         _ = closes.Should().Be(1, "OnClosed disposes the ViewModel");
+         _ = dialog.Result.Should().BeTrue();
+      }
+
+      [TestMethod]
+      public void UserActivities_Apply_ASearchReplacesTheFilters_ThenTheReviewFilterIsSet()
+      {
+         UserActivitiesViewModel vm = new()
+         {
+            EventType = ActivityEventType.LoginFailed,
+            NeedsReview = true,
+         };
+
+         vm.Apply(new ActivitiesRequest(NeedsReview: false, SearchCriteria: "item-1"));
+
+         _ = vm.EventType.Should().Be(ActivityEventType.None, "a search clears the other filters");
+         _ = vm.SearchCriteria.Should().Be("item-1");
+         _ = vm.NeedsReview.Should().BeFalse();
+
+         vm.EventType = ActivityEventType.LoginFailed;
+         vm.Apply(new ActivitiesRequest(NeedsReview: true));
+
+         _ = vm.EventType.Should().Be(ActivityEventType.LoginFailed, "without a search, the filters are kept");
+         _ = vm.SearchCriteria.Should().Be("item-1");
+         _ = vm.NeedsReview.Should().BeTrue();
+      }
+
+      [TestMethod]
+      public void AccountPasswordsAlert_Apply_ShowsTheKindAsked()
+      {
+         AccountPasswordsAlertViewModel vm = new();
+
+         vm.Apply(new AccountPasswordsAlertRequest(AlertKinds.PasswordLeaked));
+         _ = vm.Kind.Should().Be(AlertKinds.PasswordLeaked);
+
+         vm.Apply(new AccountPasswordsAlertRequest(AlertKinds.WeakAccountPassword));
+         _ = vm.Kind.Should().Be(AlertKinds.WeakAccountPassword);
+      }
+
+      [TestMethod]
+      public void Singletons_WithNothingToApply_KeepWhatTheyShow()
+      {
+         DuplicatedPasswordsAlertViewModel duplicates = new();
+         using PasskeyQualityAlertViewModel passkeys = new();
+         using SecuritySettingsAlertViewModel settings = new();
+         DuplicatedPasswordAlertViewModel[] alerts = duplicates.Alerts;
+         IssueItemViewModel[] passkeyIssues = passkeys.Issues;
+         IssueItemViewModel[] settingsIssues = settings.Issues;
+
+         duplicates.Apply(new DuplicatedPasswordsAlertRequest());
+         passkeys.Apply(new PasskeyQualityAlertRequest());
+         settings.Apply(new SecuritySettingsAlertRequest());
+
+         _ = duplicates.Alerts.Should().BeSameAs(alerts);
+         _ = passkeys.Issues.Should().BeSameAs(passkeyIssues);
+         _ = settings.Issues.Should().BeSameAs(settingsIssues);
+      }
+
+      [TestMethod]
+      public void Singletons_ApplyANullRequest_Throws()
+      {
+         using PasskeyQualityAlertViewModel passkeys = new();
+         using SecuritySettingsAlertViewModel settings = new();
+         Action[] applies =
+         [
+            () => new UserActivitiesViewModel().Apply(null!),
+            () => new AccountPasswordsAlertViewModel().Apply(null!),
+            () => new DuplicatedPasswordsAlertViewModel().Apply(null!),
+            () => passkeys.Apply(null!),
+            () => settings.Apply(null!),
+         ];
+
+         foreach (Action apply in applies)
+         {
+            _ = apply.Should().Throw<ArgumentNullException>();
+         }
+      }
+
+      [TestMethod]
+      public void Singletons_ClosedByTheUser_NeverAskToClose_AndWereShown()
+      {
+         IDialogViewModel<bool>[] dialogs =
+         [
+            new UserActivitiesViewModel(),
+            new AccountPasswordsAlertViewModel(),
+            new DuplicatedPasswordsAlertViewModel(),
+         ];
+
+         foreach (IDialogViewModel<bool> dialog in dialogs)
+         {
+            int closes = 0;
+            void onClose(object? sender, EventArgs e) => closes++;
+            dialog.CloseRequested += onClose;
+
+            dialog.OnClosed();
+            dialog.OnClosed();
+            dialog.CloseRequested -= onClose;
+
+            _ = closes.Should().Be(0, dialog.GetType().Name);
+            _ = dialog.Result.Should().BeTrue(dialog.GetType().Name);
+         }
+      }
+
+      [TestMethod]
+      public void IssueAlerts_Ok_AsksToClose_AndOnClosedDropsTheHostHandlers()
+      {
+         PasskeyQualityAlertViewModel passkeys = new();
+         SecuritySettingsAlertViewModel settings = new();
+
+         _assertOkClosesUntilOnClosed(passkeys, passkeys.OkCommand);
+         _assertOkClosesUntilOnClosed(settings, settings.OkCommand);
+      }
+
+      [TestMethod]
+      public void ConfirmCredentialsRequest_ToString_ShowsNoCredential()
+      {
+         ConfirmCredentialsRequest request = new(["alice", "pass-1"], IsNew: true);
+
+         _ = request.ToString().Should().Be(nameof(ConfirmCredentialsRequest));
+      }
+
+      private static void _assertOkClosesUntilOnClosed(IDialogViewModel<bool> dialog, ICommand ok)
+      {
+         int closes = 0;
+         dialog.CloseRequested += (s, e) => closes++;
+
+         ok.Execute(null);
+         _ = closes.Should().Be(1);
+
+         dialog.OnClosed();
+         dialog.OnClosed();
+         ok.Execute(null);
+
+         _ = closes.Should().Be(1, "OnClosed disposes the ViewModel");
+         _ = dialog.Result.Should().BeTrue();
+      }
+
+      /// <summary>Answers every generation at once with the same password; nothing is leaked.</summary>
+      private sealed class FixedPasswordFactory(string generated) : IPasswordFactory
+      {
+         public bool HasLocalFilter => false;
+         public string UpperAlphabetic => "ABC";
+         public string LowerAlphabetic => "abc";
+         public string Numeric => "123";
+         public string SpecialChars => "#";
+
+         public string GeneratePassword(int length, string alphabet, bool checkIfLeaked = true) => generated;
+
+         public Task<string> GeneratePasswordAsync(int length, string alphabet, bool checkIfLeaked = true, CancellationToken cancellationToken = default)
+            => Task.FromResult(generated);
+
+         public bool PasswordLeaked(string password) => false;
+
+         public Task<bool> PasswordLeakedAsync(string password, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+      }
+
+      private sealed class MemorySettingsStore : IAppSettingsStore
+      {
+         public AppSettings Current { get; set; } = new() { DefaultDatabaseDirectory = Path.GetTempPath() };
+
+         public string ConfigFilePath => "config.json";
+
+         public int SaveCount { get; private set; }
+
+         public bool Load() => true;
+
+         public void Save() => SaveCount++;
+
+         public AppSettings CreateDefault() => new() { DefaultDatabaseDirectory = Path.GetTempPath() };
+      }
+   }
+}

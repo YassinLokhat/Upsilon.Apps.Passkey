@@ -44,7 +44,7 @@ Account identifiers are typed in Interfaces (`IdentifierType` + `IIdentifier.Val
 | `Label_` | Labels, checkboxes, column headers | `Label_Username` |
 | `Title_` | Window / dialog titles | `Title_UserSettings` → `{0} - User settings` |
 | `Msg_` | MessageBox / busy / status text | `Msg_OpeningDatabase` |
-| `Filter_` | File dialog filters and “All” | `Filter_Pku` |
+| `Filter_` | File dialog filters (Win32 form: label, then `*.ext` patterns; translate the label only) and “All” | `Filter_Pku` |
 | `IdentifierType_` | Identifier type labels (insert dialog, services filter tooltip / All) | `IdentifierType_Email`, `IdentifierType_All` |
 | `FieldName_` | Field names inside activity sentences | `FieldName_ServiceName` → `service name` |
 | `EnumValue_*_` | Short enum labels (filters, combo boxes) | see below |
@@ -110,6 +110,8 @@ While logged in, **User settings** offers **Import** (`.json` or `.csv`) and **E
 ## Dialogs
 
 ViewModels ask the user through the shared async Presentation `IDialogService` (`AppServices.AsyncDialogs`: `ConfirmAsync`, `ErrorAsync`, `Pick*Async`, `ShowAsync(request)`). WPF window hosting and blocking prompts for code-behind that cannot await (for example `Closing` handlers) go through `IWindowDialogService` (`AppServices.Dialogs`): `ShowDialog`, `ShowSingleton`, `PickOpenFile` / `PickSaveFile`, and `Confirm` / `Info` / `Warn` / `Error`. The same `DialogService` instance backs both. `ConfirmAsync` respects its cancellation token: an already cancelled token answers **Cancel** without a window, and a token cancelled while the prompt is open closes it with **Cancel**, so no answer is applied to a state that is gone (the vault services window cancels it when the session ends). Item navigation uses the shared `INavigationService` (`ItemNavigationEventArgs`). Thin static `Show*` helpers on views may remain as wrappers that call `Dialogs.ShowDialog`. Themed prompts use `ThemedMessageBoxView` — not `System.Windows.MessageBox.Show`. Shared issue lists (passkey quality / security settings) use `IssuesAlertView` with a parameterized footer. `CredentialsConfirmationView` is currently shown via its own `ShowDialog()` helper (same modal pattern; not yet routed through `Dialogs.ShowDialog`).
+
+Windows shown through `ShowAsync` follow the host-neutral dialog contract of Presentation, except User settings for now: the ViewModel implements `IDialogViewModel<TResult>`, and the window closes on `CloseRequested`. The generator, QR code, credentials confirmation and identifier insertion windows call `OnClosed` from their `Closed` handler, so timers, secrets and subscriptions are released whatever closed the window; app settings and the issue alerts dispose their ViewModel, which is what their `OnClosed` does. The generator, credentials confirmation and identifier insertion helpers return the ViewModel's `Result`; the other windows give `true` once shown. Activities and alert windows are singletons (`ISingletonDialogViewModel<TRequest>`): a new request activates the open window instead of opening another, and re-targets it through `Apply` when the request carries something (activities, account password alerts). The generator's `IsActive` (`IActivationAware`) follows the window's `Activated` / `Deactivated`. `ShowAsync` gives `default` for an already cancelled token, without a window; a modal window does not observe a later cancellation (no caller passes a token yet).
 
 ## Vault files and logs
 

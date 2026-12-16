@@ -15,8 +15,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    /// per-dialog key: no plaintext is retained, and the fixed-time digest
    /// comparison does not depend on the factor lengths.
    /// </para>
+   /// <para>
+   /// When the last factor matches, <see cref="Result"/> becomes <c>true</c> and
+   /// <see cref="CloseRequested"/> is raised, once: the host closes the view.
+   /// </para>
    /// </summary>
-   internal sealed class CredentialsConfirmationViewModel : ObservableObject
+   internal sealed class CredentialsConfirmationViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable
    {
       private readonly bool _isNew;
       private byte[]? _key;
@@ -57,6 +61,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       public string CredentialsLabel => IsAwaitingPasskeys ? Strings.Label_Password : Strings.Label_Username;
 
+      /// <summary>Raised once, when the last factor matches: the host closes the view.</summary>
+      public event EventHandler? CloseRequested;
+
+      /// <summary>
+      /// <c>true</c> once every factor matched, in order. Neither Escape nor
+      /// <see cref="OnClosed"/> clears it.
+      /// </summary>
+      public bool Result { get; private set; }
+
       public void OnLanguageChanged()
       {
          Title = _title();
@@ -92,12 +105,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          ClearCredentials();
       }
 
+      /// <summary>Calls <see cref="ReleaseExpectedCredentials"/>; <see cref="Result"/> is kept.</summary>
+      public void OnClosed()
+         => ReleaseExpectedCredentials();
+
       /// <summary>
       /// Accepts the next typed factor. A mismatch poisons until Escape; typed factors are not retained.
-      /// Feedback is identical for a right or wrong factor until the last one.
+      /// Feedback is identical for a right or wrong factor until the last one, which sets
+      /// <see cref="Result"/> and raises <see cref="CloseRequested"/> before this returns <c>true</c>.
+      /// Completion is final: later calls return <c>false</c>, even after Escape.
       /// </summary>
       public bool ValidateCredentials(string? credential)
       {
+         if (Result)
+         {
+            // The sequence already completed: the dialog is closing or closed.
+            return false;
+         }
+
          byte[][]? expected = _expected;
          byte[]? key = _key;
          IsAwaitingPasskeys = true;
@@ -124,7 +149,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          }
 
          _acceptedCount++;
-         return _acceptedCount == expected.Length;
+         if (_acceptedCount < expected.Length)
+         {
+            return false;
+         }
+
+         Result = true;
+         CloseRequested?.Invoke(this, EventArgs.Empty);
+         return true;
       }
 
       private string _title()

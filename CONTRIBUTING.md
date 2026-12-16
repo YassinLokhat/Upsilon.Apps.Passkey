@@ -196,7 +196,7 @@ Shared rules live in [`.editorconfig`](.editorconfig) and
 - Private fields and private methods: `_camelCase`.
 - Private `const` fields: `SCREAMING_SNAKE`.
 - Interfaces: `I…` prefix.
-- ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. Hosts keep only view glue (WPF windows through `IWindowDialogService`).
+- ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>` (all but `UserSettingsViewModel` for now): it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`).
 - Helpers: `ItemExtensions` (Interfaces), `SerializationHelpers` (Core) — do not reintroduce a `StaticMethods` type name.
 
 Match the surrounding file. Do not reformat unrelated code.

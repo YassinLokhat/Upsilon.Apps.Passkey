@@ -20,6 +20,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _passwordInput = new PasswordBoxSecretInput(_password_PB);
 
          DataContext = _viewModel = new CredentialsConfirmationViewModel(credentials, isNew);
+         _viewModel.CloseRequested += (s, e) => DialogResult = true;
 
          _ = _username_TB.Focus();
 
@@ -30,7 +31,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          Closed += (s, e) =>
          {
             _clearInputs();
-            _viewModel.ReleaseExpectedCredentials();
+            _viewModel.OnClosed();
          };
       }
 
@@ -38,7 +39,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          => _viewModel.OnLanguageChanged();
 
       public static bool ShowConfirmationDialog(IEnumerable<string> credentials, bool isNew)
-         => new CredentialsConfirmationView(credentials, isNew).ShowDialog() ?? false;
+      {
+         CredentialsConfirmationView view = new(credentials, isNew);
+         _ = view.ShowDialog();
+         return view._viewModel.Result;
+      }
 
       private void _username_TB_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)
       {
@@ -55,7 +60,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
             if (_viewModel.ValidateCredentials(username))
             {
-               DialogResult = true;
+               // The last factor matched: CloseRequested closed the dialog.
                return;
             }
 
@@ -89,7 +94,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
             if (complete)
             {
-               DialogResult = true;
+               // The last factor matched: CloseRequested closed the dialog.
                return;
             }
 

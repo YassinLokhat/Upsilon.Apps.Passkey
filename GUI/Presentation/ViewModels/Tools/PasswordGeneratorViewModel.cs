@@ -15,9 +15,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    /// option change) is copied to the clipboard as soon as it is shown, if the
    /// generator is still the active window; otherwise it is copied with Copy
    /// only. Results that arrive after a newer request, or after
-   /// <see cref="Close"/>, are dropped.
+   /// <see cref="Close"/>, are dropped. Insert copies the password shown and
+   /// closes the view with it as <see cref="Result"/>.
    /// </summary>
-   internal sealed class PasswordGeneratorViewModel : ObservableObject, IThemeRefreshable
+   internal sealed class PasswordGeneratorViewModel : ObservableObject, IDialogViewModel<string>, IActivationAware, ILanguageRefreshable, IThemeRefreshable
    {
       public string Title
       {
@@ -178,7 +179,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       public ICommand CopyCommand { get; }
       public ICommand InsertCommand { get; }
 
-      public event EventHandler? InsertRequested;
+      /// <summary>Raised once, by Insert, after the copy: the host closes the view.</summary>
+      public event EventHandler? CloseRequested;
+
+      /// <summary>
+      /// The password inserted: set by Insert, even when empty, and null when
+      /// the view was closed otherwise. Kept by <see cref="OnClosed"/>.
+      /// </summary>
+      public string? Result { get; private set; }
 
       public PasswordGeneratorViewModel()
       {
@@ -187,11 +195,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          RegenerateCommand = new RelayCommand(GeneratePassword);
          CopyCommand = new RelayCommand(_copy);
-         InsertCommand = new RelayCommand(() =>
-         {
-            _copy();
-            InsertRequested?.Invoke(this, EventArgs.Empty);
-         });
+         InsertCommand = new RelayCommand(_insert);
       }
 
       // Every option change restarts a generation, and each one may wait on the
@@ -253,6 +257,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          _ = Interlocked.Increment(ref _leakCheck);
          _pendingCopy = null;
          GeneratedPassword = string.Empty;
+      }
+
+      /// <summary>Calls <see cref="Close"/>; <see cref="Result"/> is kept.</summary>
+      public void OnClosed()
+         => Close();
+
+      private void _insert()
+      {
+         // The first Insert closes the view: a later one, or one after Close,
+         // must not replace the result or ask to close it again.
+         if (_closed || Result is not null)
+         {
+            return;
+         }
+
+         _copy();
+         Result = GeneratedPassword;
+         CloseRequested?.Invoke(this, EventArgs.Empty);
       }
 
       private void _copy()

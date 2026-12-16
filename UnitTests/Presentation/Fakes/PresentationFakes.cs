@@ -68,11 +68,25 @@ namespace UnitTests.Presentation.Fakes
 
       public string? OpenFileAnswer { get; set; }
 
-      public Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default) => Task.FromResult(OpenFileAnswer);
+      /// <summary>The filter passed to the last <see cref="PickOpenFileAsync"/> call.</summary>
+      public string? LastOpenFilter { get; private set; }
+
+      public Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default)
+      {
+         LastOpenFilter = filter;
+         return Task.FromResult(OpenFileAnswer);
+      }
 
       public string? SaveFileAnswer { get; set; }
 
-      public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default) => Task.FromResult(SaveFileAnswer);
+      /// <summary>The filter passed to the last <see cref="PickSaveFileAsync"/> call.</summary>
+      public string? LastSaveFilter { get; private set; }
+
+      public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default)
+      {
+         LastSaveFilter = filter;
+         return Task.FromResult(SaveFileAnswer);
+      }
 
       public List<object> ShownRequests { get; } = [];
 
