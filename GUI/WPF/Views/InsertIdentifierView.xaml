@@ -26,7 +26,7 @@
                  Style="{StaticResource GhostIconButton}"
                  ToolTip="{loc:Loc Tooltip_Clear}"
                  AutomationProperties.Name="{loc:Loc Tooltip_Clear}"
-                 Click="_clearFilter_Button_Click">
+                 Command="{Binding ClearCommand}">
             <Path Style="{StaticResource IconPath}" Data="{StaticResource Icon.Close}"/>
          </Button>
          <TextBox Name="_identifier_TB"

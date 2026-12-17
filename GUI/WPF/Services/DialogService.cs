@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Views;
 using SharedServices = Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices;
 using IDialogService = Upsilon.Apps.Passkey.GUI.Presentation.Services.IDialogService;
@@ -182,6 +183,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          if (_singletons.TryGetValue(typeof(TWindow), out Window? window))
          {
             _ = _singletons.Remove(typeof(TWindow));
+            window.CloseOwnedWindows();
             window.Close();
          }
       }

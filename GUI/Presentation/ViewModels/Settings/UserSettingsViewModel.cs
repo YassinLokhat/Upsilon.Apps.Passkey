@@ -6,6 +6,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
+using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
@@ -13,15 +14,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
    /// <summary>
    /// User settings and vault lifecycle (create, save with credential change and
    /// rename, delete, import, export). Hosts open it after
-   /// <see cref="ConfirmStoredCredentialsAsync"/> and close it on <see cref="CloseRequested"/>.
+   /// <see cref="ConfirmAccessAsync"/>, close it on <see cref="CloseRequested"/>
+   /// (also raised when the session ends) and call <see cref="OnClosed"/> once it is closed.
    /// </summary>
-   internal sealed class UserSettingsViewModel : ObservableObject, ILanguageRefreshable, IDisposable
+   internal sealed class UserSettingsViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable, IDisposable
    {
+      private readonly IDatabase? _database;
       private bool _disposed;
 
       public UserSettingsViewModel()
       {
-         IUser? user = AppServices.Session.Database?.User;
+         _database = AppServices.Session.Database;
+         IUser? user = _database?.User;
          IsNewUser = user is null;
          Passkeys = new PasskeyListViewModel(user);
 
@@ -40,6 +44,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
 
          _previewing = true;
+
+         if (_database is not null)
+         {
+            if (user is not null)
+            {
+               // Opening the settings counts as activity, and they close with the
+               // session (auto-logout closes the vault directly).
+               user.Shake();
+               _database.DatabaseClosed += _database_DatabaseClosed;
+            }
+
+            // DatabaseClosed is raised after the user is cleared: a vault closed
+            // before the subscription, even before these settings were built
+            // (auto-logout, the session not ended yet), is caught here, and the
+            // settings close rather than offer to create a vault.
+            if (_database.User is null)
+            {
+               _requestClose();
+            }
+         }
       }
 
       // Shows the vault's settings, or a new vault's defaults: when the dialog
@@ -149,10 +173,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       public ICommand ViewActivitiesCommand { get; }
 
       /// <summary>
-      /// Raised before the session ends (credential change, creation, delete) or
-      /// after a plain save; the host closes the settings view synchronously.
+      /// Raised once: before the session ends (credential change, creation,
+      /// delete), after a plain save, or when the session ends while the view is
+      /// open. The host closes the settings view synchronously.
       /// </summary>
       public event EventHandler? CloseRequested;
+
+      /// <summary>Always true: the settings view gives no answer, as the other settings windows.</summary>
+      public bool Result => true;
+
+      /// <summary>
+      /// True once the view model asked to close, also when the session ended
+      /// before the host listened to <see cref="CloseRequested"/>: a host that
+      /// shows the view after that closes it at once.
+      /// </summary>
+      public bool IsCloseRequested { get; private set; }
 
       public bool IsBusy
       {
@@ -395,6 +430,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private static readonly string[] _importExtensions = [".json", ".csv"];
 
       /// <summary>
+      /// The gate before the settings open: true without a session (new user),
+      /// otherwise <see cref="ConfirmStoredCredentialsAsync"/>, and only if the
+      /// confirmed vault is still open and the session's once the prompt is
+      /// answered. A vault closed by auto-logout, before the session ended, is
+      /// refused: its settings would open as a new user's. Hosts run it in their
+      /// <see cref="UserSettingsRequest"/> handler, the one place that opens the
+      /// settings, so no caller can skip it.
+      /// </summary>
+      public static async Task<bool> ConfirmAccessAsync()
+      {
+         if (AppServices.Session.Database is not { } database)
+         {
+            return true;
+         }
+
+         return await ConfirmStoredCredentialsAsync().ConfigureAwait(true) && _isCurrent(database);
+      }
+
+      /// <summary>
       /// Re-type the vault's current username and ordered passkeys. Required
       /// before opening settings on an unlocked vault, changing credentials and deleting.
       /// </summary>
@@ -476,7 +530,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public async Task SaveAsync()
       {
-         if (IsBusy)
+         if (IsBusy || !_canAct)
          {
             return;
          }
@@ -496,9 +550,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             Username = username;
             passkeys = Passkeys.RevealAll();
 
-            if (AppServices.Session.Database is { User: not null } database)
+            if (_database is not null)
             {
-               await _saveExistingAsync(database, username, passkeys).ConfigureAwait(true);
+               await _saveExistingAsync(_database, username, passkeys).ConfigureAwait(true);
             }
             else
             {
@@ -514,7 +568,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public async Task DeleteAsync()
       {
-         if (IsBusy || AppServices.Session.Database?.User is null)
+         if (IsBusy || _database is null || !_canAct)
          {
             return;
          }
@@ -522,16 +576,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          IsBusy = true;
          try
          {
+            // The prompts can outlive the session: once it ended, nothing is deleted.
             if (await _dialogs.ConfirmAsync(Strings.Msg_DeleteUserConfirm1, Strings.Title_ConfirmationRequired).ConfigureAwait(true) != DialogResult.Yes
                || await _dialogs.ConfirmAsync(Strings.Msg_DeleteUserConfirm2, Strings.Title_ConfirmationRequired, DialogButtons.YesNoCancel, DialogIcon.Warning).ConfigureAwait(true) != DialogResult.Yes
-               || !await ConfirmStoredCredentialsAsync().ConfigureAwait(true))
+               || !await ConfirmStoredCredentialsAsync().ConfigureAwait(true)
+               || !_canAct)
             {
                return;
             }
 
             string username = Username;
             Passkeys.ClearSecrets();
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            _requestClose();
 
             bool deleted;
             try
@@ -561,7 +617,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public async Task ImportAsync()
       {
-         if (IsBusy || AppServices.Session.Database is not { User: not null } database)
+         if (IsBusy || _database is not { User: not null } database || !_canAct)
          {
             return;
          }
@@ -583,6 +639,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             ImportExportError imported;
             await using (file.ConfigureAwait(true))
             {
+               // The picker can outlive the session: once it ended, nothing is imported.
+               if (!_canAct)
+               {
+                  return;
+               }
+
                imported = _importExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)
                   ? await database.ImportFromStreamAsync(file.Stream, file.Extension).ConfigureAwait(true)
                   : ImportExportError.ExtensionFileNotSupported;
@@ -613,7 +675,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public async Task ExportAsync(bool json)
       {
-         if (IsBusy || AppServices.Session.Database is not { User: not null } database)
+         if (IsBusy || _database is not { User: not null } database || !_canAct)
          {
             return;
          }
@@ -622,7 +684,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          try
          {
             if (!await _savePendingChangesAsync(database, Strings.Msg_ExportData).ConfigureAwait(true)
-               || await _dialogs.ConfirmAsync(Strings.Msg_ExportPlaintextWarning, Strings.Title_ExportPlaintextWarning, DialogButtons.YesNo, DialogIcon.Warning).ConfigureAwait(true) != DialogResult.Yes)
+               || await _dialogs.ConfirmAsync(Strings.Msg_ExportPlaintextWarning, Strings.Title_ExportPlaintextWarning, DialogButtons.YesNo, DialogIcon.Warning).ConfigureAwait(true) != DialogResult.Yes
+               || !_canAct)
             {
                return;
             }
@@ -640,6 +703,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             ImportExportError exported;
             await using (file.ConfigureAwait(true))
             {
+               // The picker can outlive the session: once it ended, nothing is exported.
+               if (!_canAct)
+               {
+                  return;
+               }
+
                exported = await database.ExportToStreamAsync(file.Stream, extension).ConfigureAwait(true);
             }
 
@@ -683,9 +752,53 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
 
          _disposed = true;
+         _database?.DatabaseClosed -= _database_DatabaseClosed;
          Passkeys.Dispose();
          CloseRequested = null;
       }
+
+      /// <summary>
+      /// Once the view is closed, however it closed: ends the live preview
+      /// (<see cref="EndPreview"/>), then disposes. Idempotent.
+      /// </summary>
+      public void OnClosed()
+      {
+         EndPreview();
+         Dispose();
+      }
+
+      // Raises CloseRequested once. DatabaseClosed is dropped first: the view is
+      // closed before the session the VM ends next reaches the vault window, and
+      // that end does not close it a second time.
+      private void _requestClose()
+      {
+         if (IsCloseRequested || _disposed)
+         {
+            return;
+         }
+
+         IsCloseRequested = true;
+         _database?.DatabaseClosed -= _database_DatabaseClosed;
+         CloseRequested?.Invoke(this, EventArgs.Empty);
+      }
+
+      // Raised on the closing thread (the session timer on auto-logout).
+      private void _database_DatabaseClosed(object? sender, LogoutEventArgs e)
+         => UiThread.Post(_requestClose);
+
+      // The vault is still open and still the session's. DatabaseClosed reaches
+      // _requestClose through the UI queue, and prompts can outlive the session:
+      // actions check this again once their prompts are answered.
+      private static bool _isCurrent(IDatabase database)
+         => ReferenceEquals(AppServices.Session.Database, database) && database.User is not null;
+
+      // The settings act only on the session they opened on: their vault, still
+      // open, or no session at all for a new user; never once they asked to
+      // close or were closed.
+      private bool _canAct
+         => !_disposed
+            && !IsCloseRequested
+            && (_database is null ? AppServices.Session.Database is null : _isCurrent(_database));
 
       private async Task _createAsync(string username, string[] passkeys)
       {
@@ -762,12 +875,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          if (!await _applyAndSaveAsync(database, username, passkeys).ConfigureAwait(true))
          {
+            // The new vault keeps its first settings, and never stays open
+            // behind the login window.
+            if (ReferenceEquals(AppServices.Session.Database, database))
+            {
+               AppServices.Session.EndSession();
+            }
+
             return;
          }
 
          Passkeys.ClearSecrets();
          await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserCreated), username), Strings.Title_Success).ConfigureAwait(true);
-         CloseRequested?.Invoke(this, EventArgs.Empty);
+         _requestClose();
          AppServices.Session.EndSession();
       }
 
@@ -794,9 +914,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             && oldFileName != newFileName
             && string.Equals(Path.GetFileName(database.DatabaseFile), oldFileName, StringComparison.OrdinalIgnoreCase);
 
+         // The prompts can outlive the session: once it ended, nothing changes.
          if (credentialsChanged
             && (!await ConfirmStoredCredentialsAsync().ConfigureAwait(true)
-               || !await _dialogs.ShowAsync(new ConfirmCredentialsRequest([username, .. passkeys], IsNew: true)).ConfigureAwait(true)))
+               || !await _dialogs.ShowAsync(new ConfirmCredentialsRequest([username, .. passkeys], IsNew: true)).ConfigureAwait(true)
+               || !_canAct))
          {
             return;
          }
@@ -818,13 +940,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          if (!credentialsChanged)
          {
             await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserUpdated), username), Strings.Title_Success).ConfigureAwait(true);
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            _requestClose();
             return;
          }
 
          Passkeys.ClearSecrets();
          await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_CredentialsUpdated), username), Strings.Title_Success).ConfigureAwait(true);
-         CloseRequested?.Invoke(this, EventArgs.Empty);
+         _requestClose();
 
          if (!rename)
          {
@@ -851,6 +973,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          if (alertsToNotify.Count == 0)
          {
             await _dialogs.WarnAsync(Strings.Msg_NoAlertsToNotify, Strings.Title_NoAlertsToNotify).ConfigureAwait(true);
+
+            // The warning can outlive the session: once it ended, nothing is saved.
+            if (!_isCurrent(database))
+            {
+               return false;
+            }
          }
 
          string oldUsername = user.Username;
@@ -922,7 +1050,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return true;
          }
 
-         if (await _dialogs.ConfirmAsync(Strings.Msg_SaveBeforeContinue, title, DialogButtons.OKCancel, DialogIcon.None).ConfigureAwait(true) != DialogResult.OK)
+         // The prompt can outlive the session: once it ended, nothing is saved.
+         if (await _dialogs.ConfirmAsync(Strings.Msg_SaveBeforeContinue, title, DialogButtons.OKCancel, DialogIcon.None).ConfigureAwait(true) != DialogResult.OK
+            || !_isCurrent(database))
          {
             return false;
          }

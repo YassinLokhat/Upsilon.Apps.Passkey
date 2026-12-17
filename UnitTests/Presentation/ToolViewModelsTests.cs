@@ -90,6 +90,52 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public void InsertIdentifier_StartsOnTheIdentifierType_OrOnAll()
+      {
+         InsertIdentifierViewModel none = new([], null);
+         none.Type.Should().Be(InsertIdentifierViewModel.AllIdentifierType);
+         none.SelectedTypeChoice.Should().BeSameAs(none.TypeChoices[0]);
+
+         new InsertIdentifierViewModel([], new Identifier((IdentifierType)200, "x")).Type
+            .Should().Be(InsertIdentifierViewModel.AllIdentifierType, "an unknown type is not a choice");
+
+         InsertIdentifierViewModel vm = new([], new Identifier(IdentifierType.Email, "a@x.io"));
+         vm.Type.Should().Be(IdentifierType.Email);
+         vm.SelectedTypeChoice.Type.Should().Be(IdentifierType.Email);
+
+         List<string?> changed = [];
+         vm.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+         vm.SelectedTypeChoice = vm.TypeChoices.First(c => c.Type == IdentifierType.PhoneNumber);
+         vm.Type.Should().Be(IdentifierType.PhoneNumber);
+         changed.Should().Contain([nameof(vm.Type), nameof(vm.SelectedTypeChoice)]);
+
+         vm.SelectedTypeChoice = null!;
+         vm.Type.Should().Be(IdentifierType.PhoneNumber, "a picker that loses its selection changes nothing");
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_WithAll_TakesTheKnownOrDetectedType_NeverAll()
+      {
+         IIdentifier[] known =
+         [
+            new Identifier(IdentifierType.Username, "bob@x.io"),
+            new Identifier(InsertIdentifierViewModel.AllIdentifierType, "+33600000000"),
+         ];
+         InsertIdentifierViewModel vm = new(known, null) { Identifier = "  bob@x.io  " };
+
+         vm.ToIdentifier().Should().Be(new Identifier(IdentifierType.Username, "bob@x.io"), "a known identifier keeps its type");
+
+         vm.Identifier = "carol@x.io";
+         vm.ToIdentifier().Type.Should().Be(IdentifierType.Email);
+
+         vm.Identifier = "+33600000000";
+         vm.ToIdentifier().Type.Should().Be(IdentifierType.PhoneNumber, "a value stored as All takes the detected type");
+
+         vm.Identifier = "BOB@X.IO";
+         vm.ToIdentifier().Type.Should().Be(IdentifierType.Email, "a known value matches with the same case only");
+      }
+
+      [TestMethod]
       public void PasswordGenerator_Close_ClearsSecret_AndDropsLateResults()
       {
          PasswordGeneratorViewModel vm = new() { CheckIfLeaked = false };

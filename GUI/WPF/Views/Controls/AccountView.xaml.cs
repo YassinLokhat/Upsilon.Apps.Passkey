@@ -312,7 +312,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          }
       }
 
-      private void _identifier_TextBox_KeyUp(object sender, KeyEventArgs e)
+      private async void _identifier_TextBox_KeyUp(object sender, KeyEventArgs e)
       {
          if (this.GetIsBusy()
             || e.Key is not Key.Enter
@@ -322,7 +322,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         Views.InsertIdentifierView.ShowInsertIdentifierView(viewModel);
+         // Awaited: a failure surfaces on the dispatcher, as in the other views.
+         await AccountViewModel.EditIdentifierAsync(viewModel).ConfigureAwait(true);
       }
    }
 }

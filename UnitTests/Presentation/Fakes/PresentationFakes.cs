@@ -18,6 +18,32 @@ namespace UnitTests.Presentation.Fakes
       public bool CheckAccess() => OnUiThread;
    }
 
+   /// <summary>
+   /// A UI thread busy elsewhere: posted calls wait in a queue until
+   /// <see cref="RunPending"/>, and callers are "not on the UI thread".
+   /// </summary>
+   internal sealed class QueuedUiDispatcher : IUiDispatcher
+   {
+      private readonly Queue<Action> _pending = new();
+
+      public void Post(Action action) => _pending.Enqueue(action);
+
+      public void Send(Action action) => action();
+
+      public T Send<T>(Func<T> func) => func();
+
+      public bool CheckAccess() => false;
+
+      /// <summary>Runs the queued calls in order, those they post included.</summary>
+      public void RunPending()
+      {
+         while (_pending.TryDequeue(out Action? action))
+         {
+            action();
+         }
+      }
+   }
+
    internal sealed class FakeDialogService : IDialogService
    {
       public DialogResult ConfirmAnswer { get; set; } = DialogResult.Cancel;
@@ -48,9 +74,13 @@ namespace UnitTests.Presentation.Fakes
 
       public List<string> Warnings { get; } = [];
 
+      /// <summary>Runs inside <see cref="WarnAsync"/>, while the warning would be shown.</summary>
+      public Action? Warning { get; set; }
+
       public Task WarnAsync(string text, string title, CancellationToken cancellationToken = default)
       {
          Warnings.Add(text);
+         Warning?.Invoke();
          return Task.CompletedTask;
       }
 
@@ -66,6 +96,12 @@ namespace UnitTests.Presentation.Fakes
 
       public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default) => Task.FromResult(BrowseFolderAnswer);
 
+      /// <summary>
+      /// Runs inside <see cref="PickOpenFileAsync"/> and <see cref="PickSaveFileAsync"/>,
+      /// while the picker would be open.
+      /// </summary>
+      public Action? Picking { get; set; }
+
       public string? OpenFileAnswer { get; set; }
 
       /// <summary>The filter passed to the last <see cref="PickOpenFileAsync"/> call.</summary>
@@ -74,6 +110,7 @@ namespace UnitTests.Presentation.Fakes
       public Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default)
       {
          LastOpenFilter = filter;
+         Picking?.Invoke();
          return Task.FromResult(OpenFileAnswer);
       }
 
@@ -85,10 +122,17 @@ namespace UnitTests.Presentation.Fakes
       public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default)
       {
          LastSaveFilter = filter;
+         Picking?.Invoke();
          return Task.FromResult(SaveFileAnswer);
       }
 
       public List<object> ShownRequests { get; } = [];
+
+      /// <summary>
+      /// Runs inside <see cref="ShowAsync"/> with the request, while the view
+      /// would be open, before its result is returned.
+      /// </summary>
+      public Action<object>? Showing { get; set; }
 
       /// <summary>Result returned for the next requests, keyed by request type.</summary>
       public Dictionary<Type, object?> ViewResults { get; } = [];
@@ -96,7 +140,38 @@ namespace UnitTests.Presentation.Fakes
       public Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default)
       {
          ShownRequests.Add(request);
+         Showing?.Invoke(request);
          return Task.FromResult(ViewResults.TryGetValue(request.GetType(), out object? result) ? (TResult?)result : default);
+      }
+   }
+
+   /// <summary>Secret input control (PasswordBox, Entry) that counts what reads, writes and clears it.</summary>
+   internal sealed class FakeSecretInput : ISecretInput
+   {
+      public string Value { get; set; } = string.Empty;
+
+      public int ReadCount { get; private set; }
+
+      public int WriteCount { get; private set; }
+
+      public int ClearCount { get; private set; }
+
+      public string Read()
+      {
+         ReadCount++;
+         return Value;
+      }
+
+      public void Write(string secret)
+      {
+         WriteCount++;
+         Value = secret;
+      }
+
+      public void Clear()
+      {
+         ClearCount++;
+         Value = string.Empty;
       }
    }
 

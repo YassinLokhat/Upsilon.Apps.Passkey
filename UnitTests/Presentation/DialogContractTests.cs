@@ -1,6 +1,7 @@
 using FluentAssertions;
 using System.Windows.Input;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -267,6 +268,61 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public void InsertIdentifier_Submit_PicksTheFirstListedIdentifier_OrAcceptsTheText()
+      {
+         IIdentifier[] known =
+         [
+            new Identifier(IdentifierType.Email, "alice@x.io"),
+            new Identifier(IdentifierType.Username, "alice"),
+         ];
+         InsertIdentifierViewModel listed = new(known, null) { Identifier = "ALI" };
+         int closes = 0;
+         listed.CloseRequested += (s, e) => closes++;
+
+         listed.Submit();
+
+         _ = closes.Should().Be(1);
+         _ = listed.Result.Should().Be(new Identifier(IdentifierType.Email, "alice@x.io"));
+
+         InsertIdentifierViewModel typed = new(known, null) { Identifier = "  zed  " };
+         _ = typed.Identifiers.Should().BeEmpty();
+
+         typed.Submit();
+
+         _ = typed.Result.Should().Be(new Identifier(IdentifierType.Username, "zed"));
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_Cancel_EmptiesTheText_ThenDismisses()
+      {
+         InsertIdentifierViewModel vm = new([], new Identifier(IdentifierType.Username, "alice"));
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         vm.Cancel();
+         _ = closes.Should().Be(0);
+         _ = vm.Identifier.Should().BeEmpty();
+
+         vm.Cancel();
+         _ = closes.Should().Be(1);
+         _ = vm.Result.Should().BeNull();
+      }
+
+      [TestMethod]
+      public void InsertIdentifier_Pick_AcceptsTheListedValue_AndClearEmptiesTheText()
+      {
+         InsertIdentifierViewModel vm = new([new Identifier(IdentifierType.Email, "a@x.io")], new Identifier(IdentifierType.Email, "typed"));
+         _ = vm.Identifiers.Should().BeEmpty();
+
+         vm.ClearCommand.Execute(null);
+         _ = vm.Identifier.Should().BeEmpty();
+         _ = vm.Identifiers.Should().Equal("a@x.io");
+
+         vm.Pick("a@x.io");
+         _ = vm.Result.Should().Be(new Identifier(IdentifierType.Email, "a@x.io"));
+      }
+
+      [TestMethod]
       public void AppSettings_Save_AsksToClose_AndOnClosedDropsTheHostHandlers()
       {
          MemorySettingsStore store = new();
@@ -400,6 +456,28 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public async Task IssueAlerts_OpenSettings_AskToCloseOnceTheSettingsAreClosed()
+      {
+         using PasskeyQualityAlertViewModel passkeys = new();
+         using SecuritySettingsAlertViewModel settings = new();
+
+         await _assertOpensThenCloses(passkeys, passkeys.OpenUserSettingsCommand, typeof(UserSettingsRequest));
+         await _assertOpensThenCloses(passkeys, passkeys.OpenAppSettingsCommand, typeof(AppSettingsRequest));
+         await _assertOpensThenCloses(settings, settings.OpenUserSettingsCommand, typeof(UserSettingsRequest));
+         await _assertOpensThenCloses(settings, settings.OpenAppSettingsCommand, typeof(AppSettingsRequest));
+      }
+
+      [TestMethod]
+      public async Task IssueAlerts_ClosedWhileTheSettingsAreOpen_NeverAskToClose()
+      {
+         using PasskeyQualityAlertViewModel passkeys = new();
+         using SecuritySettingsAlertViewModel settings = new();
+
+         await _assertClosedWhileOpen(passkeys, passkeys.OpenUserSettingsCommand);
+         await _assertClosedWhileOpen(settings, settings.OpenAppSettingsCommand);
+      }
+
+      [TestMethod]
       public void ConfirmCredentialsRequest_ToString_ShowsNoCredential()
       {
          ConfirmCredentialsRequest request = new(["alice", "pass-1"], IsNew: true);
@@ -421,6 +499,39 @@ namespace UnitTests.Presentation
 
          _ = closes.Should().Be(1, "OnClosed disposes the ViewModel");
          _ = dialog.Result.Should().BeTrue();
+      }
+
+      // The settings open first; the alert asks to close once they are closed.
+      private static async Task _assertOpensThenCloses(IDialogViewModel<bool> dialog, ICommand open, Type request)
+      {
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         int closes = 0;
+         void onClose(object? sender, EventArgs e) => closes++;
+         dialog.CloseRequested += onClose;
+         dialogs.Showing = _ => closes.Should().Be(0, "the alert stays open while the settings are");
+
+         await ((AsyncRelayCommand)open).ExecuteAsync(null);
+
+         dialog.CloseRequested -= onClose;
+         dialogs.Showing = null;
+         _ = dialogs.ShownRequests[^1].Should().BeOfType(request);
+         _ = closes.Should().Be(1);
+      }
+
+      // The session ends while the settings are open: the host closes the alert,
+      // which then asks nothing more.
+      private static async Task _assertClosedWhileOpen(IDialogViewModel<bool> dialog, ICommand open)
+      {
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         int closes = 0;
+         dialog.CloseRequested += (s, e) => closes++;
+         dialogs.Showing = _ => dialog.OnClosed();
+
+         await ((AsyncRelayCommand)open).ExecuteAsync(null);
+
+         dialogs.Showing = null;
+         _ = dialogs.ShownRequests.Should().NotBeEmpty();
+         _ = closes.Should().Be(0);
       }
 
       /// <summary>Answers every generation at once with the same password; nothing is leaked.</summary>

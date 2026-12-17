@@ -1,13 +1,18 @@
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
    /// Filters known identifiers (prefix matches first, then substring) for the
-   /// insert dialog, which closes on <see cref="Accept"/> or <see cref="Dismiss"/>.
+   /// insert dialog and handles its keys: Enter (<see cref="Submit"/>), Escape
+   /// (<see cref="Cancel"/>) and a pick in the list (<see cref="Pick"/>). The
+   /// dialog closes on <see cref="Accept"/> or <see cref="Dismiss"/>.
    /// </summary>
    internal sealed class InsertIdentifierViewModel : ObservableObject, IDialogViewModel<IIdentifier>
    {
@@ -19,6 +24,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       public ObservableCollection<string> Identifiers { get; } = [];
 
+      /// <summary>
+      /// Type of the identifier, which also filters <see cref="Identifiers"/>.
+      /// <see cref="AllIdentifierType"/> lists every type; <see cref="ToIdentifier"/>
+      /// then resolves it to a real type.
+      /// </summary>
       public IdentifierType Type
       {
          get;
@@ -26,10 +36,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          {
             if (SetProperty(ref field, value))
             {
+               OnPropertyChanged(nameof(SelectedTypeChoice));
                _refreshIdentifiers();
             }
          }
       }
+
+      /// <summary>The type choices, All included, as glyphs.</summary>
+      public IReadOnlyList<IdentifierTypeChoice> TypeChoices { get; } = IdentifierViewModel.FilterTypeChoices;
+
+      /// <summary><see cref="Type"/> as an item of <see cref="TypeChoices"/>, for pickers without a value path.</summary>
+      public IdentifierTypeChoice SelectedTypeChoice
+      {
+         get => TypeChoices.FirstOrDefault(c => c.Type == Type) ?? TypeChoices[0];
+         set
+         {
+            if (value is not null)
+            {
+               Type = value.Type;
+            }
+         }
+      }
+
+      /// <summary>Empties the typed text.</summary>
+      public ICommand ClearCommand { get; }
 
       public string Identifier
       {
@@ -45,11 +75,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          }
       } = string.Empty;
 
+      /// <summary>
+      /// Starts on the type of <paramref name="identifier"/>, or on All when
+      /// there is none or its type is unknown.
+      /// </summary>
       public InsertIdentifierViewModel(IEnumerable<IIdentifier> identifiers, IIdentifier? identifier)
       {
          _identifiers = [.. identifiers ?? []];
          Identifier = identifier?.Value ?? string.Empty;
-         Type = identifier?.Type ?? IdentifierType.Username;
+         Type = identifier is not null && Enum.IsDefined(identifier.Type) ? identifier.Type : AllIdentifierType;
+         ClearCommand = new RelayCommand(() => Identifier = string.Empty);
          _refreshIdentifiers();
       }
 
@@ -62,7 +97,50 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       /// </summary>
       public IIdentifier? Result { get; private set; }
 
-      public IIdentifier ToIdentifier() => new Identifier(Type, Identifier.Trim());
+      /// <summary>
+      /// The typed identifier, never of type <see cref="AllIdentifierType"/>: with
+      /// All, it takes the type of a known identifier with the same value, else
+      /// the type <see cref="IdentifierTypeDetector"/> finds.
+      /// </summary>
+      public IIdentifier ToIdentifier()
+      {
+         string value = Identifier.Trim();
+         return new Identifier(Enum.IsDefined(Type) ? Type : _knownOrDetectedType(value), value);
+      }
+
+      /// <summary>
+      /// Enter: picks the first listed identifier, or accepts the typed text when
+      /// the list is empty.
+      /// </summary>
+      public void Submit()
+      {
+         if (Identifiers.Count != 0)
+         {
+            Pick(Identifiers[0]);
+         }
+         else
+         {
+            Accept();
+         }
+      }
+
+      /// <summary>Escape: dismisses the view when the text is already empty, and empties it.</summary>
+      public void Cancel()
+      {
+         if (Identifier.Length == 0)
+         {
+            Dismiss();
+         }
+
+         Identifier = string.Empty;
+      }
+
+      /// <summary>Takes <paramref name="identifier"/> from the list and accepts it.</summary>
+      public void Pick(string identifier)
+      {
+         Identifier = identifier;
+         Accept();
+      }
 
       /// <summary>
       /// Chooses <see cref="ToIdentifier"/> and closes the view. Only the first
@@ -114,5 +192,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       private bool _typeMatches(IdentifierType type)
          => Type == AllIdentifierType || Type == type;
+
+      private IdentifierType _knownOrDetectedType(string value)
+         => _identifiers.FirstOrDefault(x => Enum.IsDefined(x.Type) && string.Equals(x.Value, value, StringComparison.Ordinal))?.Type
+            ?? IdentifierTypeDetector.Detect(value);
    }
 }

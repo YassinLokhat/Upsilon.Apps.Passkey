@@ -1,14 +1,11 @@
-﻿using static Upsilon.Apps.Passkey.GUI.Presentation.Helper.IItemHelper;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
-using Upsilon.Apps.Passkey.Interfaces.Models;
 
 using AppServices = Upsilon.Apps.Passkey.GUI.WPF.Services.AppServices;
 
@@ -20,41 +17,29 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
    internal sealed partial class UserSettingsView : Window, IThemeAware, ILanguageAware, IDisposable
    {
       private readonly UserSettingsViewModel _viewModel;
-      private readonly IDatabase? _database;
       private bool _isClosing;
-
-      private static ISessionService _session => AppServices.Session;
 
       public UserSettingsView()
       {
          InitializeComponent();
-
-         _database = _session.Database;
-         bool hasUser = _database?.User is not null;
-
-         _deleteUser_MI.Visibility
-            = _import_MI.Visibility
-            = _export_MI.Visibility
-            = _viewActivities_MI.Visibility
-            = hasUser ? Visibility.Visible : Visibility.Collapsed;
 
          DataContext = _viewModel = new UserSettingsViewModel();
          _viewModel.CloseRequested += _viewModel_CloseRequested;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
          _passwordsContainer.Bind(_viewModel.Passkeys);
 
-         if (_database?.User is not null)
-         {
-            _database.User.Shake();
-            _database.DatabaseClosed += _database_DatabaseClosed;
-         }
+         _deleteUser_MI.Visibility
+            = _import_MI.Visibility
+            = _export_MI.Visibility
+            = _viewActivities_MI.Visibility
+            = _viewModel.IsNewUser ? Visibility.Collapsed : Visibility.Visible;
 
          // The binding already shows the username: select it so typing replaces
          // it (assigning SelectedText would insert a second copy at the caret).
          _username_TB.SelectAll();
          _ = _username_TB.Focus();
 
-         Loaded += (s, e) => this.PostLoadSetup();
+         Loaded += _window_Loaded;
          Closed += _window_Closed;
       }
 
@@ -64,10 +49,14 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       public void OnThemeChanged()
          => _viewModel.OnThemeChanged();
 
+      /// <summary>
+      /// The <c>UserSettingsRequest</c> handler: runs the access gate
+      /// (<see cref="UserSettingsViewModel.ConfirmAccessAsync"/>), then shows the
+      /// settings as an owned modal.
+      /// </summary>
       public static async Task ShowUserSettingsAsync()
       {
-         if (_session.Database?.User is not null
-            && !await UserSettingsViewModel.ConfirmStoredCredentialsAsync().ConfigureAwait(true))
+         if (!await UserSettingsViewModel.ConfirmAccessAsync().ConfigureAwait(true))
          {
             return;
          }
@@ -76,7 +65,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _ = AppServices.Dialogs.ShowDialog(view);
       }
 
-      public static void ShowUserSettings() => _ = ShowUserSettingsAsync();
+      // Awaited: a failure surfaces on the dispatcher, as in the other views.
+      public static async void ShowUserSettings() => await ShowUserSettingsAsync().ConfigureAwait(true);
 
       private void _viewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
       {
@@ -86,12 +76,22 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
+      private void _window_Loaded(object? sender, RoutedEventArgs e)
+      {
+         this.PostLoadSetup();
+
+         // The session ended before this view listened to CloseRequested.
+         if (_viewModel.IsCloseRequested)
+         {
+            _viewModel_CloseRequested(this, EventArgs.Empty);
+         }
+      }
+
       private void _viewModel_CloseRequested(object? sender, EventArgs e)
       {
-         // Close before the session ends so DatabaseClosed reaches UserServicesView
-         // without this modal still open on top.
-         _database?.DatabaseClosed -= _database_DatabaseClosed;
-
+         // Synchronous: after a credential change or a delete, the view model
+         // ends the session right after, and DatabaseClosed must reach
+         // UserServicesView without this modal on top.
          if (!_isClosing && IsLoaded)
          {
             DialogResult = true;
@@ -101,20 +101,16 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private void _window_Closed(object? sender, EventArgs e)
       {
          _isClosing = true;
-         _database?.DatabaseClosed -= _database_DatabaseClosed;
          _viewModel.CloseRequested -= _viewModel_CloseRequested;
          _viewModel.PropertyChanged -= _viewModel_PropertyChanged;
          _passwordsContainer.Unbind();
 
-         // Live preview of theme / language / alerts: kept when saved, reverted otherwise.
-         _viewModel.EndPreview();
-         _viewModel.Dispose();
+         // Live preview of theme / language / alerts: kept when saved, reverted
+         // otherwise. Then disposes the view model.
+         _viewModel.OnClosed();
       }
 
       public void Dispose() => _viewModel.Dispose();
-
-      private void _database_DatabaseClosed(object? sender, Interfaces.Events.LogoutEventArgs e)
-          => this.DatabaseClosed(_isClosing);
 
       private void _value_TextBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
          => NumericTextBoxHelper.PreviewTextInput(sender, e);

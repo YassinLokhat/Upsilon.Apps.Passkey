@@ -123,6 +123,55 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * A new vault with no alert to notify is created after the warning, and
+       * the session it opened ends with the dialog. When its settings are not
+       * saved (here, the vault closed during the warning), the new vault never
+       * stays open behind the login window either.
+      */
+      public async Task NewUser_WithoutAlertsToNotify_IsWarned_AndNeverLeftOpen(bool closedDuringWarning)
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string configured = Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory());
+         FakeDialogService dialogs = new() { ConfirmAnswer = DialogResult.Yes };
+         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         if (closedDuringWarning)
+         {
+            dialogs.Warning = () => AppServices.Session.Database!.Close();
+         }
+
+         AppServices.Ui = new InlineUiDispatcher();
+         AppServices.Clipboard = new FakeClipboardService();
+         AppServices.PasswordFactory = UnitTestsHelper.FastPasswordFactory;
+         AppServices.Dialogs = dialogs;
+         AppServices.Paths = new FakeAppPaths(Path.GetFullPath(Path.Join(UnitTestsHelper.ComputeTestDirectory(), "host-default")));
+         AppServices.VaultSources = new PathVaultSourceFactory();
+         FakeSettingsStore store = new();
+         store.Current.DefaultDatabaseDirectory = configured;
+         AppServices.Settings = store;
+
+         string username = UnitTestsHelper.GetUsername();
+         using (UserSettingsViewModel vm = new() { Username = username })
+         {
+            vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
+            vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
+            vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
+            vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+            await vm.SaveAsync();
+         }
+
+         dialogs.Warnings.Should().ContainSingle().Which.Should().Be(Strings.Msg_NoAlertsToNotify);
+         dialogs.LastError.Should().BeNull();
+         dialogs.Infos.Should().HaveCount(closedDuringWarning ? 0 : 1, "only a saved vault is announced");
+         File.Exists(Path.Join(configured, AppServices.Cryptography.GetHash(username) + ".pku")).Should().BeTrue("creating writes the vault before its settings");
+         AppServices.Session.Database.Should().BeNull("the new vault never stays open behind the login window");
+
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
       /*
        * Document hosts (Android SAF) only write back what they checked out, so
        * the created document is checked out before Core writes the new vault.
@@ -361,6 +410,27 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      public void UserSettings_OnClosed_EndsThePreview_ThenDisposes()
+      {
+         _ = _startSession(out IDatabase database);
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+         using UserSettingsViewModel vm = new();
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+         vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.PinkCode);
+
+         vm.OnClosed();
+         vm.OnClosed();
+
+         theme.Accents.Should().Equal([AccentPreferences.PinkCode, AccentPreferences.DefaultCode], "closing reverts the unsaved preview, once");
+
+         database.Close();
+         closes.Should().Be(0, "a disposed editor no longer follows the session");
+         vm.IsCloseRequested.Should().BeFalse();
+      }
+
+      [TestMethod]
       public async Task UserSettings_Save_KeepsAnEmptyAppearanceUntilAnotherIsPicked()
       {
          _ = _startSession(out IDatabase database);
@@ -520,17 +590,6 @@ namespace UnitTests.Presentation
          public event EventHandler? EnteredBackground { add { } remove { } }
 
          public event EventHandler? Resumed { add { } remove { } }
-      }
-
-      private sealed class FakeSecretInput : ISecretInput
-      {
-         public string Value { get; set; } = string.Empty;
-
-         public string Read() => Value;
-
-         public void Write(string secret) => Value = secret;
-
-         public void Clear() => Value = string.Empty;
       }
 
       private sealed class FakeFileExchange : IFileExchange

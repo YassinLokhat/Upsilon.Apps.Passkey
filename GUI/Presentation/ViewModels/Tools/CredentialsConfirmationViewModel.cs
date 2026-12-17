@@ -3,9 +3,26 @@ using System.Security.Cryptography;
 using System.Text;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
+   /// <summary>What the credentials prompt does after a factor is submitted.</summary>
+   internal enum CredentialEntryStep
+   {
+      /// <summary>Nothing was taken (blank input, or the sequence already completed): the input stays.</summary>
+      Ignored,
+
+      /// <summary>
+      /// The factor was taken, right or wrong alike, so the prompt gives no hint
+      /// about which factor was wrong: the host clears the inputs and asks for the next one.
+      /// </summary>
+      Next,
+
+      /// <summary>The last factor matched: <see cref="CredentialsConfirmationViewModel.CloseRequested"/> was raised.</summary>
+      Completed,
+   }
+
    /// <summary>
    /// Progressive credential re-entry for create / update / delete / open User Settings.
    /// Mistakes intentionally poison the in-dialog sequence until Escape resets it
@@ -110,6 +127,39 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          => ReleaseExpectedCredentials();
 
       /// <summary>
+      /// Submits the typed username (Enter): blank input is <see cref="CredentialEntryStep.Ignored"/>.
+      /// See <see cref="ValidateCredentials"/>.
+      /// </summary>
+      public CredentialEntryStep SubmitUsername(string? username)
+         => Result || string.IsNullOrWhiteSpace(username)
+            ? CredentialEntryStep.Ignored
+            : _step(ValidateCredentials(username));
+
+      /// <summary>
+      /// Submits the typed passkey (Enter): reads <paramref name="input"/> once,
+      /// ignores an empty one, and clears the input before validating, so the
+      /// secret leaves the control whatever the outcome. See <see cref="ValidateCredentials"/>.
+      /// </summary>
+      public CredentialEntryStep SubmitPasskey(ISecretInput input)
+      {
+         ArgumentNullException.ThrowIfNull(input);
+
+         if (Result)
+         {
+            return CredentialEntryStep.Ignored;
+         }
+
+         string passkey = input.Read();
+         if (passkey.Length == 0)
+         {
+            return CredentialEntryStep.Ignored;
+         }
+
+         input.Clear();
+         return _step(ValidateCredentials(passkey));
+      }
+
+      /// <summary>
       /// Accepts the next typed factor. A mismatch poisons until Escape; typed factors are not retained.
       /// Feedback is identical for a right or wrong factor until the last one, which sets
       /// <see cref="Result"/> and raises <see cref="CloseRequested"/> before this returns <c>true</c>.
@@ -161,6 +211,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       private string _title()
          => _isNew ? Strings.Title_NewCredentialsConfirmation : Strings.Title_ActualCredentialsConfirmation;
+
+      private static CredentialEntryStep _step(bool completed)
+         => completed ? CredentialEntryStep.Completed : CredentialEntryStep.Next;
 
       private static byte[] _digest(byte[] key, string value)
       {

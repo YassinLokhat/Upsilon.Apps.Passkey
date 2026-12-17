@@ -391,7 +391,9 @@ login:
   progressive login: a mistype **intentionally poisons** the in-dialog sequence
   until Escape resets it (later correct
   factors cannot recover it — not a UX defect). Closing the dialog cancels the
-  action. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
+  action, and the prompt closes when the session ends (auto-logout), which
+  cancels it too; User settings act only on the vault they opened on, so an
+  answer given after the session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
   (BSTR wiped) like login. Typed factors are not
   retained in the ViewModel. This is a
   **host-side intentionality / anti-mistype control**, not a cryptographic

@@ -22,37 +22,33 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
          private set => SetProperty(ref field, value);
       }
 
+      /// <summary>
+      /// Opens the user settings (<see cref="UserSettingsRequest"/>, behind the
+      /// host's credentials gate), then closes this view once they are closed.
+      /// </summary>
       public ICommand OpenUserSettingsCommand { get; }
+
+      /// <summary>
+      /// Opens the application settings (<see cref="AppSettingsRequest"/>), then
+      /// closes this view once they are closed.
+      /// </summary>
       public ICommand OpenAppSettingsCommand { get; }
+
       public ICommand OkCommand { get; }
 
       /// <summary>
-      /// Raised by Ok, and right after <see cref="OpenUserSettingsRequested"/> or
-      /// <see cref="OpenAppSettingsRequested"/>: the host closes the view.
+      /// Raised by Ok, and once the settings opened by <see cref="OpenUserSettingsCommand"/>
+      /// or <see cref="OpenAppSettingsCommand"/> are closed: the host closes the view.
       /// </summary>
       public event EventHandler? CloseRequested;
 
       /// <summary>Always <c>true</c>: the view was shown.</summary>
       public bool Result => true;
 
-      /// <summary>Host opens the user settings view; raised before <see cref="CloseRequested"/>.</summary>
-      public event EventHandler? OpenUserSettingsRequested;
-
-      /// <summary>Host opens the application settings view; raised before <see cref="CloseRequested"/>.</summary>
-      public event EventHandler? OpenAppSettingsRequested;
-
       public PasskeyQualityAlertViewModel()
       {
-         OpenUserSettingsCommand = new RelayCommand(() =>
-         {
-            OpenUserSettingsRequested?.Invoke(this, EventArgs.Empty);
-            CloseRequested?.Invoke(this, EventArgs.Empty);
-         });
-         OpenAppSettingsCommand = new RelayCommand(() =>
-         {
-            OpenAppSettingsRequested?.Invoke(this, EventArgs.Empty);
-            CloseRequested?.Invoke(this, EventArgs.Empty);
-         });
+         OpenUserSettingsCommand = new AsyncRelayCommand(() => _openSettingsAsync(new UserSettingsRequest()));
+         OpenAppSettingsCommand = new AsyncRelayCommand(() => _openSettingsAsync(new AppSettingsRequest()));
          OkCommand = new RelayCommand(() => CloseRequested?.Invoke(this, EventArgs.Empty));
 
          AppServices.Session.Alerts.NotifiedAlertsChanged += _alerts_NotifiedAlertsChanged;
@@ -66,8 +62,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       {
          AppServices.Session.Alerts.NotifiedAlertsChanged -= _alerts_NotifiedAlertsChanged;
          CloseRequested = null;
-         OpenUserSettingsRequested = null;
-         OpenAppSettingsRequested = null;
       }
 
       /// <summary>Nothing to apply: the view lists every passkey quality issue.</summary>
@@ -77,6 +71,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts
       /// <summary>Calls <see cref="Dispose"/>.</summary>
       public void OnClosed()
          => Dispose();
+
+      // Closed while the settings were open (the session ended): Dispose dropped
+      // the handlers, so the view is not closed a second time.
+      private async Task _openSettingsAsync(IViewRequest<bool> request)
+      {
+         _ = await _dialogs.ShowAsync(request).ConfigureAwait(true);
+         CloseRequested?.Invoke(this, EventArgs.Empty);
+      }
+
+      private static IDialogService _dialogs
+         => AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
 
       private void _alerts_NotifiedAlertsChanged(object? sender, EventArgs e)
          => UiThread.Post(() => _reloadIssues(alsoTitle: false));
