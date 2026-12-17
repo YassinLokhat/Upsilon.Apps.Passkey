@@ -1,6 +1,7 @@
 using System.Windows;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
@@ -25,18 +26,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          Loaded += (_, _) => this.PostLoadSetup();
          Closed += (_, _) => Dispose();
 
-         switch (viewModel)
+         // Ok, or the settings its buttons open are closed (the view model opens them).
+         if (viewModel is IDialogViewModel<bool> dialog)
          {
-            case PasskeyQualityAlertViewModel passkey:
-               passkey.OpenUserSettingsRequested += (_, _) => UserSettingsView.ShowUserSettings();
-               passkey.OpenAppSettingsRequested += (_, _) => AppSettingsView.ShowAppSettings();
-               passkey.CloseRequested += (_, _) => Close();
-               break;
-            case SecuritySettingsAlertViewModel security:
-               security.OpenUserSettingsRequested += (_, _) => UserSettingsView.ShowUserSettings();
-               security.OpenAppSettingsRequested += (_, _) => AppSettingsView.ShowAppSettings();
-               security.CloseRequested += (_, _) => Close();
-               break;
+            dialog.CloseRequested += (_, _) => Close();
          }
       }
 

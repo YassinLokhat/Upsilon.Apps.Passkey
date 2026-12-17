@@ -2,6 +2,8 @@
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
+using Upsilon.Apps.Passkey.GUI.WPF.Services;
+using CredentialEntryStep = Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools.CredentialEntryStep;
 using CredentialsConfirmationViewModel = Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools.CredentialsConfirmationViewModel;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
@@ -38,11 +40,23 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       public void OnLanguageChanged()
          => _viewModel.OnLanguageChanged();
 
+      /// <summary>
+      /// Shows the prompt as a modal owned by the active window, so it closes with
+      /// that window (the vault window on auto-logout) and the answer is then false.
+      /// </summary>
       public static bool ShowConfirmationDialog(IEnumerable<string> credentials, bool isNew)
       {
          CredentialsConfirmationView view = new(credentials, isNew);
-         _ = view.ShowDialog();
-         return view._viewModel.Result;
+         try
+         {
+            _ = AppServices.Dialogs.ShowDialog(view);
+            return view._viewModel.Result;
+         }
+         finally
+         {
+            // Also when showing fails: the expected credentials never outlive the prompt.
+            view._viewModel.OnClosed();
+         }
       }
 
       private void _username_TB_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)
@@ -52,20 +66,14 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
             return;
          }
 
-         if (e.Key == System.Windows.Input.Key.Enter
-            && !string.IsNullOrWhiteSpace(_username_TB.Text))
+         if (e.Key == System.Windows.Input.Key.Enter)
          {
-            string username = _username_TB.Text;
-            _username_TB.Text = string.Empty;
-
-            if (_viewModel.ValidateCredentials(username))
+            // Completed: CloseRequested closed the dialog. Ignored: blank, nothing to do.
+            if (_viewModel.SubmitUsername(_username_TB.Text) == CredentialEntryStep.Next)
             {
-               // The last factor matched: CloseRequested closed the dialog.
-               return;
+               _ = _password_PB.Focus();
+               _clearInputs();
             }
-
-            _ = _password_PB.Focus();
-            _clearInputs();
          }
          else if (e.Key == System.Windows.Input.Key.Escape)
          {
@@ -83,22 +91,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
          if (e.Key == System.Windows.Input.Key.Enter)
          {
-            string password = _passwordInput.Read();
-            if (password.Length == 0)
+            // Completed: CloseRequested closed the dialog. Ignored: empty, nothing to do.
+            if (_viewModel.SubmitPasskey(_passwordInput) == CredentialEntryStep.Next)
             {
-               return;
+               _clearInputs();
             }
-
-            _passwordInput.Clear();
-            bool complete = _viewModel.ValidateCredentials(password);
-
-            if (complete)
-            {
-               // The last factor matched: CloseRequested closed the dialog.
-               return;
-            }
-
-            _clearInputs();
          }
          else if (e.Key == System.Windows.Input.Key.Escape)
          {

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
@@ -82,7 +83,7 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void Case02_PasskeyQuality_ListsInsufficientWeakLeakedAndReusedPasskeys()
+      public async Task Case02_PasskeyQuality_ListsInsufficientWeakLeakedAndReusedPasskeys()
       {
          string passkey = "pk" + Guid.NewGuid().ToString("N")[..4];
          _ = UnitTestsHelper.FastPasswordFactory.GetType().GetMethod("MarkLeaked")!
@@ -104,8 +105,7 @@ namespace UnitTests.Presentation
 
          using PasskeyQualityAlertViewModel vm = new();
          List<string> events = [];
-         vm.OpenUserSettingsRequested += (_, _) => events.Add("user");
-         vm.OpenAppSettingsRequested += (_, _) => events.Add("app");
+         ViewModelTestServices.Dialogs.Showing = request => events.Add(request.GetType().Name);
          vm.CloseRequested += (_, _) => events.Add("close");
 
          _ = vm.Issues.Select(i => i.Title).Should().Contain(
@@ -120,10 +120,10 @@ namespace UnitTests.Presentation
          AppServices.Session.Alerts.RefreshHostAlerts();
          _ = changed.Should().Contain(nameof(vm.Issues));
 
-         vm.OpenUserSettingsCommand.Execute(null);
-         vm.OpenAppSettingsCommand.Execute(null);
+         await ((AsyncRelayCommand)vm.OpenUserSettingsCommand).ExecuteAsync(null);
+         await ((AsyncRelayCommand)vm.OpenAppSettingsCommand).ExecuteAsync(null);
          vm.OkCommand.Execute(null);
-         _ = events.Should().Equal("user", "close", "app", "close", "close");
+         _ = events.Should().Equal(nameof(UserSettingsRequest), "close", nameof(AppSettingsRequest), "close", "close");
 
          // The same reuse alert feeds the account-passwords window.
          AccountPasswordsAlertViewModel accounts = new();

@@ -6,6 +6,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -140,6 +141,12 @@ namespace UnitTests.Presentation
          _ = _database!.User!.Settings.LogoutTimeout.Should().Be(7);
          _ = _database.User.Settings.AlertsToNotify.Count.Should().Be(0);
          _ = AppServices.Session.Database.Should().BeSameAs(_database, "a plain save keeps the session");
+
+         // A host that has not closed the view yet: saving again does nothing.
+         await vm.SaveAsync();
+         _ = closed.Should().Be(1);
+         _ = vm.IsCloseRequested.Should().BeTrue();
+         _ = _dialogs.Infos.Should().ContainSingle("a closing editor saves nothing more");
       }
 
       [TestMethod]
@@ -385,6 +392,266 @@ namespace UnitTests.Presentation
          _ = saved.CleaningClipboardTimeout.Should().Be(45);
          _ = saved.ShowPasswordDelay.Should().Be(600);
          _ = saved.AlertsToNotify.Should().Equal([AlertKinds.PasswordLeaked]);
+      }
+
+      [TestMethod]
+      /*
+       * The editor closes with the session (auto-logout closes the vault
+       * directly) and asks only once: a Save clicked before the view is gone
+       * neither asks again nor creates a vault with the typed credentials.
+      */
+      public async Task Case10_SessionEnd_AsksToCloseOnce_AndSaveCreatesNoVault()
+      {
+         AppServices.Paths = new FakeAppPaths(_exchangeDirectory);
+         using UserSettingsViewModel vm = new();
+         IDialogViewModel<bool> dialog = vm;
+         int closed = 0;
+         dialog.CloseRequested += (_, _) => closed++;
+         _ = vm.IsCloseRequested.Should().BeFalse();
+         _ = dialog.Result.Should().BeTrue();
+
+         _database!.Close();
+
+         _ = closed.Should().Be(1);
+         _ = vm.IsCloseRequested.Should().BeTrue();
+
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         await vm.SaveAsync();
+
+         _ = closed.Should().Be(1);
+         _ = _dialogs.ShownRequests.Should().BeEmpty("no new vault is confirmed");
+         _ = Directory.EnumerateFiles(_exchangeDirectory, "*.pku").Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * Auto-logout closes the vault on the session timer's thread: the editor
+       * asks to close on the UI thread, never from the closing thread.
+      */
+      public void Case12_SessionEndOffTheUiThread_AsksToCloseOnTheUiThread()
+      {
+         QueuedUiDispatcher ui = new();
+         AppServices.Ui = ui;
+         using UserSettingsViewModel vm = new();
+         int closed = 0;
+         vm.CloseRequested += (_, _) => closed++;
+
+         _database!.Close();
+
+         _ = closed.Should().Be(0, "nothing is closed from the closing thread");
+         _ = vm.IsCloseRequested.Should().BeFalse();
+
+         ui.RunPending();
+
+         _ = closed.Should().Be(1);
+         _ = vm.IsCloseRequested.Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * The gate before the settings: with a vault open, its stored
+       * credentials are asked again, then wiped from the request; without one
+       * (new user), the settings open at once.
+      */
+      public async Task Case11_ConfirmAccess_AsksTheStoredCredentials_OnlyWithAnOpenVault()
+      {
+         int asked = 0;
+         _dialogs.Showing = request =>
+         {
+            ConfirmCredentialsRequest confirm = (ConfirmCredentialsRequest)request;
+            _ = confirm.IsNew.Should().BeFalse();
+            _ = confirm.Credentials.Should().HaveCount(3).And.StartWith(TestUsername);
+            asked++;
+         };
+
+         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse("the stored credentials were not confirmed");
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeTrue();
+
+         _ = asked.Should().Be(2);
+         _ = _dialogs.ShownRequests.OfType<ConfirmCredentialsRequest>()
+            .SelectMany(r => r.Credentials).Should().OnlyContain(c => c == null, "the stored credentials are wiped once answered");
+
+         AppServices.Session.EndSession();
+         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeTrue("a new user has no stored credentials");
+         _ = asked.Should().Be(2);
+      }
+
+      [TestMethod]
+      /*
+       * Auto-logout closes the vault before the host ends the session: the
+       * gate refuses its settings without asking, and settings built then
+       * close at once, never offering to create a vault.
+      */
+      public async Task Case13_VaultClosedBeforeTheSessionEnds_IsRefused_AndCreatesNoVault()
+      {
+         AppServices.Paths = new FakeAppPaths(_exchangeDirectory);
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _database!.Close();
+
+         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse();
+
+         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         _ = vm.IsCloseRequested.Should().BeTrue();
+         vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+         await vm.SaveAsync();
+
+         _ = _dialogs.ShownRequests.Should().BeEmpty("nothing is asked about a closed vault");
+         _ = Directory.EnumerateFiles(_exchangeDirectory, "*.pku").Should().BeEmpty();
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The gate's prompt can outlive the session: once the vault is closed
+       * (auto-logout), or is no longer the session's although still open, the
+       * right credentials open no settings.
+      */
+      public async Task Case14_ConfirmAccess_RefusesOnceTheSessionEndsDuringThePrompt(bool vaultStaysOpen)
+      {
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.Showing = _ =>
+         {
+            if (vaultStaysOpen)
+            {
+               AppServices.Session.EndSession(closeDatabase: false);
+            }
+            else
+            {
+               _database!.Close();
+            }
+         };
+
+         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse();
+         _ = _dialogs.ShownRequests.Should().ContainSingle();
+         _database!.Close();
+      }
+
+      [TestMethod]
+      [DataRow("Delete")]
+      [DataRow("Rename")]
+      [DataRow("SaveWarning")]
+      [DataRow("ImportSavePrompt")]
+      [DataRow("ImportPicker")]
+      [DataRow("ExportWarning")]
+      [DataRow("ExportPicker")]
+      /*
+       * Prompts can outlive the session, and auto-logout closes the vault on
+       * the session timer's thread, before the editor's close request reaches
+       * the UI thread: once a prompt is answered, the action checks the vault
+       * itself, and nothing is deleted, renamed, saved, imported or exported.
+      */
+      public async Task Case15_PromptsOutlivingTheSession_ChangeNothing(string action)
+      {
+         QueuedUiDispatcher ui = new();
+         AppServices.Ui = ui;
+         string vaultFile = Path.GetFullPath(_database!.DatabaseFile);
+         string renamedFile = Path.Join(Path.GetDirectoryName(vaultFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
+         string import = Path.Join(_exchangeDirectory, "import.json");
+         string export = Path.Join(_exchangeDirectory, "export.json");
+         File.WriteAllText(import, "[]");
+         _dialogs.OpenFileAnswer = import;
+         _dialogs.SaveFileAnswer = export;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+         void closeVault() => _database!.Close();
+
+         switch (action)
+         {
+            case "Delete":
+               _dialogs.ConfirmAnswer = DialogResult.Yes;
+               _dialogs.Showing = _ => closeVault();
+               await vm.DeleteAsync();
+               break;
+            case "Rename":
+               vm.Username = RenamedUsername;
+               _dialogs.Showing = _ => closeVault();
+               await vm.SaveAsync();
+               break;
+            case "SaveWarning":
+               vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
+               vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
+               vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
+               _dialogs.Warning = closeVault;
+               await vm.SaveAsync();
+               _ = _dialogs.Warnings.Should().ContainSingle();
+               break;
+            case "ImportSavePrompt":
+               _ = _database.User!.AddService("Pending service");
+               _dialogs.ConfirmAnswer = DialogResult.OK;
+               _dialogs.Confirming = closeVault;
+               await vm.ImportAsync();
+               _ = _dialogs.LastOpenFilter.Should().BeNull("no file is picked");
+               break;
+            case "ImportPicker":
+               _dialogs.Picking = closeVault;
+               await vm.ImportAsync();
+               _ = _dialogs.LastOpenFilter.Should().NotBeNull();
+               break;
+            case "ExportWarning":
+               _dialogs.ConfirmAnswer = DialogResult.Yes;
+               _dialogs.Confirming = closeVault;
+               await vm.ExportAsync(json: true);
+               _ = _dialogs.LastSaveFilter.Should().BeNull("no file is picked");
+               break;
+            case "ExportPicker":
+               _dialogs.ConfirmAnswer = DialogResult.Yes;
+               _dialogs.Picking = closeVault;
+               await vm.ExportAsync(json: true);
+               _ = _dialogs.LastSaveFilter.Should().NotBeNull();
+               break;
+            default:
+               Assert.Fail($"Unknown action: {action}");
+               break;
+         }
+
+         _ = File.Exists(vaultFile).Should().BeTrue("the vault is neither deleted nor renamed");
+         _ = File.Exists(renamedFile).Should().BeFalse();
+         _ = (File.Exists(export) ? File.ReadAllText(export) : string.Empty).Should().BeEmpty("nothing is exported");
+         _ = _dialogs.Infos.Should().BeEmpty("nothing is saved, imported or exported");
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = vm.IsCloseRequested.Should().BeFalse("the close request still waits for the UI thread");
+
+         ui.RunPending();
+         _ = vm.IsCloseRequested.Should().BeTrue();
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * A prompt answered once the host closed the settings (OnClosed), or once
+       * the session moved away from their vault while it stays open: nothing
+       * is deleted.
+      */
+      public async Task Case16_DeleteAnsweredOnceClosedOrMovedAway_DeletesNothing(bool sessionMoved)
+      {
+         string vaultFile = Path.GetFullPath(_database!.DatabaseFile);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+         _dialogs.Showing = _ =>
+         {
+            if (sessionMoved)
+            {
+               AppServices.Session.EndSession(closeDatabase: false);
+            }
+            else
+            {
+               vm.OnClosed();
+            }
+         };
+
+         await vm.DeleteAsync();
+
+         _ = File.Exists(vaultFile).Should().BeTrue();
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = _database.User.Should().NotBeNull("the vault itself was never closed");
+         _database.Close();
       }
    }
 }

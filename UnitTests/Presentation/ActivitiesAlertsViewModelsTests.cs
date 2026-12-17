@@ -1,5 +1,8 @@
 using FluentAssertions;
+using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
@@ -129,19 +132,20 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void IssueAlerts_WithoutAlerts_AreEmpty_AndRaiseHostRequestsBeforeClose()
+      public async Task IssueAlerts_WithoutAlerts_AreEmpty_AndCloseOnceTheSettingsTheyOpenAreClosed()
       {
+         FakeDialogService dialogs = new();
+         AppServices.Dialogs = dialogs;
          using SecuritySettingsAlertViewModel vm = new();
          List<string> events = [];
-         vm.OpenAppSettingsRequested += (s, e) => events.Add("app");
-         vm.OpenUserSettingsRequested += (s, e) => events.Add("user");
+         dialogs.Showing = request => events.Add(request.GetType().Name);
          vm.CloseRequested += (s, e) => events.Add("close");
 
          vm.Issues.Should().BeEmpty();
-         vm.OpenAppSettingsCommand.Execute(null);
-         vm.OpenUserSettingsCommand.Execute(null);
+         await ((AsyncRelayCommand)vm.OpenAppSettingsCommand).ExecuteAsync(null);
+         await ((AsyncRelayCommand)vm.OpenUserSettingsCommand).ExecuteAsync(null);
 
-         events.Should().Equal("app", "close", "user", "close");
+         events.Should().Equal(nameof(AppSettingsRequest), "close", nameof(UserSettingsRequest), "close");
       }
 
       private sealed class FakeActivity(DateTime dateTime, string itemId, ActivityEventType eventType, bool needsReview) : IActivity

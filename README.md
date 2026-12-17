@@ -943,7 +943,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     opening **User Settings** require **old** credentials. **Export** shows a
     plaintext warning only (no second credentials prompt). Progressive entry without
     rollback (intentional poison until Escape, like login — not a dialog bug).
-    Closing the dialog cancels the action. Host-side intentionality /
+    Closing the dialog cancels the action; the prompt also closes, and the
+    action is cancelled, when the session ends (auto-logout). Host-side intentionality /
     anti-mistype only — see [SECURITY.md](SECURITY.md) and
     [Wiki/WPF-Client.md](Wiki/WPF-Client.md).
 *   **Shortcuts**: `Ctrl+O` open, `Ctrl+N` new user, `Ctrl+,` App Settings,
@@ -1016,6 +1017,11 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 6.  Delete vault: after the two Yes dialogs, confirm **old** credentials (cancel skips delete).
 7.  Copy an account password; confirm the clipboard clears after the configured timeout.
 8.  Idle until auto-logout; confirm the session closes and the vault file is released.
+    Repeat while the User settings credentials prompt is open, then while the
+    Delete prompt is open over User settings: all of them close with the vault
+    window, and the login window is usable. Repeat with the prompt opened from
+    an issue alert (Open user settings), then from Activities (Go to item on an
+    activity of the vault itself): it closes with that window.
 9.  In the vault, press Ctrl+Shift+L / Ctrl+Shift+P: the selected identifier / password is copied (never pasted) and cleared after the timeout.
 10. Show a password as a QR code and confirm the window closes after the configured delay.
 11. Close while an offline leak-database build/update is running: Yes / No / Cancel

@@ -22,37 +22,16 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          DataContext = _viewModel = new(identifiers, identifier);
          _viewModel.CloseRequested += (s, e) => DialogResult = true;
          Closed += (s, e) => _viewModel.OnClosed();
-         IdentifierType identifierType = identifier?.Type ?? (IdentifierType)0xFF;
 
-         foreach (object? child in _identifierTypes_SP.Children)
+         foreach (RadioButton button in _identifierTypes_SP.Children.OfType<RadioButton>())
          {
-            if (child is RadioButton button)
-            {
-               IdentifierType type = Enum.GetValues<IdentifierType>().FirstOrDefault(x => Enum.GetName(x) == $"{button.Tag}");
-               button.IsChecked = $"{button.Tag}" == "All" || identifierType == type;
-            }
+            button.IsChecked = _typeOf(button) == _viewModel.Type;
          }
 
          _identifiers_LB.ItemsSource = _viewModel.Identifiers;
          _ = _identifier_TB.Focus();
 
          Loaded += (s, e) => this.PostLoadSetup();
-      }
-
-public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
-      {
-         IIdentifier? identifier = InsertIdentifierDialog(
-            AccountViewModel.IdentifierAutoCompleteList ?? [],
-            viewModel.ToIdentifier());
-
-         if (identifier is null
-            || string.IsNullOrEmpty(identifier.Value))
-         {
-            return;
-         }
-
-         viewModel.Type = identifier.Type;
-         viewModel.Identifier = identifier.Value;
       }
 
       internal static IIdentifier? InsertIdentifierDialog(IEnumerable<IIdentifier> identifiers, IIdentifier? identifier = null)
@@ -66,50 +45,29 @@ public static void ShowInsertIdentifierView(IdentifierViewModel viewModel)
       {
          if (e.Key == System.Windows.Input.Key.Escape)
          {
-            if (string.IsNullOrEmpty(_viewModel.Identifier))
-            {
-               _viewModel.Dismiss();
-            }
-            _viewModel.Identifier = string.Empty;
+            _viewModel.Cancel();
          }
          else if (e.Key == System.Windows.Input.Key.Enter)
          {
-            if (_viewModel.Identifiers.Count != 0
-               && _identifiers_LB.SelectedIndex == -1)
-            {
-               _identifiers_LB.SelectedIndex = 0;
-            }
-            else if (_viewModel.Identifiers.Count == 0)
-            {
-               _viewModel.Accept();
-            }
+            _viewModel.Submit();
          }
       }
 
       private void _identifiers_LB_SelectionChanged(object sender, SelectionChangedEventArgs e)
       {
-         if (_identifiers_LB.SelectedItem is not string value)
+         if (_identifiers_LB.SelectedItem is string value)
          {
-            return;
+            _viewModel.Pick(value);
          }
-
-         _viewModel.Identifier = value;
-         _viewModel.Accept();
       }
 
       private void _insertIdentifierType_RadioButton_Checked(object sender, RoutedEventArgs e)
-      {
-         string? idType = ((RadioButton)sender).Tag as string;
+         => _viewModel.Type = _typeOf((RadioButton)sender);
 
-         _viewModel.Type = idType is not null
-            && Enum.TryParse(idType, ignoreCase: false, out IdentifierType type)
+      /// <summary>The type a radio stands for: its Tag names it, and "All" is the sentinel.</summary>
+      private static IdentifierType _typeOf(RadioButton button)
+         => button.Tag is string tag && Enum.TryParse(tag, ignoreCase: false, out IdentifierType type)
             ? type
-            : IdentifierViewModel.AllIdentifierType;
-      }
-
-      private void _clearFilter_Button_Click(object sender, RoutedEventArgs e)
-      {
-         _viewModel.Identifier = string.Empty;
-      }
+            : InsertIdentifierViewModel.AllIdentifierType;
    }
 }
