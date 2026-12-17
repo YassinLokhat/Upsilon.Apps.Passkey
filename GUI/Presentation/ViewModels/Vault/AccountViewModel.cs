@@ -498,7 +498,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          await EditIdentifierAsync(added).ConfigureAwait(true);
       }
 
-      /// <summary>Opens the insert-identifier picker for <paramref name="identifier"/> and applies a non-empty pick.</summary>
+      /// <summary>
+      /// Opens the insert-identifier picker for <paramref name="identifier"/> and applies a non-empty pick.
+      /// A blank row has no type of its own yet: the picker opens on All. The value
+      /// goes first, since a new value re-detects the type of a Username, Email or
+      /// PhoneNumber row; a type changed in the picker then wins over that detection.
+      /// </summary>
       public static async Task EditIdentifierAsync(IdentifierViewModel identifier)
       {
          ArgumentNullException.ThrowIfNull(identifier);
@@ -507,14 +512,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             return;
          }
 
+         Identifier? current = string.IsNullOrWhiteSpace(identifier.Identifier) ? null : identifier.ToIdentifier();
+         IdentifierType openedOn = current?.Type ?? IdentifierViewModel.AllIdentifierType;
          IIdentifier? picked = await dialogs
-            .ShowAsync(new InsertIdentifierRequest(IdentifierAutoCompleteList, identifier.ToIdentifier()))
+            .ShowAsync(new InsertIdentifierRequest(IdentifierAutoCompleteList, current))
             .ConfigureAwait(true);
 
          if (!string.IsNullOrEmpty(picked?.Value))
          {
-            identifier.Type = picked.Type;
             identifier.Identifier = picked.Value;
+
+            // Left on the type it opened on, the picker keeps the detection.
+            if (picked.Type != openedOn)
+            {
+               identifier.Type = picked.Type;
+            }
          }
       }
 

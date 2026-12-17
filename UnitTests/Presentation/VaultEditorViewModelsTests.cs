@@ -509,6 +509,55 @@ namespace UnitTests.Presentation
          _ = vm.RemindPasswordUpdate.Should().BeFalse();
       }
 
+      [TestMethod]
+      /*
+       * The type picked in the identifier picker is the one the row keeps, and
+       * the vault saves, even when the detection on the new value finds another
+       * one. A blank row opens the picker on All; a row with a value opens it on
+       * its own type, and left on that type, the picker keeps the detection.
+      */
+      public async Task Case11_IdentifierPicker_ThePickedTypeWinsOverDetection()
+      {
+         IAccount account = _user.AddService("Picker").AddAccount("Me", UnitTestsHelper.Ids("alice"), "pw");
+         using AccountViewModel vm = new(account);
+         vm.LoadIdentifiers();
+         Dictionary<Type, object?> results = ViewModelTestServices.Dialogs.ViewResults;
+
+         // Add: a phone number without a country code, an e-mail type for a
+         // plain value, a username for an e-mail.
+         results[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.PhoneNumber, "0612345678");
+         await ((AsyncRelayCommand)vm.AddIdentifierCommand).ExecuteAsync(null);
+         results[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.Email, "bob");
+         await ((AsyncRelayCommand)vm.AddIdentifierCommand).ExecuteAsync(null);
+         results[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.Username, "carol@test.com");
+         await ((AsyncRelayCommand)vm.AddIdentifierCommand).ExecuteAsync(null);
+
+         _ = vm.Identifiers.Select(i => i.Type).Should().Equal(
+            IdentifierType.Username,
+            IdentifierType.PhoneNumber,
+            IdentifierType.Email,
+            IdentifierType.Username);
+         _ = ViewModelTestServices.Dialogs.ShownRequests.OfType<InsertIdentifierRequest>()
+            .Should().OnlyContain(r => r.Current == null, "a blank row opens the picker on All");
+
+         // Edit "alice": left on Username, the picker keeps the detected Email.
+         results[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.Username, "alice@test.com");
+         await AccountViewModel.EditIdentifierAsync(vm.Identifiers[0]);
+         _ = ViewModelTestServices.Dialogs.ShownRequests.OfType<InsertIdentifierRequest>().Last().Current
+            .Should().Be(new Identifier(IdentifierType.Username, "alice"));
+         _ = vm.Identifiers[0].Type.Should().Be(IdentifierType.Email);
+
+         // Then a type changed in the picker wins over the detection.
+         results[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.PhoneNumber, "0611111111");
+         await AccountViewModel.EditIdentifierAsync(vm.Identifiers[0]);
+
+         _ = account.Identifiers.Should().Equal(
+            new Identifier(IdentifierType.PhoneNumber, "0611111111"),
+            new Identifier(IdentifierType.PhoneNumber, "0612345678"),
+            new Identifier(IdentifierType.Email, "bob"),
+            new Identifier(IdentifierType.Username, "carol@test.com"));
+      }
+
       private sealed class RecordingLauncher : ILauncher
       {
          public List<Uri> Opened { get; } = [];
