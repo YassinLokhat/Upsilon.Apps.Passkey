@@ -183,7 +183,7 @@ Identifiers and passwords can be shown as a QR matrix generated **in-process** (
 ## Session protection
 
 * **Login idle reset** after `LoginIdleTimeoutSeconds` of inactivity on the login window (app setting; `0` = off). Credentials and any half-open session are cleared; the title bar shows the countdown.
-* **Auto-logout** after `LogoutTimeout` minutes of inactivity once logged in. The database file handle is released.
+* **Auto-logout** after `LogoutTimeout` minutes of inactivity once logged in. The database file handle is released. The vault window closes the windows it owns first, deepest first (`WindowHelper.CloseOwnedWindows`), and so does closing an alert or Activities window: Windows destroys owned windows without closing them, and WPF then never returns from a modal one's `ShowDialog`, so the login window would never come back.
 * On process exit, `AppServices.Session.EndSession()` closes any open vault and clears owned clipboard content, in case `MainWindow.Closed` did not run first. Exit also waits for or cancels any offline leak-filter job (see Offline leak database above).
 * Unhandled UI exceptions are logged and marked handled so a single dialog failure does not tear down the process. AppDomain / unobserved-task exceptions are logged and flushed.
 

@@ -68,7 +68,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       }
 
       /// <summary>
-      /// Closes this dialog because the vault session ended. No-ops if the window
+      /// Closes this dialog because the vault session ended, after the windows it
+      /// owns (<see cref="CloseOwnedWindows"/>). No-ops if the window
       /// is already shutting down (setting <see cref="Window.DialogResult"/> then throws).
       /// When already on the UI thread, sets <see cref="Window.DialogResult"/>
       /// immediately so nested modals (e.g. UserSettings over the vault) do not
@@ -89,6 +90,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
                return;
             }
 
+            window.CloseOwnedWindows();
             window.DialogResult = true;
          }
 
@@ -99,6 +101,30 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
          else
          {
             _ = window.Dispatcher.BeginInvoke(close);
+         }
+      }
+
+      /// <summary>
+      /// Closes the windows this one owns, deepest first. Closing the owner alone
+      /// is not enough: Windows destroys its owned windows without closing them,
+      /// and WPF then never ends a modal one's <see cref="Window.ShowDialog"/>,
+      /// so that call, and every modal loop under it, never returns.
+      /// </summary>
+      public static void CloseOwnedWindows(this Window owner)
+      {
+         // OwnedWindows is a copy: closing a window removes it from the owner's list.
+         foreach (Window owned in owner.OwnedWindows)
+         {
+            owned.CloseOwnedWindows();
+
+            try
+            {
+               owned.Close();
+            }
+            catch (InvalidOperationException)
+            {
+               // Already closing: its own close ends its modal loop.
+            }
          }
       }
    }

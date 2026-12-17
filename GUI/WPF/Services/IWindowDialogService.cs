@@ -26,7 +26,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       /// <summary>Returns the singleton window of type <typeparamref name="TWindow"/> currently being tracked, if any.</summary>
       TWindow? GetSingleton<TWindow>() where TWindow : Window;
 
-      /// <summary>Closes the singleton window of type <typeparamref name="TWindow"/> if any.</summary>
+      /// <summary>Closes the singleton window of type <typeparamref name="TWindow"/> if any, after the windows it owns.</summary>
       void Close<TWindow>() where TWindow : Window;
 
       /// <summary>Shows a confirmation dialog with the given prompt.</summary>
