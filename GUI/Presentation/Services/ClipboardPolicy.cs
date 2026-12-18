@@ -14,11 +14,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          => AppServices.Session.User?.Settings.ShowPasswordDelay ?? 0;
 
       /// <summary>Shows <paramref name="secret"/> as a QR code through the host dialogs.</summary>
-      public static async Task ShowQrCodeAsync(string? secret)
+      public static Task ShowQrCodeAsync(string? secret)
+         => string.IsNullOrEmpty(secret)
+            ? Task.CompletedTask
+            : ShowQrCodeAsync(secret, ShowSecretDelay);
+
+      /// <summary>
+      /// Shows <paramref name="secret"/> as a QR code through the host dialogs, for
+      /// <paramref name="delay"/> milliseconds (0 keeps it until closed). An empty
+      /// secret shows nothing.
+      /// </summary>
+      public static async Task ShowQrCodeAsync(string? secret, int delay)
       {
          if (!string.IsNullOrEmpty(secret) && AppServices.Dialogs is { } dialogs)
          {
-            _ = await dialogs.ShowAsync(new ShowQrCodeRequest(secret, ShowSecretDelay)).ConfigureAwait(true);
+            _ = await dialogs.ShowAsync(new ShowQrCodeRequest(secret, delay)).ConfigureAwait(true);
          }
       }
    }

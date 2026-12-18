@@ -50,9 +50,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Utils
 
       private DateTime? _pendingClearUtc;
 
-      internal static int AutoClearAfter
-         => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
-
       public void SetText(string text, TimeSpan? autoClearAfter = null)
       {
          if (string.IsNullOrEmpty(text))

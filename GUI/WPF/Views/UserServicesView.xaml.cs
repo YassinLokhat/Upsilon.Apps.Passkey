@@ -2,12 +2,10 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
-using Upsilon.Apps.Passkey.GUI.WPF.Utils;
 using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
 
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -36,7 +34,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       private static ISessionService _session => AppServices.Session;
       private static IWindowDialogService _dialogs => AppServices.Dialogs;
-      private static INavigationService _navigation => AppServices.Navigation;
 
       private UserServicesView()
       {
@@ -45,19 +42,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _database = _session.Database
             ?? throw new InvalidOperationException("UserServicesView requires an active session.");
 
-         _navigation.ItemRequested += _navigation_ItemRequested;
-
          DataContext = _viewModel = new($"{_session.User}");
          _servicesHeldKeys = new HeldKeySelection(_services_LB, _showSelectedService);
          _viewModel.FiltersRefreshed += _viewModel_FiltersRefreshed;
          _viewModel.LanguageRefreshed += (_, _) => _refreshAlertsMenuFromSession();
          _viewModel.ThemeRefreshed += (_, _) => _refreshAlertsMenuFromSession();
-         _viewModel.SaveRequested += (_, _) => _save();
-         _viewModel.GeneratePasswordRequested += (_, _) => _generateRandomPassword();
          _viewModel.FocusFilterRequested += (_, _) => _focusServiceFilter();
-         _viewModel.CopyIdentifierRequested += (_, _) => _copyIdentifierOrPassword(Key.L);
-         _viewModel.CopyPasswordRequested += (_, _) => _copyIdentifierOrPassword(Key.P);
          _viewModel.LogoutRequested += (_, _) => _logout();
+         _viewModel.SelectionRestored += _viewModel_SelectionRestored;
+         _viewModel.PropertyChanged += _viewModel_PropertyChanged;
 
          if (_viewModel.SelectedService is not null)
          {
@@ -152,6 +145,38 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
+      /// <summary>
+      /// After a save or a "Go to": the selected service and account scroll into
+      /// view, and a "Go to" brings the vault forward.
+      /// </summary>
+      private void _viewModel_SelectionRestored(object? sender, SelectionRestoredEventArgs e)
+      {
+         if (_isClosing)
+         {
+            return;
+         }
+
+         if (e.Activate)
+         {
+            _ = Activate();
+         }
+
+         if (_viewModel.SelectedService is { } service)
+         {
+            _services_LB.ScrollIntoView(service);
+            _service_SV.ScrollToSelectedAccount();
+         }
+      }
+
+      // A save shows the wait cursor, which the busy guards of the view read.
+      private void _viewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+      {
+         if (e.PropertyName == nameof(UserServicesViewModel.IsSaving))
+         {
+            this.SetIsBusy(_viewModel.IsSaving);
+         }
+      }
+
       private void _database_DatabaseClosed(object? sender, Interfaces.Events.LogoutEventArgs e)
       {
          // While the exit prompt is pending, its continuation ends the window
@@ -191,43 +216,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
          _refreshAlertsMenuFromSession();
          _ = _viewModel.WarnIfNoAlertsToNotifyAsync();
-      }
-
-      private void _copyIdentifierOrPassword(Key key)
-      {
-         string? toInsert = null;
-
-         switch (key)
-         {
-            case Key.L:
-               toInsert = _service_SV.GetSelectedIdentifier();
-               break;
-            case Key.P:
-               toInsert = _service_SV.GetSelectedPassword();
-               break;
-         }
-
-         if (!string.IsNullOrEmpty(toInsert))
-         {
-            AppServices.Clipboard.SetText(toInsert, ClipboardManager.AutoClearAfter);
-         }
-      }
-
-      private void _generateRandomPassword()
-      {
-         if (this.GetIsBusy())
-         {
-            return;
-         }
-
-         string? password = PasswordGenerator.ShowGeneratePasswordDialog();
-
-         if (password is null)
-         {
-            return;
-         }
-
-         _service_SV.SetSelectedPassword(password);
       }
 
       private void _logout()
@@ -341,8 +329,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _database.DatabaseClosed -= _database_DatabaseClosed;
          _session.Alerts.NotifiedAlertsChanged -= _alerts_NotifiedAlertsChanged;
 
-         _navigation.ItemRequested -= _navigation_ItemRequested;
-
          _dialogs.Close<AccountPasswordsAlertView>();
          _dialogs.Close<DuplicatedPasswordsAlertView>();
          _dialogs.Close<SecuritySettingsAlertView>();
@@ -354,7 +340,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
          // Dispose the VM before EndSession: Apply(Windows language/theme) would
          // otherwise raise LanguageRefreshed/ThemeRefreshed and try to reorder
-         // the alerts MenuItems on an already-unloaded window.
+         // the alerts MenuItems on an already-unloaded window. It also stops
+         // listening to "Go to".
          _viewModel.Dispose();
 
          _session.EndSession();
@@ -403,49 +390,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          int to = _services_LB.Items.IndexOf(selected);
          _service_SV.SetDataContext(selected, from < 0 || to < 0 ? 0 : Math.Sign(to - from));
          return true;
-      }
-
-      private async void _save()
-      {
-         // The busy cursor is set synchronously before the first await, so it
-         // doubles as the re-entrancy guard against a second save being started
-         // while this one is still running.
-         if (this.GetIsBusy())
-         {
-            return;
-         }
-
-         string? serviceId = _service_SV.GetServiceId();
-         string? accountId = _service_SV.GetAccountId();
-
-         this.SetIsBusy(true);
-
-         try
-         {
-            IDatabase? database = _session.Database;
-
-            if (database is not null)
-            {
-               await database.SaveAsync().ConfigureAwait(true);
-            }
-         }
-         finally
-         {
-            this.SetIsBusy(false);
-         }
-
-         if (_isClosing)
-         {
-            return;
-         }
-
-         _viewModel.RefreshFilters();
-         _viewModel.SelectedService = _viewModel.Services.FirstOrDefault(x => x.Service.ItemId == serviceId);
-
-         if (!string.IsNullOrEmpty(accountId))
-         {
-            _ = _service_SV.SelectAccount(accountId);
-         }
       }
 
       private void _refreshAlertsMenuFromSession()
@@ -577,76 +521,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _ => _securitySettingsAlerts_MI,
       };
 
-      private void _clearFilter()
-      {
-         if (this.GetIsBusy())
-         {
-            return;
-         }
-
-         _viewModel.ClearFilters();
-      }
-
       private void _focusServiceFilter()
       {
          _serviceFilter_TB.SelectAll();
          _ = _serviceFilter_TB.Focus();
-      }
-
-      private void _openUserSettings()
-      {
-         if (this.GetIsBusy())
-         {
-            return;
-         }
-
-         UserSettingsView.ShowUserSettings();
-         _viewModel.RefreshFilters();
-      }
-
-      private void _navigation_ItemRequested(object? sender, ItemNavigationEventArgs e)
-      {
-         string itemId = e.ItemId;
-         if (_session.Database?.User is null)
-         {
-            return;
-         }
-
-         if (string.IsNullOrEmpty(itemId)
-            || _session.Database.User.ItemId == itemId)
-         {
-            _openUserSettings();
-            return;
-         }
-
-         _ = Activate();
-
-         _clearFilter();
-
-         switch (itemId[0])
-         {
-            case 'S':
-               _viewModel.SelectedService = _viewModel.Services.FirstOrDefault(x => x.Service.ItemId == itemId);
-               break;
-            case 'A':
-               _viewModel.SelectedService = _viewModel.Services.FirstOrDefault(x => x.Service.Accounts.Any(y => y.ItemId == itemId));
-               if (!_service_SV.SelectAccount(itemId))
-               {
-                  _viewModel.SelectedService = null;
-               }
-               break;
-            default:
-               break;
-         }
-
-         if (_viewModel.SelectedService is not null)
-         {
-            _services_LB.ScrollIntoView(_viewModel.SelectedService);
-         }
-         else
-         {
-            _dialogs.Warn(Strings.Format(nameof(Strings.Msg_ItemNotFound), itemId), Strings.Title_ItemNotFound);
-         }
       }
 
       public void Dispose()

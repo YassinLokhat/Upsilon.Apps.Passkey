@@ -20,6 +20,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       private readonly string _userDisplayName;
       private readonly IUiTimer _titleTimer;
       private readonly IUiTimer _filterDebounceTimer;
+      private readonly INavigationService _navigation;
       private bool _disposed;
 
       public string Title
@@ -367,16 +368,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// </summary>
       private string? _keptServiceId;
 
+      /// <summary>Ctrl+S: runs <see cref="SaveAsync"/>.</summary>
       public ICommand SaveCommand { get; }
       public ICommand UndoCommand { get; }
       public ICommand RedoCommand { get; }
       public ICommand UserSettingsCommand { get; }
+
+      /// <summary>Ctrl+P: runs <see cref="GeneratePasswordIntoSelectionAsync"/>.</summary>
       public ICommand GeneratePasswordCommand { get; }
       public ICommand ShowActivitiesCommand { get; }
       public ICommand AppSettingsCommand { get; }
       public ICommand FocusFilterCommand { get; }
       public ICommand ClearFiltersCommand { get; }
+
+      /// <summary>
+      /// Ctrl+Shift+L: copies the selected identifier of the selected account.
+      /// Does nothing while the vault saves.
+      /// </summary>
       public ICommand CopyIdentifierCommand { get; }
+
+      /// <summary>
+      /// Ctrl+Shift+P: the selected account's <see cref="AccountViewModel.CopyPasswordCommand"/>,
+      /// which commits an edit in progress first. Does nothing while the vault saves.
+      /// </summary>
       public ICommand CopyPasswordCommand { get; }
       public ICommand LogoutCommand { get; }
       public ICommand AddServiceCommand { get; }
@@ -390,29 +404,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public ICommand ShowPasskeyQualityAlertsCommand { get; }
 
       /// <summary>
-      /// Raised when <see cref="SaveCommand"/> runs; the view performs the async save.
-      /// </summary>
-      public event EventHandler? SaveRequested;
-
-      /// <summary>
-      /// Raised when <see cref="GeneratePasswordCommand"/> runs; the view owns the dialog and password insert.
-      /// </summary>
-      public event EventHandler? GeneratePasswordRequested;
-
-      /// <summary>
       /// Raised when <see cref="FocusFilterCommand"/> runs; the view focuses the service filter box.
       /// </summary>
       public event EventHandler? FocusFilterRequested;
-
-      /// <summary>
-      /// Raised when <see cref="CopyIdentifierCommand"/> runs; the view reads the selected identifier.
-      /// </summary>
-      public event EventHandler? CopyIdentifierRequested;
-
-      /// <summary>
-      /// Raised when <see cref="CopyPasswordCommand"/> runs; the view reads the selected password box.
-      /// </summary>
-      public event EventHandler? CopyPasswordRequested;
 
       /// <summary>
       /// Raised when <see cref="LogoutCommand"/> runs; the view sets <c>DialogResult</c>.
@@ -421,12 +415,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       public event EventHandler? FiltersRefreshed;
 
+      /// <summary>
+      /// Raised once the selection is settled after <see cref="SaveAsync"/> or a
+      /// "Go to" (<see cref="NavigateToAsync"/>): the host scrolls the selected
+      /// service and account into view, and brings the vault forward when
+      /// <see cref="SelectionRestoredEventArgs.Activate"/> is set.
+      /// </summary>
+      public event EventHandler<SelectionRestoredEventArgs>? SelectionRestored;
+
       public UserServicesViewModel(string userDisplayName)
       {
          _userDisplayName = userDisplayName;
          Title = _defaultTitle = Strings.Format(nameof(Strings.Title_UserServices), AppServices.Info.Title, _userDisplayName);
 
-         SaveCommand = new RelayCommand(() => SaveRequested?.Invoke(this, EventArgs.Empty));
+         SaveCommand = new AsyncRelayCommand(SaveAsync);
          UndoCommand = new RelayCommand(_undo, () => AppServices.Session.Database?.EditHistory.CanUndo == true);
          RedoCommand = new RelayCommand(_redo, () => AppServices.Session.Database?.EditHistory.CanRedo == true);
          UserSettingsCommand = new AsyncRelayCommand(() => _openSettingsAsync(new UserSettingsRequest()));
@@ -435,12 +437,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          {
             database.EditHistory.HistoryChanged += _onEditHistoryChanged;
          }
-         GeneratePasswordCommand = new RelayCommand(() => GeneratePasswordRequested?.Invoke(this, EventArgs.Empty));
+         GeneratePasswordCommand = new AsyncRelayCommand(GeneratePasswordIntoSelectionAsync);
          ShowActivitiesCommand = new AsyncRelayCommand(() => _showAsync(new ActivitiesRequest(NeedsReview: false)));
          AppSettingsCommand = new AsyncRelayCommand(() => _openSettingsAsync(new AppSettingsRequest()));
          FocusFilterCommand = new RelayCommand(() => FocusFilterRequested?.Invoke(this, EventArgs.Empty));
-         CopyIdentifierCommand = new RelayCommand(() => CopyIdentifierRequested?.Invoke(this, EventArgs.Empty));
-         CopyPasswordCommand = new RelayCommand(() => CopyPasswordRequested?.Invoke(this, EventArgs.Empty));
+         CopyIdentifierCommand = new RelayCommand(_copyIdentifier);
+         CopyPasswordCommand = new RelayCommand(_copyPassword);
          ClearFiltersCommand = new RelayCommand(ClearFilters);
          LogoutCommand = new RelayCommand(() => LogoutRequested?.Invoke(this, EventArgs.Empty));
          AddServiceCommand = new RelayCommand(_addService);
@@ -469,6 +471,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer = timers.Create();
          _filterDebounceTimer.Interval = _filterDebounce;
          _filterDebounceTimer.Tick += _onFilterDebounceElapsed;
+
+         // The instance is kept: Dispose leaves the one subscribed to.
+         _navigation = AppServices.Navigation;
+         _navigation.ItemRequested += _navigation_ItemRequested;
       }
 
       public void OnLanguageChanged()
@@ -536,6 +542,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer.Tick -= _onFilterDebounceElapsed;
          _filterDebounceTimer.Dispose();
 
+         _navigation.ItemRequested -= _navigation_ItemRequested;
+
          // Drop UI listeners so EndSession's Windows language/theme Apply cannot
          // refresh a closing UserServicesView (alerts menu reorder would throw).
          if (AppServices.Session.Database is { } database)
@@ -548,11 +556,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          LanguageRefreshed = null;
          ThemeRefreshed = null;
          FiltersRefreshed = null;
-         SaveRequested = null;
-         GeneratePasswordRequested = null;
+         SelectionRestored = null;
          FocusFilterRequested = null;
-         CopyIdentifierRequested = null;
-         CopyPasswordRequested = null;
          LogoutRequested = null;
 
          GC.SuppressFinalize(this);
@@ -570,27 +575,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          private set => SetProperty(ref field, value);
       }
 
-      /// <summary>Alert groups in display order, empty groups included.</summary>
-      public IReadOnlyList<AlertGroupSummary> AlertGroups
-      {
-         get;
-         private set => SetProperty(ref field, value);
-      } = [];
-
       /// <summary>Content of the alerts menu, rebuilt by <see cref="ApplyNotifiedAlerts"/>.</summary>
       public AlertsMenuViewModel AlertsMenu { get; } = new();
-
-      /// <summary>Selected identifier of the selected account, or its first identifier.</summary>
-      public string? CurrentIdentifier
-      {
-         get
-         {
-            AccountViewModel? account = SelectedService?.SelectedAccount;
-            return account?.SelectedIdentifier?.Identifier ?? account?.Identifiers.FirstOrDefault()?.Identifier;
-         }
-      }
-
-      public string? CurrentPassword => SelectedService?.SelectedAccount?.Password;
 
       public ICommand CommandFor(AlertGroup group) => group switch
       {
@@ -629,7 +615,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          ShowSecuritySettingsAlerts = Strings.Format(nameof(Strings.Msg_ShowSecuritySettingsAlerts), summary[AlertGroup.SecuritySettings].Count);
          ShowPasskeyQualityAlerts = Strings.Format(nameof(Strings.Msg_ShowPasskeyQualityAlerts), summary[AlertGroup.PasskeyQuality].Count);
          HasAlerts = summary.TotalCount != 0;
-         AlertGroups = summary.OrderedGroups;
       }
 
       /// <summary>
@@ -674,7 +659,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       }
 
       /// <summary>
-      /// Saves the vault, rebuilds the list and restores the service and account selection.
+      /// Saves the vault, rebuilds the list, restores the service and account
+      /// selection and raises <see cref="SelectionRestored"/>, also when the save
+      /// fails. A password edit in progress is committed first, as a click on Save
+      /// does by taking the focus from the editor.
       /// </summary>
       public async Task SaveAsync()
       {
@@ -682,6 +670,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          {
             return;
          }
+
+         _ = SelectedService?.SelectedAccount?.CommitPendingPassword();
 
          string? serviceId = SelectedService?.Service.ItemId;
          string? accountId = SelectedService?.SelectedAccount?.Account.ItemId;
@@ -693,9 +683,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
          finally
          {
+            // IsSaving first: the host follows the selection again (it skips
+            // that while busy), so that it shows what the restore selects.
             IsSaving = false;
-         }
 
+            // After a failed save too: while it ran, a click could move the
+            // selection without the host showing it (busy), and the copy
+            // shortcuts act on the selection.
+            _restoreSelection(serviceId, accountId);
+         }
+      }
+
+      private void _restoreSelection(string? serviceId, string? accountId)
+      {
          if (_disposed)
          {
             return;
@@ -707,6 +707,38 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          if (SelectedService is { } service && !string.IsNullOrEmpty(accountId))
          {
             service.SelectedAccount = service.Accounts.FirstOrDefault(x => x.Account.ItemId == accountId);
+         }
+
+         SelectionRestored?.Invoke(this, new SelectionRestoredEventArgs(activate: false));
+      }
+
+      /// <summary>
+      /// "Go to" from an alert or the activity log. The user's own Id, or none,
+      /// opens the user settings. A service or account Id is selected, the filters
+      /// cleared first, and <see cref="SelectionRestored"/> asks the host to bring
+      /// the vault forward; an Id the vault does not hold is then reported.
+      /// Nothing happens while the vault saves.
+      /// </summary>
+      internal async Task NavigateToAsync(string itemId)
+      {
+         if (_disposed || IsSaving || AppServices.Session.Database?.User is not { } user)
+         {
+            return;
+         }
+
+         if (string.IsNullOrEmpty(itemId) || itemId == user.ItemId)
+         {
+            await _openSettingsAsync(new UserSettingsRequest()).ConfigureAwait(true);
+            return;
+         }
+
+         bool found = TrySelectItem(itemId);
+
+         SelectionRestored?.Invoke(this, new SelectionRestoredEventArgs(activate: true));
+
+         if (!found && AppServices.Dialogs is { } dialogs)
+         {
+            await dialogs.WarnAsync(Strings.Format(nameof(Strings.Msg_ItemNotFound), itemId), Strings.Title_ItemNotFound).ConfigureAwait(true);
          }
       }
 
@@ -744,17 +776,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          return SelectedService is not null;
       }
 
-      /// <summary>Opens the generator and writes the result into the selected account.</summary>
+      /// <summary>
+      /// Opens the generator, also when no account is selected (it copies the
+      /// password it shows on opening), and writes the inserted password into the
+      /// account that was selected when it opened, if any, unless the vault closed,
+      /// is saving or no longer holds that account by then. Nothing happens while
+      /// the vault saves.
+      /// </summary>
       public async Task GeneratePasswordIntoSelectionAsync()
       {
-         if (SelectedService?.SelectedAccount is not { } account || AppServices.Dialogs is not { } dialogs)
+         if (IsSaving || AppServices.Dialogs is not { } dialogs)
          {
             return;
          }
 
+         AccountViewModel? account = SelectedService?.SelectedAccount;
          string? password = await dialogs.ShowAsync(new GeneratePasswordRequest()).ConfigureAwait(true);
 
-         if (!string.IsNullOrEmpty(password) && !_disposed)
+         // The generator need not be modal (other hosts): the vault can have
+         // closed, started a save or lost that account meanwhile.
+         if (!string.IsNullOrEmpty(password)
+            && !_disposed
+            && !IsSaving
+            && account is not null
+            && _isInVault(account.Account))
          {
             account.Password = password;
          }
@@ -921,6 +966,38 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _addService()
          => SelectedService = AddService();
+
+      // The very instance: Undo and Redo can rebuild an account under its ItemId.
+      private static bool _isInVault(IAccount account)
+         => AppServices.Session.Database?.User?.Services
+            .Any(service => service.Accounts.Any(x => ReferenceEquals(x, account))) == true;
+
+      // Ctrl+Shift+L: the selected account's Copy. Not while saving: a click can
+      // move the selection then without the host showing it (busy), until
+      // SaveAsync restores it.
+      private void _copyIdentifier()
+      {
+         if (!IsSaving)
+         {
+            SelectedService?.SelectedAccount?.CopyIdentifierCommand.Execute(null);
+         }
+      }
+
+      // Ctrl+Shift+P: the selected account's Copy. Not while saving, since the
+      // commit would edit the vault Core is writing on a worker thread (and see
+      // _copyIdentifier).
+      private void _copyPassword()
+      {
+         if (!IsSaving)
+         {
+            SelectedService?.SelectedAccount?.CopyPasswordCommand.Execute(null);
+         }
+      }
+
+      // "Go to" in an alert or the activity log, on the UI thread. Awaited, so
+      // that a failure surfaces through the host's unhandled-exception handler.
+      private async void _navigation_ItemRequested(object? sender, ItemNavigationEventArgs e)
+         => await NavigateToAsync(e.ItemId).ConfigureAwait(true);
 
       private async Task _deleteServiceAsync()
       {

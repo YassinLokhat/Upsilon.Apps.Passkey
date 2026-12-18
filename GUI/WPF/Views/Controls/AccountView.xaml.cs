@@ -8,7 +8,6 @@ using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
-using Upsilon.Apps.Passkey.GUI.WPF.Utils;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
 {
    /// <summary>
@@ -22,7 +21,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       // view model; this view only animates it.
       private readonly ClipboardStatusViewModel _clipboardStatus = new();
 
-      internal string? GetAccountId() => _viewModel?.Account.ItemId;
+      private string? _getAccountId() => _viewModel?.Account.ItemId;
 
       public AccountView()
       {
@@ -99,7 +98,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       /// </summary>
       private void _copyAccountId_Click(object sender, RoutedEventArgs e)
       {
-         string? itemId = GetAccountId();
+         string? itemId = _getAccountId();
 
          if (itemId is null)
          {
@@ -111,52 +110,34 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          e.Handled = true;
       }
 
-      public string? GetIdentifier()
-         => _identifiers_LB.SelectedItem is IdentifierViewModel identifierViewModel
-            ? identifierViewModel.Identifier
-            : null;
-
-      public string? Password
-      {
-         get => _password_VPB.Password;
-         set
-         {
-            ArgumentNullException.ThrowIfNull(value);
-
-            if (_viewModel is null)
-            {
-               return;
-            }
-
-            _viewModel.Password = value;
-
-            _password_VPB.Password = value;
-            _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
-            _refreshPasswordHistory();
-         }
-      }
-
       internal void SetDataContext(AccountViewModel? dataContext)
       {
-         // Drop any previously revealed / mirrored secrets before switching.
-         _clearSecrets();
+         // The editor belongs to the account shown: let go of it, and of the view
+         // model, before the box is wiped, so that no commit reads an emptied box
+         // or writes this account's password back into it.
+         AccountViewModel? previous = _viewModel;
+         previous?.AttachPasswordInput(null);
 
          // The password box colour is set from code (the box is not bound): follow
          // the view model when it changes, e.g. after a theme switch.
-         _viewModel?.PropertyChanged -= _viewModel_PropertyChanged;
+         previous?.PropertyChanged -= _viewModel_PropertyChanged;
+         _viewModel = null;
+
+         // Drop any previously revealed / mirrored secrets before switching.
+         _clearSecrets();
+
          dataContext?.PropertyChanged += _viewModel_PropertyChanged;
 
          if (dataContext is null)
          {
             DataContext = null;
-            _viewModel = null;
             _identifiers_LB.ItemsSource = null;
 
             return;
          }
 
          // Identifiers.Count == 0 forces a rebuild (e.g. after Undo/Redo SyncFromModel).
-         bool sameAccount = ReferenceEquals(_viewModel, dataContext) && dataContext.Identifiers.Count > 0;
+         bool sameAccount = ReferenceEquals(previous, dataContext) && dataContext.Identifiers.Count > 0;
          DataContext = _viewModel = dataContext;
 
          // Keep existing IdentifierViewModels (and their per-row baselines) when
@@ -175,13 +156,34 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          _password_VPB.Password = _viewModel.Password;
          _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
          _refreshPasswordHistory();
+
+         // Copy, QR, Save and the window's shortcuts commit what the box holds first.
+         _viewModel.AttachPasswordInput(_password_VPB);
       }
 
       private void _viewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
       {
-         if (e.PropertyName == nameof(AccountViewModel.PasswordState) && ReferenceEquals(sender, _viewModel) && _viewModel is not null)
+         if (!ReferenceEquals(sender, _viewModel) || _viewModel is null)
          {
-            _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
+            return;
+         }
+
+         switch (e.PropertyName)
+         {
+            case nameof(AccountViewModel.PasswordState):
+               _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
+               break;
+
+            // Committed from the box or written by the generator: the box shows
+            // the stored password (unchanged when it already does) and the
+            // history gets the new entry.
+            case nameof(AccountViewModel.Password):
+               _password_VPB.Password = _viewModel.Password;
+               _refreshPasswordHistory();
+               break;
+
+            default:
+               break;
          }
       }
 
@@ -239,9 +241,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         _viewModel.Password = _password_VPB.Password;
-         _password_VPB.BackgroundColor = VisualStateBrushes.For(_viewModel.PasswordState);
-         _refreshPasswordHistory();
+         // A change comes back through PropertyChanged (box, history, colour).
+         _ = _viewModel.CommitPassword(_password_VPB);
       }
 
       private void _password_VPB_Aborted(object sender, EventArgs e)
@@ -283,8 +284,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         AppServices.Clipboard.SetText(_password_VPB.Password,
-          ClipboardManager.AutoClearAfter);
+         // Commits what the box holds first (the access key does not take the focus).
+         _viewModel.CopyPasswordCommand.Execute(null);
 
          // One brighter pulse of the core's glow, then it settles.
          _ = Motion.Pulse(_corePulse_B);
@@ -298,8 +299,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
-         QrCodeView.ShowQrCode(_password_VPB.Password,
-            AppServices.Session.User?.Settings.ShowPasswordDelay ?? 0);
+         _viewModel.ShowQrCodePasswordCommand.Execute(null);
       }
 
       private void _identifiers_LB_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)

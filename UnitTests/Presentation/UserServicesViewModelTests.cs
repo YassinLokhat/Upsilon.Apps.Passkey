@@ -298,7 +298,7 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void Case13_ApplyAlertSummary_ExposesTotalsAndOrderedGroups()
+      public void Case13_ApplyAlertSummary_ExposesTotalsAndGroupCommands()
       {
          using UserServicesViewModel vm = new("Test");
 
@@ -306,7 +306,6 @@ namespace UnitTests.Presentation
 
          _ = vm.HasAlerts.Should().BeFalse();
          _ = vm.ShowAlerts.Should().Be(Strings.Format(nameof(Strings.Msg_ShowAlerts), 0));
-         _ = vm.AlertGroups.Should().Equal(AlertSummary.Empty.OrderedGroups);
 
          foreach (AlertGroup group in Enum.GetValues<AlertGroup>())
          {
@@ -317,26 +316,48 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void Case14_CurrentIdentifierAndPassword_FollowSelection()
+      /*
+       * Ctrl+Shift+L copies the selected identifier, and Ctrl+Shift+P the
+       * selected account's password, the edit in progress committed first.
+       * Without a selected account or identifier, nothing is copied.
+      */
+      public void Case14_WindowCopyCommands_CopyFromTheSelectedAccount()
       {
-         IService service = _database!.User!.AddService("Copy Service");
+         _database!.User!.Settings.CleaningClipboardTimeout = 21;
+         IService service = _database.User.AddService("Copy Service");
          _ = service.AddAccount("Copy", UnitTestsHelper.Ids("first@test", "second@test"), "pw-copy");
+         FakeClipboardService clipboard = ViewModelTestServices.Clipboard;
 
          using UserServicesViewModel vm = new("Test");
          vm.RefreshFilters();
 
-         _ = vm.CurrentIdentifier.Should().BeNull();
+         // RefreshFilters selects the first service and its first account.
+         vm.SelectedService = null;
+         vm.CopyIdentifierCommand.Execute(null);
+         vm.CopyPasswordCommand.Execute(null);
+         _ = clipboard.Texts.Should().BeEmpty("no account is selected");
 
          vm.SelectedService = vm.Services.Single();
          AccountViewModel account = vm.SelectedService.Accounts.Single();
          vm.SelectedService.SelectedAccount = account;
          account.LoadIdentifiers();
+         account.SelectedIdentifier = null;
 
-         _ = vm.CurrentIdentifier.Should().Be("first@test");
-         _ = vm.CurrentPassword.Should().Be("pw-copy");
+         vm.CopyIdentifierCommand.Execute(null);
+         _ = clipboard.Texts.Should().BeEmpty("no identifier is selected");
 
          account.SelectedIdentifier = account.Identifiers[1];
-         _ = vm.CurrentIdentifier.Should().Be("second@test");
+         vm.CopyIdentifierCommand.Execute(null);
+         _ = clipboard.Texts.Should().Equal("second@test");
+         _ = clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(21));
+
+         FakeSecretInput input = new() { Value = "pw-typed" };
+         account.AttachPasswordInput(input);
+         vm.CopyPasswordCommand.Execute(null);
+
+         _ = account.Password.Should().Be("pw-typed");
+         _ = clipboard.Texts.Should().Equal("second@test", "pw-typed");
+         _ = clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(21));
       }
 
       [TestMethod]
