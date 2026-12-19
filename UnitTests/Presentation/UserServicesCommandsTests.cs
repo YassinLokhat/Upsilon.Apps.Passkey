@@ -8,6 +8,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
@@ -45,25 +46,21 @@ namespace UnitTests.Presentation
       private static FakeTimerFactory _timers => (FakeTimerFactory)AppServices.Timers!;
 
       [TestMethod]
+      /*
+       * Focus and Logout are left to the host; the other window commands run in
+       * the view model (see Case06 and Case15 to Case21).
+      */
       public void Case01_SimpleCommands_RaiseTheirEvents()
       {
          using UserServicesViewModel vm = new("Test");
          List<string> raised = [];
-         vm.SaveRequested += (_, _) => raised.Add("save");
-         vm.GeneratePasswordRequested += (_, _) => raised.Add("generate");
          vm.FocusFilterRequested += (_, _) => raised.Add("focus");
-         vm.CopyIdentifierRequested += (_, _) => raised.Add("identifier");
-         vm.CopyPasswordRequested += (_, _) => raised.Add("password");
          vm.LogoutRequested += (_, _) => raised.Add("logout");
 
-         vm.SaveCommand.Execute(null);
-         vm.GeneratePasswordCommand.Execute(null);
          vm.FocusFilterCommand.Execute(null);
-         vm.CopyIdentifierCommand.Execute(null);
-         vm.CopyPasswordCommand.Execute(null);
          vm.LogoutCommand.Execute(null);
 
-         _ = raised.Should().Equal("save", "generate", "focus", "identifier", "password", "logout");
+         _ = raised.Should().Equal("focus", "logout");
 
          vm.ServiceFilter = "x";
          vm.ClearFiltersCommand.Execute(null);
@@ -189,29 +186,58 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public async Task Case06_GeneratePasswordIntoSelection_WritesDialogResult()
+      /*
+       * The generator opens without a selection too (it copies the password it
+       * shows), and writes nothing then. With a selection, the inserted password
+       * goes into the account selected when it opened; a cancelled generator
+       * writes nothing, and nor does one whose account was deleted, or whose
+       * vault view closed (the session ended), meanwhile.
+      */
+      public async Task Case06_GeneratePasswordIntoSelection_WritesIntoTheAccountSelectedAtOpening()
       {
-         IUser user = _database!.User!;
-         IService service = user.AddService("Generated");
+         IService service = _database!.User!.AddService("Generated");
          IAccount account = service.AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "initial");
+         IAccount other = service.AddAccount("Other", UnitTestsHelper.Ids("other@example.com"), "other");
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ViewResults[typeof(GeneratePasswordRequest)] = "G3nerated!Pass";
 
          using UserServicesViewModel vm = new("Test");
 
-         // No selection: nothing to fill.
+         // No selection: the generator opens, and nothing is written.
          vm.SelectedService = null;
-         await vm.GeneratePasswordIntoSelectionAsync();
-         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().BeEmpty();
-
-         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
-
-         // Cancelled generator leaves the password untouched.
-         await vm.GeneratePasswordIntoSelectionAsync();
+         await ((AsyncRelayCommand)vm.GeneratePasswordCommand).ExecuteAsync(null);
+         _ = dialogs.ShownRequests.Should().ContainSingle().Which.Should().BeOfType<GeneratePasswordRequest>();
          _ = account.Password.Should().Be("initial");
+         _ = other.Password.Should().Be("other");
 
-         ViewModelTestServices.Dialogs.ViewResults[typeof(GeneratePasswordRequest)] = "G3nerated!Pass";
+         // The account selected at opening gets the password, wherever the
+         // selection is when the generator closes.
+         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
+         dialogs.Showing = _ => vm.SelectedService!.SelectedAccount = vm.SelectedService.Accounts.Single(x => x.Account.ItemId == other.ItemId);
          await vm.GeneratePasswordIntoSelectionAsync();
+         _ = account.Password.Should().Be("G3nerated!Pass");
+         _ = other.Password.Should().Be("other");
 
-         _ = vm.CurrentPassword.Should().Be("G3nerated!Pass");
+         // A cancelled generator writes nothing.
+         dialogs.Showing = null;
+         _ = dialogs.ViewResults.Remove(typeof(GeneratePasswordRequest));
+         await vm.GeneratePasswordIntoSelectionAsync();
+         _ = dialogs.ShownRequests.Should().HaveCount(3);
+         _ = other.Password.Should().Be("other");
+
+         // Neither does one whose account was deleted while it was open.
+         dialogs.ViewResults[typeof(GeneratePasswordRequest)] = "G0ne!Pass";
+         dialogs.Showing = _ => service.DeleteAccount(other);
+         await vm.GeneratePasswordIntoSelectionAsync();
+         _ = dialogs.ShownRequests.Should().HaveCount(4);
+         _ = other.Password.Should().Be("other");
+
+         // Nor one whose vault view closed while it was open.
+         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
+         dialogs.ViewResults[typeof(GeneratePasswordRequest)] = "L4te!Pass";
+         dialogs.Showing = _ => vm.Dispose();
+         await vm.GeneratePasswordIntoSelectionAsync();
+         _ = dialogs.ShownRequests.Should().HaveCount(5);
          _ = account.Password.Should().Be("G3nerated!Pass");
       }
 
@@ -402,6 +428,217 @@ namespace UnitTests.Presentation
          _ = vm.SelectedService!.Accounts.Select(x => x.Account.Label).Should().Equal("First", "Second");
          _ = vm.SelectedService.Accounts.Select(x => x.Account.ItemId).Should().OnlyHaveUniqueItems();
          _ = vm.SelectedService.Accounts[0].Account.ItemId.Should().Be(first.ItemId);
+      }
+
+      [TestMethod]
+      /*
+       * Ctrl+S commits the password edit in progress before saving, as a click
+       * on Save does by taking the focus from the editor. Once saved, the
+       * selection is restored and SelectionRestored asks the host to scroll it
+       * into view, without bringing the vault forward.
+      */
+      public async Task Case15_Save_CommitsThePendingPasswordFirst()
+      {
+         IAccount account = _database!.User!.AddService("Saved").AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "initial");
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
+         FakeSecretInput input = new() { Value = "typed-before-save" };
+         vm.SelectedService!.SelectedAccount!.AttachPasswordInput(input);
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+
+         await ((AsyncRelayCommand)vm.SaveCommand).ExecuteAsync(null);
+
+         _ = account.Password.Should().Be("typed-before-save");
+         _ = _database.User.HasChanged().Should().BeFalse("the committed password is saved");
+         _ = restored.Should().Equal(false);
+         _ = vm.SelectedService!.SelectedAccount!.Account.ItemId.Should().Be(account.ItemId);
+      }
+
+      [TestMethod]
+      /*
+       * While the vault saves (Core writes it on a worker thread), the window
+       * commands that would edit it or open a dialog do nothing: Save again,
+       * the generator, Ctrl+Shift+P (its commit) and "Go to". Nor does
+       * Ctrl+Shift+L: a click can move the selection then without the host
+       * showing it.
+      */
+      public async Task Case16_WhileSaving_SaveGenerateCopyAndGoToDoNothing()
+      {
+         IService service = _database!.User!.AddService("Busy");
+         IAccount account = service.AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "initial");
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ViewResults[typeof(GeneratePasswordRequest)] = "G3nerated!Pass";
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
+         AccountViewModel selected = vm.SelectedService!.SelectedAccount!;
+         selected.LoadIdentifiers();
+         selected.SelectedIdentifier = selected.Identifiers[0];
+         FakeSecretInput input = new() { Value = "initial" };
+         selected.AttachPasswordInput(input);
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+         int readsWhenSaving = -1;
+         vm.PropertyChanged += (_, e) =>
+         {
+            if (e.PropertyName == nameof(vm.IsSaving) && vm.IsSaving)
+            {
+               input.Value = "typed-while-saving";
+               readsWhenSaving = input.ReadCount;
+
+               vm.SaveCommand.Execute(null);
+               vm.GeneratePasswordCommand.Execute(null);
+               vm.CopyIdentifierCommand.Execute(null);
+               vm.CopyPasswordCommand.Execute(null);
+               AppServices.Navigation.RequestItem(service.ItemId);
+               AppServices.Navigation.RequestItem("A-unknown");
+               AppServices.Navigation.RequestItem(_database.User.ItemId);
+            }
+         };
+
+         await vm.SaveAsync();
+
+         _ = readsWhenSaving.Should().Be(1, "Save itself commits once, before it starts");
+         _ = input.ReadCount.Should().Be(readsWhenSaving, "nothing commits while saving");
+         _ = account.Password.Should().Be("initial");
+         _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+         _ = dialogs.ShownRequests.Should().BeEmpty();
+         _ = dialogs.Warnings.Should().BeEmpty();
+         _ = restored.Should().Equal(false);
+      }
+
+      [TestMethod]
+      /*
+       * "Go to" from an alert or the activity log clears the filters, selects
+       * the item even when a filter hid it, and asks the host to bring the
+       * vault forward (SelectionRestored with Activate).
+      */
+      public void Case17_GoTo_SelectsAHiddenItemAndBringsTheVaultForward()
+      {
+         IUser user = _database!.User!;
+         IService service = user.AddService("Hidden");
+         IAccount account = service.AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "pw");
+         _ = user.AddService("Shown");
+
+         using UserServicesViewModel vm = new("Test");
+         vm.ServiceFilter = "Shown";
+         vm.RefreshFilters();
+         _ = vm.Services.Select(s => s.ServiceName).Should().Equal("Shown");
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+
+         AppServices.Navigation.RequestItem(account.ItemId);
+
+         _ = restored.Should().Equal(true);
+         _ = vm.ServiceFilter.Should().BeEmpty();
+         _ = vm.SelectedService!.Service.ItemId.Should().Be(service.ItemId);
+         _ = vm.SelectedService.SelectedAccount!.Account.ItemId.Should().Be(account.ItemId);
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * "Go to" an Id the vault does not hold brings the vault forward first,
+       * so that the warning shows over it, then reports the Id.
+      */
+      public void Case18_GoTo_UnknownItem_WarnsOverTheVault()
+      {
+         using UserServicesViewModel vm = new("Test");
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+         int restoredWhenWarned = -1;
+         dialogs.Warning = () => restoredWhenWarned = restored.Count;
+
+         AppServices.Navigation.RequestItem("A-unknown");
+
+         _ = restored.Should().Equal(true);
+         _ = restoredWhenWarned.Should().Be(1, "the vault comes forward before the warning");
+         _ = dialogs.Warnings.Should().Equal(Strings.Format(nameof(Strings.Msg_ItemNotFound), "A-unknown"));
+         _ = vm.SelectedService.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * "Go to" the user's own Id, or to no Id, opens the user settings and
+       * leaves the selection as it is.
+      */
+      public void Case19_GoTo_OwnId_OpensTheUserSettings()
+      {
+         using UserServicesViewModel vm = new("Test");
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+
+         AppServices.Navigation.RequestItem(_database!.User!.ItemId);
+         AppServices.Navigation.RequestItem(string.Empty);
+
+         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().Equal(new UserSettingsRequest(), new UserSettingsRequest());
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+         _ = restored.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A disposed vault view model no longer follows "Go to": a later request
+       * selects nothing, opens nothing and reports nothing. Once the session
+       * ended, "Go to" does nothing either.
+      */
+      public async Task Case20_GoTo_AfterDisposeOrSessionEnd_DoesNothing()
+      {
+         IAccount account = _database!.User!.AddService("Gone").AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "pw");
+         using UserServicesViewModel vm = new("Test");
+
+         // The constructor selects the first service: start from none.
+         vm.SelectedService = null;
+         vm.Dispose();
+         AppServices.Navigation.RequestItem(account.ItemId);
+         AppServices.Navigation.RequestItem("A-unknown");
+         AppServices.Navigation.RequestItem(_database.User.ItemId);
+         await vm.NavigateToAsync(account.ItemId);
+
+         _ = vm.SelectedService.Should().BeNull();
+
+         using UserServicesViewModel ended = new("Test");
+         AppServices.Session.EndSession();
+         await ended.NavigateToAsync("A-unknown");
+         await ended.NavigateToAsync(string.Empty);
+
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A failed save reaches the caller, and still ends IsSaving and restores
+       * the selection, so that the host shows it again. Here Core fails because
+       * the session ends as the save starts: the list is then rebuilt empty.
+      */
+      public async Task Case21_Save_WhenItFails_StillEndsAndRestoresTheSelection()
+      {
+         IAccount account = _database!.User!.AddService("Failed").AddAccount("Main", UnitTestsHelper.Ids("main@example.com"), "pw");
+
+         using UserServicesViewModel vm = new("Test");
+         _ = vm.TrySelectItem(account.ItemId).Should().BeTrue();
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+         vm.PropertyChanged += (_, e) =>
+         {
+            if (e.PropertyName == nameof(vm.IsSaving) && vm.IsSaving)
+            {
+               AppServices.Session.EndSession();
+            }
+         };
+
+         Func<Task> save = vm.SaveAsync;
+         _ = await save.Should().ThrowAsync<NullValueException>();
+
+         _ = vm.IsSaving.Should().BeFalse();
+         _ = restored.Should().Equal(false);
+         _ = vm.Services.Should().BeEmpty();
+         _ = vm.SelectedService.Should().BeNull();
       }
 
       private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)

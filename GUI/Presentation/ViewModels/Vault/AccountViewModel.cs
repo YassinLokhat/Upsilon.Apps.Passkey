@@ -1,6 +1,7 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -17,6 +18,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public readonly IAccount Account;
       private bool _disposed;
 
+      // The editor showing this account's password (see AttachPasswordInput).
+      private ISecretInput? _passwordInput;
+
       public AccountViewModel(IAccount account)
       {
          Account = account;
@@ -28,6 +32,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          DeleteIdentifierCommand = new RelayCommand(_deleteIdentifier);
          CopyIdentifierCommand = new RelayCommand(_copyIdentifier);
          ShowQrCodeIdentifierCommand = new AsyncRelayCommand(() => ClipboardPolicy.ShowQrCodeAsync(SelectedIdentifier?.Identifier));
+         CopyPasswordCommand = new RelayCommand(_copyPassword);
+         ShowQrCodePasswordCommand = new AsyncRelayCommand(_showQrCodePasswordAsync);
          ViewActivitiesCommand = new AsyncRelayCommand(() => ShowActivitiesAsync(Account.ItemId));
       }
 
@@ -37,6 +43,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public ICommand DeleteIdentifierCommand { get; }
       public ICommand CopyIdentifierCommand { get; }
       public ICommand ShowQrCodeIdentifierCommand { get; }
+
+      /// <summary>
+      /// Commits the edit in progress (see <see cref="AttachPasswordInput"/>), then
+      /// copies the password, cleared after the vault's clipboard delay. Like
+      /// <see cref="CommitPassword"/>, not to be run while the vault saves: the
+      /// host disables it then, as the WPF view does with its busy cursor.
+      /// </summary>
+      public ICommand CopyPasswordCommand { get; }
+
+      /// <summary>
+      /// Commits the edit in progress (see <see cref="AttachPasswordInput"/>), then
+      /// shows the password as a QR code for the vault's display delay. Not to be
+      /// run while the vault saves (see <see cref="CopyPasswordCommand"/>).
+      /// </summary>
+      public ICommand ShowQrCodePasswordCommand { get; }
+
       public ICommand ViewActivitiesCommand { get; }
 
       public IdentifierViewModel? SelectedIdentifier
@@ -159,12 +181,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             isNotifiedWeak: PasswordWeak,
             isNotifiedLeak: PasswordLeaked);
 
+      /// <summary>
+      /// The stored password. Never bind it to typing: each change scans the
+      /// alerts again. An editor holds what is typed and commits it through
+      /// <see cref="CommitPassword"/>. An empty value is ignored, as Core
+      /// ignores it: an account keeps its password.
+      /// </summary>
       public string Password
       {
          get => Account.Password;
          set
          {
-            if (Account.Password != value)
+            if (!string.IsNullOrEmpty(value)
+               && Account.Password != value)
             {
                Account.Password = value;
                _evaluateQuality(value);
@@ -174,6 +203,57 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             }
          }
       }
+
+      /// <summary>
+      /// Binds the editor that shows this account's password, so that commands
+      /// without one at hand (Copy, QR, the vault's Save and shortcuts) commit an
+      /// edit in progress first. <see langword="null"/> lets go of it, and so does
+      /// <see cref="Dispose"/>. The editor is read on a commit only, never as it is
+      /// typed in.
+      /// </summary>
+      public void AttachPasswordInput(ISecretInput? input)
+         => _passwordInput = _disposed ? null : input;
+
+      /// <summary>
+      /// Commits what <paramref name="input"/> holds as the password. The editor is
+      /// read once, and the password (with the alerts) changes only when the value
+      /// differs. The editor is not cleared: it goes on showing the stored
+      /// password. An emptied editor commits nothing, since Core keeps the stored
+      /// password: the editor is given it back. A disposed view model commits
+      /// nothing. Not to be called while the vault saves (see
+      /// <see cref="UserServicesViewModel.IsSaving"/>): Core writes it on a worker
+      /// thread.
+      /// </summary>
+      /// <returns>True when the password changed.</returns>
+      public bool CommitPassword(ISecretInput input)
+      {
+         ArgumentNullException.ThrowIfNull(input);
+
+         if (_disposed)
+         {
+            return false;
+         }
+
+         string typed = input.Read();
+         if (string.Equals(typed, Account.Password, StringComparison.Ordinal))
+         {
+            return false;
+         }
+
+         if (string.IsNullOrEmpty(typed))
+         {
+            input.Write(Account.Password);
+            return false;
+         }
+
+         Password = typed;
+         return true;
+      }
+
+      /// <summary>Commits the attached editor, if any (see <see cref="AttachPasswordInput"/>).</summary>
+      /// <returns>True when the password changed.</returns>
+      internal bool CommitPendingPassword()
+         => _passwordInput is { } input && CommitPassword(input);
 
       public PasswordViewModel[] Passwords
       {
@@ -341,6 +421,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
 
          _disposed = true;
+         _passwordInput = null;
          AppServices.Session.Alerts.NotifiedAlertsChanged -= _onAlertsChanged;
       }
 
@@ -591,6 +672,43 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
 
          AppServices.Clipboard?.SetText(SelectedIdentifier.Identifier, ClipboardPolicy.AutoClearAfter);
+      }
+
+      private void _copyPassword()
+      {
+         // Not once the vault is closed: without its settings, the copy would
+         // never be cleared. The delay is read with this check, before the
+         // commit: a logout in between (on Core's timer thread) cannot turn it
+         // into "never cleared".
+         if (_disposed || AppServices.Session.User is not { } user)
+         {
+            return;
+         }
+
+         int autoClearAfter = user.Settings.CleaningClipboardTimeout;
+         _ = CommitPendingPassword();
+
+         string password = Password;
+         if (!string.IsNullOrEmpty(password))
+         {
+            AppServices.Clipboard?.SetText(password, autoClearAfter);
+         }
+      }
+
+      private Task _showQrCodePasswordAsync()
+      {
+         // Not once the vault is closed: without its settings, the QR code would
+         // stay until closed. The delay is read with this check, before the
+         // commit (see _copyPassword).
+         if (_disposed || AppServices.Session.User is not { } user)
+         {
+            return Task.CompletedTask;
+         }
+
+         int showSecretDelay = user.Settings.ShowPasswordDelay;
+         _ = CommitPendingPassword();
+
+         return ClipboardPolicy.ShowQrCodeAsync(Password, showSecretDelay);
       }
 
       public override string ToString() => $"{(Account.HasChanged() ? "* " : string.Empty)}{Account}";

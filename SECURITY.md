@@ -350,7 +350,9 @@ login:
   (the shared session service records auto-cleared copies); it does not reveal
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
   Ctrl+Shift+P shortcuts copy the selected identifier / password through the
-  same clipboard path; they do not paste (no synthetic Ctrl+V).
+  same clipboard path; they do not paste (no synthetic Ctrl+V). Ctrl+Shift+P,
+  like the password's Copy and QR buttons, first commits an edit in progress,
+  so what is copied or shown is the stored password.
 - **Password generator copies**: every password the generator produces (the
   one shown when it opens, Regenerate, an option change) is copied at once
   through the same path. While a vault whose `CleaningClipboardTimeout` is

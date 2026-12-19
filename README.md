@@ -954,7 +954,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     clears the clipboard, use **Copy**). While the services window is open,
     **Ctrl+Shift+L** copies the selected identifier and **Ctrl+Shift+P** copies
     the selected password to the clipboard (no automatic paste; the clipboard
-    still auto-clears).
+    still auto-clears). Like the password's **Copy** and QR buttons,
+    Ctrl+Shift+P first commits an edit in progress in the password box.
 *   **Offline leak database**: App Settings can build / update / enable / delete
     the local `.pkbf` Bloom filter next to the executable, and schedule
     auto-refresh of an existing file at startup
@@ -1023,6 +1024,9 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
     an issue alert (Open user settings), then from Activities (Go to item on an
     activity of the vault itself): it closes with that window.
 9.  In the vault, press Ctrl+Shift+L / Ctrl+Shift+P: the selected identifier / password is copied (never pasted) and cleared after the timeout.
+    Type a new password and, without leaving the password box, press
+    Ctrl+Shift+P: the typed password is stored, then copied. Type another one
+    and press Ctrl+S: it is saved.
 10. Show a password as a QR code and confirm the window closes after the configured delay.
 11. Close while an offline leak-database build/update is running: Yes / No / Cancel
     (finish after vault lock, cancel, or stay open).
