@@ -6,7 +6,8 @@
    public interface IPasswordFactory
    {
       /// <summary>
-      /// Whether an offline Bloom filter is currently attached for post-network fallback.
+      /// Whether an offline Bloom filter is currently attached, for post-network
+      /// fallback and for <see cref="PasswordLeakedOffline"/>.
       /// </summary>
       bool HasLocalFilter { get; }
 
@@ -47,5 +48,18 @@
       /// Same as <see cref="PasswordLeaked"/> without blocking the caller.
       /// </summary>
       Task<bool> PasswordLeakedAsync(string password, CancellationToken cancellationToken = default);
+
+      /// <summary>
+      /// Checks <paramref name="password"/> against the offline leak filter only:
+      /// nothing is sent to the network, not even a hash prefix. Use it for
+      /// secrets whose hash prefix must never leave the device, such as the
+      /// master passkeys.
+      /// </summary>
+      /// <returns>
+      /// <see langword="true"/> when the filter reports a possible hit,
+      /// <see langword="false"/> on a miss, <see langword="null"/> when no offline
+      /// filter is attached (the default for implementations without one).
+      /// </returns>
+      bool? PasswordLeakedOffline(string password) => null;
    }
 }

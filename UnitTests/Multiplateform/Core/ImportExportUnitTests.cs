@@ -864,6 +864,163 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A setting out of its bounds refuses the whole import: no setting is
+       * applied and no service is added, the valid ones of the file included.
+      */
+      public void Case_ImportJson_RejectsSettingOutOfRange()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string importFile = UnitTestsHelper.GetTestFilePath($"{username}/setting_out_of_range.json", createIfNotExists: true);
+         File.WriteAllText(importFile, """
+            {
+              "Settings": {
+                "LogoutTimeout": 7,
+                "CleaningClipboardTimeout": 77,
+                "ShowPasswordDelay": 777,
+                "NumberOfOldPasswordToKeep": 7,
+                "NumberOfMonthActivitiesToKeep": -1,
+                "AlertsToNotify": ["PasswordUpdateReminder"]
+              },
+              "Services": [
+                {
+                  "ServiceName": "ValidService",
+                  "Url": "http://valid.xyz",
+                  "Notes": "",
+                  "Accounts": [
+                    {
+                      "Label": "Account0",
+                      "Identifiers": [ { "Type": "Email", "Value": "account0@valid.xyz" } ],
+                      "Password": "0000",
+                      "Passwords": {},
+                      "Notes": "",
+                      "PasswordUpdateReminderDelay": 3,
+                      "Options": "None"
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         int logoutBefore = database.User.Settings.LogoutTimeout;
+         int retentionBefore = database.User.Settings.NumberOfMonthActivitiesToKeep;
+         Stack<ExpectedActivity> expectedActivities = new();
+
+         ImportExportError imported = database.ImportFromFile(importFile);
+
+         expectedActivities.Push(ExpectedActivity.ImportStarted(username, importFile));
+         expectedActivities.Push(ExpectedActivity.ImportFailed(username, ImportExportError.ValueOutOfRange));
+
+         _ = imported.Should().Be(ImportExportError.ValueOutOfRange);
+         _ = database.User.Settings.LogoutTimeout.Should().Be(logoutBefore);
+         _ = database.User.Settings.NumberOfMonthActivitiesToKeep.Should().Be(retentionBefore);
+         _ = database.User.Services.Should().BeEmpty();
+         UnitTestsHelper.LastActivitiesShouldMatch(database, [.. expectedActivities]);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An account's reminder delay out of its bounds refuses the whole import:
+       * the valid settings of the same file are not applied either.
+      */
+      public void Case_ImportJson_RejectsReminderDelayOutOfRange()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string importFile = UnitTestsHelper.GetTestFilePath($"{username}/delay_out_of_range.json", createIfNotExists: true);
+         File.WriteAllText(importFile, """
+            {
+              "Settings": {
+                "LogoutTimeout": 7,
+                "CleaningClipboardTimeout": 77,
+                "ShowPasswordDelay": 777,
+                "NumberOfOldPasswordToKeep": 7,
+                "NumberOfMonthActivitiesToKeep": 7,
+                "AlertsToNotify": ["PasswordUpdateReminder"]
+              },
+              "Services": [
+                {
+                  "ServiceName": "ValidService",
+                  "Url": "http://valid.xyz",
+                  "Notes": "",
+                  "Accounts": [
+                    {
+                      "Label": "Account0",
+                      "Identifiers": [ { "Type": "Email", "Value": "account0@valid.xyz" } ],
+                      "Password": "0000",
+                      "Passwords": {},
+                      "Notes": "",
+                      "PasswordUpdateReminderDelay": 5000,
+                      "Options": "None"
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         int logoutBefore = database.User.Settings.LogoutTimeout;
+         Stack<ExpectedActivity> expectedActivities = new();
+
+         ImportExportError imported = database.ImportFromFile(importFile);
+
+         expectedActivities.Push(ExpectedActivity.ImportStarted(username, importFile));
+         expectedActivities.Push(ExpectedActivity.ImportFailed(username, ImportExportError.ValueOutOfRange));
+
+         _ = imported.Should().Be(ImportExportError.ValueOutOfRange);
+         _ = database.User.Settings.LogoutTimeout.Should().Be(logoutBefore);
+         _ = database.User.Services.Should().BeEmpty();
+         UnitTestsHelper.LastActivitiesShouldMatch(database, [.. expectedActivities]);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The CSV import checks every row before adding anything: one reminder
+       * delay out of its bounds refuses the file.
+      */
+      public void Case_ImportCSV_RejectsReminderDelayOutOfRange()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string importFile = UnitTestsHelper.GetTestFilePath($"{username}/delay_out_of_range.csv", createIfNotExists: true);
+         File.WriteAllText(importFile, string.Join('\n',
+            "ServiceName\tServiceUrl\tServiceNotes\tAccountLabel\tIdentifiers\tPassword\tAccountNotes\tAccountOptions\tPasswordUpdateReminderDelay",
+            "\"Service0\"\t\"http://service0.xyz\"\t\"\"\t\"Account0\"\t\"account0@service0.xyz\"\t\"0000\"\t\"\"\t\"None\"\t3",
+            "\"Service0\"\t\"http://service0.xyz\"\t\"\"\t\"Account1\"\t\"account1@service0.xyz\"\t\"1111\"\t\"\"\t\"None\"\t-1"));
+
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         Stack<ExpectedActivity> expectedActivities = new();
+
+         ImportExportError imported = database.ImportFromFile(importFile);
+
+         expectedActivities.Push(ExpectedActivity.ImportStarted(username, importFile));
+         expectedActivities.Push(ExpectedActivity.ImportFailed(username, ImportExportError.ValueOutOfRange));
+
+         _ = imported.Should().Be(ImportExportError.ValueOutOfRange);
+         _ = database.User.Services.Should().BeEmpty();
+         UnitTestsHelper.LastActivitiesShouldMatch(database, [.. expectedActivities]);
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       private static void _pushImportedAccount(Stack<ExpectedActivity> expectedActivities, string serviceName, string accountName, string notes)
       {
          expectedActivities.Push(ExpectedActivity.ItemAdded(false, serviceName: serviceName, fieldValue: accountName));

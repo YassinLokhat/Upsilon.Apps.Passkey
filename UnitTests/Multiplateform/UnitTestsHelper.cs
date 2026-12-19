@@ -85,8 +85,13 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
       // that anchors verification still lives in the tamper-proof database, so
       // the stored public key no longer matches it: a key substitution.
       public static void TamperActivityLogPublicKey(string databaseFile)
+         => TamperActivityLogPublicKey(databaseFile, out _);
+
+      // Same key substitution, handing back the attacker's private key so a test
+      // can check which stored entries the attacker is able to read.
+      public static void TamperActivityLogPublicKey(string databaseFile, out string attackerPrivateKey)
       {
-         CryptographyCenter.GenerateRandomKeys(out string attackerPublicKey, out _);
+         CryptographyCenter.GenerateRandomKeys(out string attackerPublicKey, out attackerPrivateKey);
 
          JsonNode node = _readActivityNode(databaseFile);
          node["PublicKey"] = attackerPublicKey;
@@ -107,6 +112,42 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
          list[1] = first;
 
          _writeActivityNode(databaseFile, node);
+      }
+
+      // Prepends an entry to the log, count times, as anyone holding the file
+      // can. Entries are stored newest-first and the seal covers only the oldest
+      // SealedCount ones, so the entries join the unsealed part and the seal
+      // still verifies.
+      public static void InjectActivityLogEntry(string databaseFile, string entry, int count = 1)
+      {
+         JsonNode node = _readActivityNode(databaseFile);
+         IEnumerable<string> storedEntries = node["ActivityList"]!.AsArray().Select(x => x!.GetValue<string>());
+         node["ActivityList"] = new JsonArray([.. Enumerable.Repeat(entry, count).Concat(storedEntries).Select(x => (JsonNode?)x)]);
+
+         _writeActivityNode(databaseFile, node);
+      }
+
+      public static string ReadActivityLogPublicKey(string databaseFile)
+         => _readActivityNode(databaseFile)["PublicKey"]!.GetValue<string>();
+
+      public static int ReadActivityLogSealedCount(string databaseFile)
+         => _readActivityNode(databaseFile)["SealedCount"]!.GetValue<int>();
+
+      public static string[] ReadActivityLogEntries(string databaseFile)
+         => [.. _readActivityNode(databaseFile)["ActivityList"]!.AsArray().Select(x => x!.GetValue<string>())];
+
+      // Decrypts one stored entry with the given private key, or returns null
+      // when that key cannot read it.
+      public static string? TryDecryptActivityLogEntry(string entry, string privateKey)
+      {
+         try
+         {
+            return CryptographyCenter.DecryptAsymmetrically(entry, privateKey);
+         }
+         catch (Exception ex) when (ex is WrongPasswordException or CorruptedSourceException)
+         {
+            return null;
+         }
       }
 
       // Reproduces the FileLocker pipeline for the (unencrypted) header entry:

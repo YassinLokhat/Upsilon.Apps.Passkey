@@ -37,7 +37,7 @@ jobs:
         dotnet-version: 10.0.x
 
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         languages: csharp
         build-mode: manual
@@ -46,18 +46,22 @@ jobs:
     - name: Restore dependencies
       run: dotnet restore Upsilon.Apps.Passkey.Windows.slnx
 
-    # Build production projects only. CodeQL traces this compilation, so
-    # excluding UnitTests keeps test code out of the database
+    # Build production projects only. CodeQL traces this compilation, so every
+    # UnitTests project is removed from the solution (add any new one here): a
+    # test project left in would also build the test projects it references,
+    # e.g. UnitTests.Multiplateform. Test code stays out of the database as
+    # long as no production project references a test project.
     - name: Build Release
       run: |
         dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Multiplateform/UnitTests.Multiplateform.csproj
+        dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Presentation/UnitTests.Presentation.csproj
         dotnet sln Upsilon.Apps.Passkey.Windows.slnx remove UnitTests/Windows/UnitTests.Windows.csproj
         dotnet build Upsilon.Apps.Passkey.Windows.slnx --no-restore --configuration Release
 
     # With build-mode: manual, CodeQL traces the compiler and includes generated
     # output (obj/, bin/, *.g.cs). Filter the SARIF before upload instead.
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         category: "/language:csharp"
         output: sarif-results
@@ -74,7 +78,35 @@ jobs:
           -**/*.g.cs
 
     - name: Upload SARIF
-      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: sarif-results/csharp.sarif
         category: "/language:csharp"
+
+  analyze-actions:
+    name: Analyze (Actions)
+    # Scans the workflow files themselves (code injection, untrusted checkout,
+    # excessive permissions). They need no build, so a Linux runner is enough.
+    # Keep this job on every push and in the weekly schedule, without a paths
+    # filter: otherwise the /language:actions results go stale again.
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      with:
+        languages: actions
+        build-mode: none
+        queries: security-and-quality
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      with:
+        category: "/language:actions"

@@ -16,7 +16,7 @@ Severity values are `AlertSeverity` (`Info` / `Warning` / `Critical`).
 | `VaultSecuritySettings` | Core | `Warning` | Protective **vault** settings off — see `SecuritySettingsIssue` below |
 | `InsufficientPasskeys` | Core | `Critical` if ≤1 layer; else `Warning` | Fewer than `AlertKinds.RecommendedPasskeyCount` (2) onion passkeys |
 | `WeakPasskey` | Core | `Critical` | A passkey fails `SecretQuality` (length / classes / trivial / matches username) |
-| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in a leak corpus |
+| `PasskeyLeaked` | Core (+ `IPasswordFactory`) | `Critical` | A passkey is found in the offline leak filter (`.pkbf`); the scan never checks passkeys online |
 | `PasskeyReusedAsAccountPassword` | Core | `Critical` | A passkey equals an account password |
 | `HostSecuritySettings` | Host (GUI) | `Warning` | App-level posture — see `HostSecurityIssue` |
 
@@ -46,13 +46,13 @@ Core raises `CoreAlertsChanged` once per kind with an unfiltered snapshot (`Aler
 Each scan runs in **two phases** so local posture is never blocked on network I/O:
 
 1. **Local phase** — Activity, password-update reminders, duplicates, vault security, passkey quality / reuse, weak account passwords. Commits those kinds and raises `CoreAlertsChanged` + `CoreAlertsScanCompleted` as one unit (no abort between kind events and completion).
-2. **Leak phase** — `PasswordLeaked` / `PasskeyLeaked` via `IPasswordFactory.PasswordLeakedAsync`. Patches only those kinds (and `Account.PasswordLeaked` flags), then raises the same event pair again.
+2. **Leak phase** — `PasswordLeaked` via `IPasswordFactory.PasswordLeakedAsync`, `PasskeyLeaked` via `IPasswordFactory.PasswordLeakedOffline`. Patches only those kinds (and `Account.PasswordLeaked` flags), then raises the same event pair again.
 
 If a newer `RefreshAlerts` / Save supersedes a scan **before** it starts publishing, that generation is discarded. Once a generation begins publishing a batch, completion is always paired with that batch. Unexpected exceptions in the background scan are traced and still surface a completion when nothing was published yet, so clients are never left waiting indefinitely.
 
 The shared `AlertBroker` (`GUI/Presentation/Alerts`) also publishes host alerts and applies `AlertsToNotify`. It stores per-kind updates on `CoreAlertsChanged` and raises `NotifiedAlertsChanged` on `CoreAlertsScanCompleted` (after refreshing host posture). Menu colors come from `IAlert.Severity` (`AlertSeverity` on the ViewModel, mapped to brushes by `AlertSeverityToBrushConverter`), not hard-coded kinds. When `AlertsToNotify` is empty, the WPF client shows a **MessageBox**.
 
-Duplicate and password-update reminder alerts are local. Leak / passkey-leak checks use `IPasswordFactory.PasswordLeakedAsync` (HIBP → XposedOrNot → optional local `.pkbf`). Fail-open when unreachable. See [[Security]].
+Duplicate and password-update reminder alerts are local. Account password leak checks use `IPasswordFactory.PasswordLeakedAsync` (HIBP → XposedOrNot → optional local `.pkbf`), fail-open when unreachable. Master passkeys, and any account password equal to one, are checked with `IPasswordFactory.PasswordLeakedOffline` against the local `.pkbf` only: a hash prefix sent online would narrow the passkey search for whoever holds the `.pku`. Without an offline filter no passkey is checked; the host reports the missing filter as `HostSecurityIssue.OfflineLeakFilterUnavailable` in `HostSecuritySettings`. See [[Security]].
 
 ## Activity log (`IActivity`)
 
@@ -81,6 +81,7 @@ Numeric values are a **persistence contract** and must stay stable. Mapping from
 | Import / export | `ImportingDataStarted`, `ImportingDataSucceeded`, `ImportingDataFailed`, `ExportingDataStarted`, `ExportingDataSucceeded`, `ExportingDataFailed` |
 | Items | `ItemUpdated`, `ItemAdded`, `ItemDeleted` |
 | Integrity | `ActivityLogTampered` |
+| Autosave recovery | `AutoSaveDiscarded`: at login, an autosave entry the session could not read was deleted |
 
 ## How the log is protected
 
@@ -89,7 +90,9 @@ Because entries must be writable **without being logged in**, writing relies on 
 * On every save **while a user is logged in**, the whole current log is sealed: an **RSA-PSS-SHA256** signature (user's private key) over a canonical payload of the sealed entry count, the activity log's public key, and the sealed entry ciphertexts. Verification only needs the public key.
 * The number of sealed entries is anchored inside the **encrypted, AEAD-protected database** (`ActivitySealWatermark`). That lets the next login detect a **rollback/truncation** of the sealed entries, or a **stripped** signature.
 * On login the stored public key must match the key pair in the database (defeats **key substitution**), and the signature must be valid over the sealed entries (defeats **modification, forgery, and reordering** of the sealed portion).
-* If any check fails, login is **not** blocked. A reviewable `ActivityLogTampered` activity is recorded so the user is alerted.
+* Entries are encrypted with the public key stored in the log. When it does not match the database's key pair, login puts the vault's own public key back **before writing anything**, even if the login then fails, so the tampering alert and every later entry stay readable by the owner only. Only entries written before the vault is unlocked (such as `DatabaseOpened` or `LoginFailed`) can have been encrypted with a substituted key: whoever holds that key can read them, including the username entered.
+* An entry that cannot be read (it does not decrypt with the vault's private key, or its date cannot be read) is **never skipped or dropped**. Until it is reviewed, it shows at each login as an `ActivityLogTampered` row with `NeedsReview` set, dated to that login, in the vault user's name, and its ciphertext is stored unchanged, retention purges included. Clearing `NeedsReview` then stores the reviewed alert in its place.
+* If any check fails, login is **not** blocked. A reviewable `ActivityLogTampered` activity is recorded so the user is alerted. A log that cannot be loaded at all (for example one over the resource budgets) makes login fail instead, and is left unsealed.
 
 Each record itself is hybrid-encrypted: random AES key wrapping the payload, key wrapped with **RSA-OAEP-SHA256**. That is why a failed login can still append a ciphertext the legitimate user can read later.
 

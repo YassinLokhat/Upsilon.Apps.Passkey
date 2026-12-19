@@ -266,6 +266,24 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// </summary>
       internal void Flush() => _deferred.Flush();
 
+      /// <summary>
+      /// Runs <paramref name="commit"/>, which writes the vault and removes the
+      /// autosave entry, with the pending changes held: a deferred flush cannot
+      /// write the entry again meanwhile, possibly sealed with keys the vault no
+      /// longer uses. The changes are dropped once <paramref name="commit"/>
+      /// returns; when it throws, they are kept and flushed as usual.
+      /// </summary>
+      internal void CommitAndClear(Action commit)
+      {
+         // Lock order AutoSave → FileLocker, as in _writeToDisk. A flush waiting
+         // on _gate finds no change left once the commit is done.
+         lock (_gate)
+         {
+            commit();
+            Changes.Clear();
+         }
+      }
+
       internal void Clear(bool deleteFile)
       {
          // Cancel first so a timer that has not yet entered _writeToDisk drops

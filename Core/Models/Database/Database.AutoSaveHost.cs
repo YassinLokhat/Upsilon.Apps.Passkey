@@ -70,7 +70,20 @@ namespace Upsilon.Apps.Passkey.Core.Models
       void IAutoSaveHost.CancelPendingItemUpdatedActivity(string itemId, string fieldName)
          => ActivityCenter.CancelPendingItemUpdated(itemId, fieldName);
 
-      void IAutoSaveHost.ApplyChange(Change change) => User?.Apply(change);
+      void IAutoSaveHost.ApplyChange(Change change)
+      {
+         if (User is null)
+         {
+            return;
+         }
+
+         User.Apply(change);
+
+         // An autosave written before ids were random can add back an item
+         // whose id another item holds. Split them at once, the same way at
+         // every login, so the changes replayed next find their item.
+         User.EnsureUniqueItemIds();
+      }
 
       bool IAutoSaveHost.AutoSaveEntryExists() => FileLocker.Exists(AutoSaveFileEntry);
 

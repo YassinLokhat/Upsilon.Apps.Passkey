@@ -73,8 +73,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             // prior leak entries visible until this phase commits.
             (IAlert[] passwordLeakedAlerts, Account[] leakedAccounts) =
                await _lookAtPasswordLeakedAlertsAsync().ConfigureAwait(false);
-            IAlert[] passkeyLeakedAlerts =
-               await _lookAtPasskeyLeakedAlertsAsync().ConfigureAwait(false);
+            IAlert[] passkeyLeakedAlerts = _lookAtPasskeyLeakedAlerts();
 
             Dictionary<string, IReadOnlyList<IAlert>> leakSnapshot = new(StringComparer.Ordinal)
             {
@@ -196,9 +195,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
             .Select(x => x.Password)
             .Distinct()];
 
-         HashSet<string> leakedPasswords = [];
+         // An account password that is also a master passkey is checked
+         // offline only, like the passkeys (see _lookAtPasskeyLeakedAlerts).
+         HashSet<string> passkeys = new(_revealPasskeys(User), StringComparer.Ordinal);
+         HashSet<string> leakedPasswords = [.. passwordsToCheck
+            .Where(x => passkeys.Contains(x) && PasswordFactory.PasswordLeakedOffline(x) == true)];
 
-         foreach (string[] batch in passwordsToCheck.Chunk(MAX_CONCURRENT_LEAK_CHECKS))
+         foreach (string[] batch in passwordsToCheck.Where(x => !passkeys.Contains(x)).Chunk(MAX_CONCURRENT_LEAK_CHECKS))
          {
             bool[] leaked = await Task.WhenAll(batch.Select(x => PasswordFactory.PasswordLeakedAsync(x))).ConfigureAwait(false);
 
@@ -257,17 +260,17 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
          SecuritySettingsIssue issues = SecuritySettingsIssue.None;
 
-         if (User.Settings.LogoutTimeout == 0)
+         if (User.Settings.LogoutTimeout <= 0)
          {
             issues |= SecuritySettingsIssue.AutoLogoutDisabled;
          }
 
-         if (User.Settings.CleaningClipboardTimeout == 0)
+         if (User.Settings.CleaningClipboardTimeout <= 0)
          {
             issues |= SecuritySettingsIssue.ClipboardCleaningDisabled;
          }
 
-         if (User.Settings.ShowPasswordDelay == 0)
+         if (User.Settings.ShowPasswordDelay <= 0)
          {
             issues |= SecuritySettingsIssue.QrAutoCloseDisabled;
          }
@@ -308,7 +311,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return [];
          }
 
-         int count = ((IUser)User).Passkeys.Count();
+         int count = User.Passkeys.Count();
          return count >= AlertKinds.RecommendedPasskeyCount
             ? []
             : [
@@ -328,7 +331,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          SecretQualityIssue combined = SecretQualityIssue.None;
          int index = 0;
 
-         foreach (string passkey in ((IUser)User).Passkeys)
+         foreach (string passkey in _revealPasskeys(User))
          {
             SecretQualityIssue issues = SecretQuality.Evaluate(passkey, username);
             if (issues != SecretQualityIssue.None)
@@ -345,33 +348,31 @@ namespace Upsilon.Apps.Passkey.Core.Models
             : [new WeakPasskeyAlert(weakIndexes, combined)];
       }
 
-      private async Task<IAlert[]> _lookAtPasskeyLeakedAlertsAsync()
+      /// <summary>
+      /// The master passkeys are checked against the offline filter only. A
+      /// remote range query sends a hash prefix: for whoever holds the .pku
+      /// file, that prefix narrows the passkey search enough to defeat the slow
+      /// hash. Without an attached filter no passkey is checked; the host
+      /// reports the missing filter.
+      /// </summary>
+      private IAlert[] _lookAtPasskeyLeakedAlerts()
       {
          if (User is null)
          {
             return [];
          }
 
-         string[] passkeys = [.. ((IUser)User).Passkeys];
          List<int> leakedIndexes = [];
+         int index = 0;
 
-         for (int offset = 0; offset < passkeys.Length; offset += MAX_CONCURRENT_LEAK_CHECKS)
+         foreach (string passkey in _revealPasskeys(User))
          {
-            int take = Math.Min(MAX_CONCURRENT_LEAK_CHECKS, passkeys.Length - offset);
-            Task<bool>[] tasks = new Task<bool>[take];
-            for (int i = 0; i < take; i++)
+            if (PasswordFactory.PasswordLeakedOffline(passkey) == true)
             {
-               tasks[i] = PasswordFactory.PasswordLeakedAsync(passkeys[offset + i]);
+               leakedIndexes.Add(index);
             }
 
-            bool[] leaked = await Task.WhenAll(tasks).ConfigureAwait(false);
-            for (int i = 0; i < take; i++)
-            {
-               if (leaked[i])
-               {
-                  leakedIndexes.Add(offset + i);
-               }
-            }
+            index++;
          }
 
          return leakedIndexes.Count == 0
@@ -403,7 +404,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return [];
          }
 
-         HashSet<string> passkeys = new(((IUser)User).Passkeys, StringComparer.Ordinal);
+         HashSet<string> passkeys = new(_revealPasskeys(User), StringComparer.Ordinal);
          Account[] reused = [.. User.Services
             .SelectMany(x => x.Accounts)
             .Where(a => passkeys.Contains(a.Password))];
@@ -415,5 +416,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
                AlertSeverity.Critical,
                reused)];
       }
+
+      /// <summary>
+      /// The passkeys in clear, read from the model. <see cref="IUser.Passkeys"/>
+      /// would count as vault activity and restart the idle and clipboard
+      /// countdowns from this background scan, as if the user had just acted.
+      /// </summary>
+      private static IEnumerable<string> _revealPasskeys(User user)
+         => user.Passkeys.Select(static x => x.Reveal());
    }
 }

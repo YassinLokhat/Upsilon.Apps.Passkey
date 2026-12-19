@@ -48,6 +48,7 @@ This is online friction, not a rate-limit server. It does not replace strong, or
 They have write access to the `.pku` (stolen disk, sync conflict, backup restore) but not the passkeys.
 
 * They **cannot** silently rewrite sealed entries from the last logged-in save: login verifies RSA-PSS over the sealed prefix and the watermark inside the AEAD `database` payload. Failure records `ActivityLogTampered` and feeds an `ActivityReview` alert (`IActivityReviewAlert`). Login is not blocked (availability over fail-closed), so the user can still reach their passwords and then inspect the alert.
+* A public key they swap into `activity` is reported, and login puts the vault's own key back before writing anything: the alert and later events are not encrypted for them. Events written before the vault is next unlocked (such as `DatabaseOpened` or `LoginFailed`) do use their key, so they can read those, the username entered included; the vault flags each one it cannot read as `ActivityLogTampered` for review instead of ignoring it.
 * They **can** delete or alter the **unsealed tail** (events since last seal), including failed-login records of their own probing. A trusted external log would be required to close that gap; it is out of scope for a purely local tool.
 
 They still cannot read `database` / `autosave` without the passkeys.

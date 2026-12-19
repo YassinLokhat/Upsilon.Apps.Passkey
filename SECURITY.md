@@ -11,7 +11,7 @@ protects data and how to report a problem.
 Each component is versioned **independently** and may evolve at its own pace.
 Security fixes are applied to the latest released version of each component only,
 so please always upgrade to the most recent release before reporting an issue.
-<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.Utils` is on **2.0.x**; `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core` and `Upsilon.Apps.Passkey.Interfaces` are on **2.1.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
+<!-- BEGIN:versions-summary -->At the time of writing, `Upsilon.Apps.Passkey.GUI.WPF`, `Upsilon.Apps.Passkey.Core`, `Upsilon.Apps.Passkey.Utils` and `Upsilon.Apps.Passkey.Interfaces` are on **2.1.x**. Each assembly is versioned independently and may diverge.<!-- END:versions-summary -->
 
 Versions and dependency ranges are maintained in [`versions.json`](versions.json).
 
@@ -20,7 +20,7 @@ Versions and dependency ranges are maintained in [`versions.json`](versions.json
 | ------------------------------------- | ----------------- | ------------------ |
 | `Upsilon.Apps.Passkey.GUI.WPF` (app)  | 2.1.x             | :white_check_mark: |
 | `Upsilon.Apps.Passkey.Core`           | 2.1.x             | :white_check_mark: |
-| `Upsilon.Apps.Passkey.Utils`          | 2.0.x             | :white_check_mark: |
+| `Upsilon.Apps.Passkey.Utils`          | 2.1.x             | :white_check_mark: |
 | `Upsilon.Apps.Passkey.Interfaces`     | 2.1.x             | :white_check_mark: |
 <!-- END:versions-supported-table -->
 
@@ -171,8 +171,23 @@ login:
   must match the key pair in the database (defeats a **key substitution**), and
   the signature must be valid over the sealed entries (defeats **modification,
   forgery and reordering** of the sealed portion).
+- Entries are encrypted with the public key stored in the log. When that key
+  does not match the key pair in the database, login puts the vault's own
+  public key back **before writing anything**, even if the login then fails,
+  so the tampering alert and every later entry stay readable by the vault's
+  owner only. Only entries written before the vault is unlocked (such as
+  `DatabaseOpened` or failed logins) can have been encrypted with a substituted
+  key (see "Known Limitations").
+- An entry that cannot be read (it does not decrypt with the vault's private
+  key, or its date cannot be read) is **never skipped or dropped**. Until the
+  user reviews it, it shows at each login as an `ActivityLogTampered` row to
+  review, dated to that login, and its stored ciphertext is kept unchanged,
+  retention purges included. Once it is reviewed, the reviewed alert is stored
+  in its place.
 - If any check fails, login is **not** blocked; instead a reviewable
-  `ActivityLogTampered` activity is recorded so the user is alerted.
+  `ActivityLogTampered` activity is recorded so the user is alerted. A log that
+  cannot be loaded at all (for example one over the resource budgets) makes
+  login fail instead, and is left unsealed.
 
 ### Storage format (`.pku`)
 
@@ -206,6 +221,18 @@ login:
   immediately afterwards. If `File.Move` still fails after retries (for example
   a sustained AV lock), Save **fails** and a complete sibling `.tmp` archive is
   left for recovery — the live `.pku` is not rewritten in place.
+- **Save is one commit**: `Save` writes the `header` and `database` entries and
+  removes the `autosave` entry in a single replace, and the session switches to
+  newly derived passkeys only once that replace succeeds. A crash therefore
+  never leaves a `database` sealed with new passkeys next to an `autosave`
+  sealed with the previous ones, and a Save that fails before the replace
+  keeps the current keys and the unsaved changes. Known limit: when the file
+  cannot be reopened right after a successful replace, Save still reports a
+  failure although the file now holds the new passkeys. At login, an
+  `autosave` the session cannot read (damaged, left sealed with other
+  passkeys by an earlier version, or in a form this version does not read)
+  is deleted instead of blocking the login, once a reviewable
+  `AutoSaveDiscarded` activity is written.
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
@@ -225,7 +252,9 @@ login:
   NuGet dependency of Core, Utils, or Interfaces; it runs on GitHub's
   infrastructure against a Release build of the production projects (unit tests
   are omitted from that compilation). Generated `bin`/`obj`/`*.g.cs` findings
-  are filtered from the uploaded SARIF.
+  are filtered from the uploaded SARIF. A second job scans the GitHub Actions
+  workflows themselves (code injection, untrusted checkout, excessive token
+  permissions), so the release and wiki pipelines are covered too.
 - CI also runs `dotnet list … package --vulnerable --include-transitive` on the
   Windows and Linux solutions after restore. Production libraries take no NuGet
   packages; the audit covers test (and any future) package graphs and fails the
@@ -313,6 +342,22 @@ login:
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
   Ctrl+Shift+P shortcuts copy the selected identifier / password through the
   same clipboard path; they do not paste (no synthetic Ctrl+V).
+- **Password generator copies**: every password the generator produces (the
+  one shown when it opens, Regenerate, an option change) is copied at once
+  through the same path. While a vault whose `CleaningClipboardTimeout` is
+  above `0` is open, the copy is cleared after that vault's delay as read when
+  the generation started; with no vault open (login screen), after a fixed
+  30 s (`PasswordGeneratorViewModel.LoginAutoClearAfter`). The password shown on
+  opening is copied when the window is first activated if it lands before;
+  opening the generator therefore replaces the clipboard, and a password
+  copied earlier can no longer be pasted into it straight away to be checked.
+  The copy is skipped when the result lands after the session it was generated
+  for changed (a vault closed or opened: nothing would clear it with the right
+  delay) or once the generator is no longer the active window (it would
+  replace what the user copied elsewhere). With a vault that never clears the
+  clipboard, the generator copies only on **Copy**. **Copy** with no vault open
+  is not auto-cleared and stays in the clipboard after the application exits;
+  an automatic copy still pending is cleared on exit.
 - **Service URL storage (Core)**: `IService.Url` refuses absolute URIs that are
   not `http`/`https` (same allowlist as import/`ServiceUrlHelper`). Relative
   values may still be stored while typing; shell open re-validates.
@@ -370,9 +415,20 @@ login:
   ETags for incremental updates. If no offline filter is attached, the check
   **fails open** (reports "not leaked") so a network problem never blocks the
   user. These remote calls are the **only** outbound network traffic; the
-  feature is opt-in per account. Failed remote checks are **not** cached: only
-  successful answers are kept in process (HIBP ranges by 5-character prefix,
-  XON yes/no by 10-character prefix; both bounded, never persisted). Empty HIBP
+  check is on by default and can be turned off per account
+  (`WarnIfPasswordLeaked`). **The alert scan never checks master passkeys
+  online**: for an attacker holding the `.pku`, a 5-character NTLM or
+  10-character Keccak prefix would narrow the passkey search enough to defeat
+  the slow hash. They are checked against the offline filter only
+  (`IPasswordFactory.PasswordLeakedOffline`), and so is any account password
+  equal to a passkey; without a filter no passkey leak check runs (the client
+  reports the missing filter as a host security setting). The password
+  generator is not covered: with **Check if leaked** on, it checks the text of
+  its field online at every edit, like an account password, so never type or
+  paste a master passkey there. Failed remote
+  checks are **not** cached: only successful answers are kept in process
+  (HIBP ranges by 5-character prefix, XON yes/no by 10-character prefix; both
+  bounded, never persisted). Empty HIBP
   range bodies (HTTP 200 with no suffixes) are **not** cached and are treated
   like an unreachable provider so a truncated or forged empty response cannot
   pin "not leaked". A full Bloom build that inserts **zero** hashes is refused
@@ -448,6 +504,12 @@ These are conscious trade-offs, documented for transparency:
   `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0`
   (`ImportExportError.SecurityTimeoutsDisabled`); those controls may still be
   disabled deliberately in the UI, where security alerts surface the risk.
+  Import also refuses a numeric setting or reminder delay that is negative or
+  above its `Max*` bound on `ISettings` / `IAccount`
+  (`ImportExportError.ValueOutOfRange`), and it checks the whole file before
+  changing the vault: a refused import applies nothing. The setters enforce
+  the same bounds, and a vault file holding a value out of them is brought
+  back within them at login (a negative value turns the feature off).
 - **Leak check fails open**: if both Have I Been Pwned and XposedOrNot are
   unreachable (timeout, HTTP error, offline host) **and** no offline Bloom
   filter is attached (the `.pkbf` is absent, or disabled through
@@ -507,6 +569,13 @@ These are conscious trade-offs, documented for transparency:
   out of scope for a purely local, offline tool. Everything sealed at the last
   login, however, remains tamper-evident, and a wholesale rollback of the sealed
   portion is detected via the watermark stored in the encrypted database.
+- **Entries written before login**: with no secret available yet, they are
+  encrypted with the public key stored in the log. Someone who replaced that
+  key can read the entries written until the vault is next unlocked, such as
+  opening the vault or a failed login, including the username entered and
+  which passkey failed. That login reports the substitution and puts the
+  vault's key back, and the vault shows each of those entries as an
+  `ActivityLogTampered` row to review.
 - **No login-attempt rollback**: a wrong passkey cannot be undone without closing
   and reopening the database (see "Progressive login without rollback"). This
   raises the cost of interactive guessing at the expense of UX: a legitimate
