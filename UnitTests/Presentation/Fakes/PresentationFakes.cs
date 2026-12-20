@@ -156,9 +156,13 @@ namespace UnitTests.Presentation.Fakes
 
       public int ClearCount { get; private set; }
 
+      /// <summary>Runs on each read, before the value is returned.</summary>
+      public Action? OnRead { get; set; }
+
       public string Read()
       {
          ReadCount++;
+         OnRead?.Invoke();
          return Value;
       }
 

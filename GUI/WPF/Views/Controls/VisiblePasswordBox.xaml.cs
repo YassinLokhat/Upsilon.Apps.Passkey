@@ -2,16 +2,19 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Controls;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
 {
    /// <summary>
-   /// Interaction logic for PrivateTextBox.xaml
+   /// Interaction logic for VisiblePasswordBox.xaml. As an <see cref="ISecretInput"/>,
+   /// it lets a ViewModel read what is typed only when it commits it.
    /// </summary>
-   internal sealed partial class VisiblePasswordBox : UserControl
+   internal sealed partial class VisiblePasswordBox : UserControl, ISecretInput
    {
+      private readonly PasswordBoxSecretInput _input;
       private readonly SecretField _secret;
 
       /// <summary>
@@ -82,7 +85,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       public VisiblePasswordBox()
       {
          InitializeComponent();
-         _secret = new SecretField(new PasswordBoxSecretInput(_passwordBox), mirrorsPlaintext: true);
+         _input = new PasswordBoxSecretInput(_passwordBox);
+         _secret = new SecretField(_input, mirrorsPlaintext: true);
 
          // Keep DataContext on the inner tree only: the UserControl must inherit
          // the parent DataContext so attributes like Background="{Binding …}" resolve.
@@ -97,6 +101,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       {
          _ = _passwordBox.Focus();
       }
+
+      /// <summary>
+      /// The password for one immediate use, read through the PasswordBox's
+      /// SecureString (see <see cref="PasswordBoxSecretInput"/>).
+      /// </summary>
+      public string Read() => _input.Read();
+
+      /// <summary>Same as setting <see cref="Password"/>.</summary>
+      public void Write(string secret) => Password = secret;
 
       /// <summary>
       /// Clears both the PasswordBox buffer and any revealed plaintext copy.

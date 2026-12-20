@@ -19,13 +19,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       private bool _switchingService;
 
       internal string? GetServiceId() => _viewModel?.Service.ItemId;
-      internal string? GetAccountId() => _account_AV.GetAccountId();
-
-      internal string? GetSelectedIdentifier() => _account_AV.GetIdentifier();
-
-      internal string? GetSelectedPassword() => _account_AV.Password;
-
-      internal void SetSelectedPassword(string password) => _account_AV.Password = password;
 
       public ServiceView()
       {
@@ -147,19 +140,16 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
          return true;
       }
 
-      public bool SelectAccount(string itemId)
+      /// <summary>
+      /// Scrolls the selected account into view, once the view model has restored
+      /// it (after a save or a "Go to").
+      /// </summary>
+      internal void ScrollToSelectedAccount()
       {
-         AccountViewModel? account = _viewModel?.Accounts.FirstOrDefault(x => x.Account.ItemId == itemId);
-
-         if (account is null)
+         if (_accounts_LB.SelectedItem is AccountViewModel account)
          {
-            return false;
+            _accounts_LB.ScrollIntoView(account);
          }
-
-         _accounts_LB.SelectedItem = account;
-         _accounts_LB.ScrollIntoView(account);
-
-         return true;
       }
    }
 }
