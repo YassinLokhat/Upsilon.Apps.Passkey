@@ -121,13 +121,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
          finally
          {
-            _exitPromptRunning = false;
-
-            // Held back by _onSessionEnded; also due when the prompt failed.
-            if (IsCloseRequested && !_closed)
-            {
-               _requestClose(End);
-            }
+            // Also when the prompt failed.
+            _endExitPrompt();
          }
 
          if (IsCloseRequested)
@@ -242,13 +237,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          if (_exitPromptRunning)
          {
-            // The prompt closes by itself; RequestCloseAsync then closes the view.
+            // The prompt closes by itself; _endExitPrompt then closes the view.
             End = VaultEnd.SessionEnded;
             IsCloseRequested = true;
             return;
          }
 
          _requestClose(VaultEnd.SessionEnded);
+      }
+
+      // The session may have ended while the prompt was up: _onSessionEnded held
+      // the close back until now.
+      private void _endExitPrompt()
+      {
+         _exitPromptRunning = false;
+         if (IsCloseRequested && !_closed)
+         {
+            _requestClose(End);
+         }
       }
 
       // The state is set first: the view may close, and OnClosed run, inside the
