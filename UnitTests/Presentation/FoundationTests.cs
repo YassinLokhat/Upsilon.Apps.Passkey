@@ -112,5 +112,36 @@ namespace UnitTests.Presentation
             }
          }
       }
+
+      [TestMethod]
+      /*
+       * A teardown runs its steps in order. A step that fails skips no other, and
+       * the last failure is thrown once all of them ran.
+      */
+      public void Case06_Teardown_RunsEveryStep_ThenThrowsTheLastFailure()
+      {
+         List<int> ran = [];
+
+         Teardown.RunAll();
+         Teardown.RunAll(() => ran.Add(1), () => ran.Add(2));
+
+         _ = ran.Should().Equal(1, 2);
+
+         ran.Clear();
+         Action failing = () => Teardown.RunAll(
+            () => fail(1),
+            () => ran.Add(2),
+            () => fail(3),
+            () => ran.Add(4));
+
+         _ = failing.Should().Throw<InvalidOperationException>().WithMessage("3");
+         _ = ran.Should().Equal(1, 2, 3, 4);
+
+         void fail(int step)
+         {
+            ran.Add(step);
+            throw new InvalidOperationException($"{step}");
+         }
+      }
    }
 }

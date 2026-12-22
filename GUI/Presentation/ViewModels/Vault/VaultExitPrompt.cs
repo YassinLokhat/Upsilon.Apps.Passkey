@@ -6,10 +6,10 @@ using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 {
-   /// <summary>What the vault window does after the user asked to close it.</summary>
+   /// <summary>What becomes of the window the user asked to close: the vault's, or the login's.</summary>
    internal enum VaultExitDecision
    {
-      /// <summary>Keep the vault window open.</summary>
+      /// <summary>Keep the window open.</summary>
       Stay,
 
       /// <summary>Exit: no offline leak filter update needs an answer.</summary>
@@ -29,9 +29,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
    }
 
    /// <summary>
-   /// Asks whether to exit while the offline leak filter update runs. The
-   /// prompt is cancelled when the database closes meanwhile, so an answer
-   /// never keeps the vault window open without a session.
+   /// Asks whether to exit while the offline leak filter update runs, from the
+   /// vault (<see cref="ConfirmExitAsync"/>) or from the login, with no session
+   /// (<see cref="ConfirmAppExitAsync"/>). The vault's prompt is cancelled when
+   /// the database closes meanwhile, so an answer never keeps the vault window
+   /// open without a session.
    /// </summary>
    internal static class VaultExitPrompt
    {
@@ -86,12 +88,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
                   return VaultExitDecision.SessionEnded;
                }
 
-               answer = await dialogs.ConfirmAsync(
-                  Strings.Msg_OfflineLeakUpdateExitPrompt,
-                  Strings.Title_OfflineLeakUpdateInProgress,
-                  DialogButtons.YesNoCancel,
-                  DialogIcon.Question,
-                  sessionEnded.Token).ConfigureAwait(true);
+               answer = await _askAsync(dialogs, sessionEnded.Token).ConfigureAwait(true);
             }
             finally
             {
@@ -104,11 +101,35 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             }
          }
 
-         if (database.User is null)
-         {
-            return VaultExitDecision.SessionEnded;
-         }
+         return database.User is null ? VaultExitDecision.SessionEnded : _decide(answer, isUpdateBusy);
+      }
 
+      /// <summary>
+      /// The same question once no vault is open (<see cref="AppExitCoordinator"/>):
+      /// never answers <see cref="VaultExitDecision.SessionEnded"/>.
+      /// </summary>
+      /// <param name="dialogs">Shows the prompt.</param>
+      /// <param name="isUpdateBusy">Whether the offline leak filter update still runs.</param>
+      public static async Task<VaultExitDecision> ConfirmAppExitAsync(IDialogService dialogs, Func<bool> isUpdateBusy)
+      {
+         ArgumentNullException.ThrowIfNull(dialogs);
+         ArgumentNullException.ThrowIfNull(isUpdateBusy);
+
+         return isUpdateBusy()
+            ? _decide(await _askAsync(dialogs, CancellationToken.None).ConfigureAwait(true), isUpdateBusy)
+            : VaultExitDecision.Exit;
+      }
+
+      private static Task<DialogResult> _askAsync(IDialogService dialogs, CancellationToken cancellationToken)
+         => dialogs.ConfirmAsync(
+            Strings.Msg_OfflineLeakUpdateExitPrompt,
+            Strings.Title_OfflineLeakUpdateInProgress,
+            DialogButtons.YesNoCancel,
+            DialogIcon.Question,
+            cancellationToken);
+
+      private static VaultExitDecision _decide(DialogResult answer, Func<bool> isUpdateBusy)
+      {
          if (answer is not (DialogResult.Yes or DialogResult.No))
          {
             return VaultExitDecision.Stay;

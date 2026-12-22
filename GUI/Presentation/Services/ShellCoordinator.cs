@@ -45,7 +45,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// session ended. Call it once <see cref="LoginViewModel.SubmitPasskeyAsync"/>
       /// returned <see langword="true"/>, never from <see cref="LoginViewModel.LoggedIn"/>.
       /// The login is shown again after a logout or the end of the session, and
-      /// whenever this fails. After any other result the host exits.
+      /// whenever this fails. After any other result the host exits
+      /// (<see cref="AppExitCoordinator.ExitAfterVault"/>).
       /// </summary>
       public async Task<VaultEnd> ShowVaultAsync()
       {

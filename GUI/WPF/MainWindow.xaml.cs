@@ -13,23 +13,21 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 {
    /// <summary>
    /// Interaction logic for MainWindow.xaml. The progressive login itself lives in
-   /// the shared <see cref="LoginViewModel"/>, and the way to the vault and back in
-   /// the shared <see cref="ShellCoordinator"/>; this window keeps focus, the
-   /// credential boxes and the exit, close-while-busy prompt included.
+   /// the shared <see cref="LoginViewModel"/>, the way to the vault and back in the
+   /// shared <see cref="ShellCoordinator"/>, and the exit in the shared
+   /// <see cref="AppExitCoordinator"/>; this window keeps focus and the credential
+   /// boxes.
    /// </summary>
    internal sealed partial class MainWindow : Window, ILanguageAware, IDisposable
    {
       private readonly LoginViewModel _viewModel;
       private readonly PasswordBoxSecretInput _passkeyInput;
       private readonly ShellCoordinator _shell;
-
-      private bool _isClosing;
+      private readonly AppExitCoordinator _exit;
       private bool _disposed;
 
-      // Close-while-busy: prompt once (abort, continue headless, or stay open).
-      private bool _forceClose;
-      private bool _exitPromptActive;
-      private bool _awaitingLeakFilterExit;
+      // Closed, or hidden until the update ends: no focus, and never shown again.
+      private bool _isLeaving => _disposed || _exit.IsLeaving;
 
       public MainWindow()
       {
@@ -41,6 +39,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _viewModel.ErrorReported += _viewModel_ErrorReported;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
          _shell = new ShellCoordinator(_viewModel, new WpfShellNavigator(this));
+         _exit = new AppExitCoordinator(new WpfAppExitHost(this), _viewModel);
 
          _username_TB.KeyUp += _credential_KeyUp;
          _password_PB.KeyUp += _credential_KeyUp;
@@ -76,153 +75,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
       private void _window_Closing(object? sender, CancelEventArgs e)
       {
-         if (_forceClose)
+         if (_exit.OnMainClosing())
          {
             return;
          }
 
-         // Keep the hidden window until the job finishes and Shutdown runs.
-         if (_awaitingLeakFilterExit)
-         {
-            if (AppServices.OfflineLeakFilterUpdate.IsBusy)
-            {
-               e.Cancel = true;
-            }
-
-            return;
-         }
-
-         if (_exitPromptActive)
-         {
-            e.Cancel = true;
-            return;
-         }
-
-         if (!AppServices.OfflineLeakFilterUpdate.IsBusy)
-         {
-            return;
-         }
-
-         // Vault window already handled Yes/No.
-         if (AppServices.OfflineLeakFilterUpdate.SkipClosePrompt)
-         {
-            AppServices.OfflineLeakFilterUpdate.SkipClosePrompt = false;
-            return;
-         }
-
+         // The exit prompt is shown once Closing has returned: until then, WPF
+         // refuses to show or close this window, so no answer could be applied.
          e.Cancel = true;
-         _exitPromptActive = true;
-
-         try
-         {
-            // Vault close may leave this window hidden; show so the prompt has an owner.
-            if (!IsVisible)
-            {
-               Show();
-            }
-
-            if (!AppServices.OfflineLeakFilterUpdate.IsBusy)
-            {
-               _forceClose = true;
-               Close();
-               return;
-            }
-
-            MessageBoxResult result = AppServices.Dialogs.Confirm(
-               Strings.Msg_OfflineLeakUpdateExitPrompt,
-               Strings.Title_OfflineLeakUpdateInProgress,
-               MessageBoxButton.YesNoCancel,
-               MessageBoxImage.Question);
-
-            switch (result)
-            {
-               case MessageBoxResult.Yes:
-                  _continueLeakFilterInBackground();
-                  break;
-
-               case MessageBoxResult.No:
-                  AppServices.OfflineLeakFilterUpdate.Cancel();
-                  _forceClose = true;
-                  Close();
-                  break;
-
-               default:
-                  break;
-            }
-         }
-         finally
-         {
-            _exitPromptActive = false;
-         }
+         _ = Dispatcher.BeginInvoke(_requestExitAsync);
       }
 
-      private void _continueLeakFilterInBackground()
-      {
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         if (!update.IsBusy)
-         {
-            _forceClose = true;
-            Close();
-            return;
-         }
-
-         _awaitingLeakFilterExit = true;
-         update.ContinueThroughExit = true;
-
-         // EndSession before Hide so vault/clipboard are gone before further filter I/O.
-         _isClosing = true;
-         _viewModel.Reset();
-         AppServices.Session.EndSession();
-
-         List<Window> others = [];
-         foreach (Window window in Application.Current.Windows)
-         {
-            if (!ReferenceEquals(window, this))
-            {
-               others.Add(window);
-            }
-         }
-
-         foreach (Window window in others)
-         {
-            try
-            {
-               window.Close();
-            }
-            catch (InvalidOperationException)
-            {
-               // Already closing / dispatcher shutting down.
-            }
-         }
-
-         Hide();
-         Log.Info("Offline leak filter: continuing update in background after UI close.");
-
-         void onBusyChanged(object? sender, EventArgs args)
-         {
-            if (update.IsBusy)
-            {
-               return;
-            }
-
-            update.BusyChanged -= onBusyChanged;
-            _ = Dispatcher.BeginInvoke(() =>
-            {
-               if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-               {
-                  return;
-               }
-
-               Application.Current?.Shutdown();
-            });
-         }
-
-         update.BusyChanged += onBusyChanged;
-         if (!update.IsBusy)
-         {
-            onBusyChanged(update, EventArgs.Empty);
-         }
-      }
+      private async void _requestExitAsync() => await _exit.RequestExitAsync().ConfigureAwait(true);
 
       private void _window_Closed(object? sender, EventArgs e) => Dispose();
 
@@ -234,7 +98,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          }
 
          _disposed = true;
-         _isClosing = true;
          _viewModel.CredentialsReset -= _viewModel_CredentialsReset;
          _viewModel.ErrorReported -= _viewModel_ErrorReported;
          _viewModel.PropertyChanged -= _viewModel_PropertyChanged;
@@ -245,6 +108,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _viewModel.Dispose();
          AppServices.Session.EndSession();
          _shell.Dispose();
+         _exit.Dispose();
       }
 
       private async void _credential_KeyUp(object sender, KeyEventArgs e)
@@ -265,12 +129,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
             else if (await _viewModel.SubmitPasskeyAsync(_passkeyInput).ConfigureAwait(true))
             {
                // Shown from here, not from LoggedIn, so the modal never nests inside the ViewModel call.
-               VaultEnd end = await _shell.ShowVaultAsync().ConfigureAwait(true);
-               if (end is not (VaultEnd.Logout or VaultEnd.SessionEnded))
-               {
-                  _exitAfterVault(end);
-               }
-
+               _exit.ExitAfterVault(await _shell.ShowVaultAsync().ConfigureAwait(true));
                return;
             }
 
@@ -288,7 +147,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
       private void _afterSubmit()
       {
-         if (_isClosing)
+         if (_isLeaving)
          {
             return;
          }
@@ -309,37 +168,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _clearCredentials();
       }
 
-      /// <summary>Back from the vault. A closed window cannot be shown again: nothing then.</summary>
+      /// <summary>Back from the vault. Nothing when the app leaves, or once this window closed.</summary>
       internal void ShowAfterVault()
       {
-         if (!_disposed)
+         if (!_isLeaving)
          {
             Show();
          }
-      }
-
-      /// <summary>
-      /// The user closed the vault: exits without asking again about a running
-      /// offline leak filter update, which the vault already did.
-      /// </summary>
-      private void _exitAfterVault(VaultEnd end)
-      {
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-
-         if (end == VaultEnd.ExitContinueUpdate)
-         {
-            // Finishes without a window, or closes now if the update just ended.
-            _continueLeakFilterInBackground();
-            return;
-         }
-
-         if (end == VaultEnd.ExitCancelUpdate)
-         {
-            update.Cancel();
-            update.SkipClosePrompt = true;
-         }
-
-         Close();
       }
 
       private void _viewModel_CredentialsReset(object? sender, EventArgs e)
@@ -367,7 +202,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
       private void _focusCredential()
       {
-         if (_isClosing)
+         if (_isLeaving)
          {
             return;
          }

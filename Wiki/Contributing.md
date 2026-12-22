@@ -57,7 +57,7 @@ Shared rules live in `.editorconfig` and `Directory.Build.props`:
 * Private fields and private methods: `_camelCase`
 * Private `const` fields: `SCREAMING_SNAKE`
 * Interfaces: `I…` prefix
-* ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, the login and vault windows through `IShellNavigator`)
+* ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, the login and vault windows through `IShellNavigator`, the way out of the app through `IAppExitHost`)
 * Helpers: `ItemExtensions` (Interfaces), `SerializationHelpers` (Core)
 
 Match the surrounding file. Do not reformat unrelated code.

@@ -253,9 +253,7 @@ namespace UnitTests.Presentation
          _ = service.WaitForIdle(TimeSpan.FromSeconds(1)).Should().BeTrue();
          service.Cancel();
          service.ContinueThroughExit = true;
-         service.SkipClosePrompt = true;
          _ = service.ContinueThroughExit.Should().BeTrue();
-         _ = service.SkipClosePrompt.Should().BeTrue();
 
          Func<Task> updateMissing = () => service.RunAsync(HibpBloomBuildMode.Update);
          _ = await updateMissing.Should().ThrowAsync<FileNotFoundException>();
@@ -320,36 +318,6 @@ namespace UnitTests.Presentation
          public int Reports => Volatile.Read(ref _reports);
 
          public void Report(HibpBloomBuildProgress value) => Interlocked.Increment(ref _reports);
-      }
-
-      private sealed class RecordingLog : IAppLog
-      {
-         private readonly List<string> _messages = [];
-
-         public IReadOnlyList<string> Messages
-         {
-            get
-            {
-               lock (_messages)
-               {
-                  return [.. _messages];
-               }
-            }
-         }
-
-         public void Info(string message) => _add("INFO " + message);
-
-         public void Warn(string message) => _add("WARN " + message);
-
-         public void Error(string message, Exception? exception = null) => _add("ERROR " + message);
-
-         private void _add(string message)
-         {
-            lock (_messages)
-            {
-               _messages.Add(message);
-            }
-         }
       }
    }
 }

@@ -36,10 +36,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       {
          ArgumentNullException.ThrowIfNull(vault);
 
+         // First: closing a window that failed to load reads them.
+         _vault = vault;
+         _viewModel = vault.ViewModel;
+
          InitializeComponent();
 
-         _vault = vault;
-         DataContext = _viewModel = vault.ViewModel;
+         DataContext = _viewModel;
          _servicesHeldKeys = new HeldKeySelection(_services_LB, _showSelectedService);
          _viewModel.FiltersRefreshed += _viewModel_FiltersRefreshed;
          _viewModel.LanguageRefreshed += (_, _) => _refreshAlertsMenuFromSession();
@@ -178,7 +181,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
-      private void _vault_CloseRequested(object? sender, EventArgs e) => this.DatabaseClosed(_isClosing);
+      private void _vault_CloseRequested(object? sender, EventArgs e) => this.CloseModal(_isClosing);
 
       public void OnLanguageChanged()
          => this.ForwardToDataContext();
@@ -234,7 +237,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          try
          {
             // Drop any PasswordBox / history plaintext before tearing down the session.
-            _service_SV.SetDataContext(null);
+            // No pane yet when the window failed to load.
+            _service_SV?.SetDataContext(null);
          }
          finally
          {

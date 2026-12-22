@@ -168,5 +168,39 @@ namespace UnitTests.Presentation
          _ = decision.Should().Be(VaultExitDecision.SessionEnded);
          _ = dialogs.ConfirmCount.Should().Be(0);
       }
+
+      [TestMethod]
+      [DataRow((int)DialogResult.Yes, (int)VaultExitDecision.ExitContinueUpdate)]
+      [DataRow((int)DialogResult.No, (int)VaultExitDecision.ExitCancelUpdate)]
+      [DataRow((int)DialogResult.Cancel, (int)VaultExitDecision.Stay)]
+      [DataRow((int)DialogResult.None, (int)VaultExitDecision.Stay)]
+      public async Task Case11_AppExit_BusyUpdate_FollowsTheAnswer(int answer, int expected)
+      {
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ConfirmAnswer = (DialogResult)answer;
+         AppServices.Session.EndSession();
+
+         VaultExitDecision decision = await VaultExitPrompt.ConfirmAppExitAsync(dialogs, () => true);
+
+         _ = decision.Should().Be((VaultExitDecision)expected, "no session is needed");
+         _ = dialogs.ConfirmCount.Should().Be(1);
+         _ = dialogs.LastConfirmToken.CanBeCanceled.Should().BeFalse("no session can end meanwhile");
+      }
+
+      [TestMethod]
+      public async Task Case12_AppExit_UpdateIdleOrOverMeanwhile_Exits()
+      {
+         bool busy = false;
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.Confirming = () => busy = false;
+
+         _ = (await VaultExitPrompt.ConfirmAppExitAsync(dialogs, () => busy)).Should().Be(VaultExitDecision.Exit);
+         _ = dialogs.ConfirmCount.Should().Be(0);
+
+         busy = true;
+         _ = (await VaultExitPrompt.ConfirmAppExitAsync(dialogs, () => busy)).Should().Be(VaultExitDecision.Exit, "no update is left to wait for");
+         _ = dialogs.ConfirmCount.Should().Be(1);
+      }
    }
 }

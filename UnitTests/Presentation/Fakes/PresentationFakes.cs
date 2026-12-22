@@ -228,6 +228,37 @@ namespace UnitTests.Presentation.Fakes
       public string CacheDirectory => defaultDatabaseDirectory;
    }
 
+   /// <summary>Keeps each message with its level, from any thread.</summary>
+   internal sealed class RecordingLog : IAppLog
+   {
+      private readonly List<string> _messages = [];
+
+      public IReadOnlyList<string> Messages
+      {
+         get
+         {
+            lock (_messages)
+            {
+               return [.. _messages];
+            }
+         }
+      }
+
+      public void Info(string message) => _add("INFO " + message);
+
+      public void Warn(string message) => _add("WARN " + message);
+
+      public void Error(string message, Exception? exception = null) => _add("ERROR " + message);
+
+      private void _add(string message)
+      {
+         lock (_messages)
+         {
+            _messages.Add(message);
+         }
+      }
+   }
+
    internal sealed class FakeClipboardService : IClipboardService
    {
       public event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;

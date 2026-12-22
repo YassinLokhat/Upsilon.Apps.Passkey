@@ -5,8 +5,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
    /// <summary>
    /// WPF-only window hosting and blocking message boxes. ViewModels use the
    /// shared async <see cref="Presentation.Services.IDialogService"/>; the
-   /// blocking members remain for code-behind that cannot await, such as
-   /// <see cref="Window.Closing"/> handlers.
+   /// blocking members remain for code-behind that cannot await, such as the
+   /// handler of unhandled exceptions.
    /// </summary>
    internal interface IWindowDialogService
    {

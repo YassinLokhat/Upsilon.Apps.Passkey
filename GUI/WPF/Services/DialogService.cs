@@ -183,8 +183,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          if (_singletons.TryGetValue(typeof(TWindow), out Window? window))
          {
             _ = _singletons.Remove(typeof(TWindow));
-            window.CloseOwnedWindows();
-            window.Close();
+            window.CloseWithOwnedWindows();
          }
       }
 

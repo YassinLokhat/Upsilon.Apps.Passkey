@@ -64,23 +64,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       {
          ArgumentNullException.ThrowIfNull(e);
 
-         Presentation.Services.OfflineLeakFilterUpdateService update = WpfAppServices.OfflineLeakFilterUpdate;
-         if (update.ContinueThroughExit)
-         {
-            // Consented background continue — wait without cancelling.
-            if (!update.WaitUntilIdle(TimeSpan.FromSeconds(30)))
-            {
-               Log.Warn("Offline leak filter: still busy after background-continue exit wait.");
-            }
-         }
-         else if (!update.WaitForIdle(TimeSpan.FromSeconds(15)))
-         {
-            Log.Warn("Offline leak filter: still busy after exit cancel timeout.");
-         }
-
-         // Close any open vault and clear owned clipboard content before the
-         // process tears down, in case MainWindow.Closed did not run first.
-         WpfAppServices.Session.EndSession();
+         // Also closes a vault still open, in case MainWindow.Closed did not run first.
+         AppExitCoordinator.OnProcessExit(AppServices.OfflineLeakFilterUpdate);
          ThemeService.Shutdown();
          Motion.Shutdown();
 
