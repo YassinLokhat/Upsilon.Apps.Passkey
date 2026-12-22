@@ -127,12 +127,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          bool showLogin = true;
          try
          {
-            // First, since it also ends a session still open.
+            // First, since it also ends the login's session if it is still open.
             _login.Reset();
 
             // forceRefresh: the end of the session may already have switched language
             // and theme while the login view was hidden, whose bindings then missed
-            // it. A session still attached keeps its own; otherwise Windows' (unknown
+            // it. Windows' own, unless a session runs on another vault (unknown
             // values fall back to Windows and the default accent).
             _ = LocalizationService.Apply(AppServices.Session.User?.Settings.Language, forceRefresh: true);
             AppServices.Session.ApplySessionAppearance(forceRefresh: true);

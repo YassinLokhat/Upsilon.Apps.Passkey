@@ -24,8 +24,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
          {
             // A window that failed to open stays in Application.Windows, with its
             // fields, until it is closed. Its session ends first: it asks nothing then.
-            vault.OnClosed();
-            view.Close();
+            try
+            {
+               vault.OnClosed();
+            }
+            finally
+            {
+               view.Close();
+            }
+
             throw;
          }
 

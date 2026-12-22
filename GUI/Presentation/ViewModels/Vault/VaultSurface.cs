@@ -252,7 +252,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       }
 
       // The state is set first: the view may close, and OnClosed run, inside the
-      // event. A view that did not close keeps nothing of the session.
+      // event. A view that did not close loses its session, but can still read
+      // what its view model holds: hence the contract to drop it.
       private void _requestClose(VaultEnd end)
       {
          End = end;
