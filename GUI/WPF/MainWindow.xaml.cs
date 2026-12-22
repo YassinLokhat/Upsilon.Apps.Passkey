@@ -60,6 +60,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
             AppServices.Dialogs.Warn(Strings.Msg_ConfigFileError, Strings.Title_ConfigFileError);
          }
 
+         // The app may leave while the warning is up: no vault opens any more.
+         if (_isLeaving)
+         {
+            return;
+         }
+
          string[] args = Environment.GetCommandLineArgs();
          await _viewModel.ApplyCommandLineAsync(args).ConfigureAwait(true);
 

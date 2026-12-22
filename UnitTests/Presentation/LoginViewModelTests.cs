@@ -717,13 +717,15 @@ namespace UnitTests.Presentation
       /*
        * A login fails in a way nobody planned for once Core unlocked the vault
        * (here, its autosave prompt cannot be shown): nothing stays open, and the
-       * failure is still thrown.
+       * failure is logged, then still thrown.
       */
       public async Task Case19_UnexpectedLoginFailure_ClosesTheVault()
       {
          string testName = nameof(Case19_UnexpectedLoginFailure_ClosesTheVault);
          string[] passkeys = _createVaultWithAutoSave(testName);
          FakeDialogService dialogs = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         RecordingLog log = new();
+         AppServices.Log = log;
          dialogs.Confirming = static () => throw new NotSupportedException("prompt");
 
          using LoginViewModel viewModel = new();
@@ -739,6 +741,7 @@ namespace UnitTests.Presentation
          Func<Task> last = () => _submitAsync(viewModel, passkeys[^1]);
 
          _ = await last.Should().ThrowAsync<NotSupportedException>().WithMessage("prompt");
+         _ = log.Messages.Should().ContainSingle(m => m.StartsWith("WARN Login failed: NotSupportedException", StringComparison.Ordinal));
          _ = database.User.Should().BeNull();
          _ = viewModel.DatabaseOpened.Should().BeFalse();
          _ = viewModel.IsBusy.Should().BeFalse();

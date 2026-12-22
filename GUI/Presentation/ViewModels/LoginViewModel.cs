@@ -496,9 +496,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             _reportError(Strings.Title_Error, Strings.Format(nameof(Strings.Login_LoginFailed), ErrorText.Describe(ex)));
             return false;
          }
-         catch
+         catch (Exception ex)
          {
-            // Core may have unlocked the vault before it failed.
+            // Core may have unlocked the vault before it failed. Logged first: closing
+            // the vault can fail too, and would replace this failure.
+            AppServices.Log.Warn($"Login failed: {ErrorText.ForLog(ex)}");
             _resetNow();
             throw;
          }

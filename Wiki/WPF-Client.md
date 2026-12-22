@@ -101,7 +101,7 @@ Saving **User settings** that change the username or ordered master passkeys (or
 
 Entry is progressive (username, then each passkey) **without rollback** — the same **deliberate** rule as progressive login, not a dialog bug. A mistype **intentionally poisons** the in-dialog sequence; typing the remaining correct factors cannot recover it. **Escape** clears the poison and restarts the sequence (it does **not** cancel the dialog — close the window / X to abort and skip the action). Failures are silent (no “wrong factor” toast). Passkey fields use `SecurePassword` through `PasswordBoxSecretInput` (unmanaged BSTR wiped) like login; **Enter** goes to `CredentialsConfirmationViewModel.SubmitUsername` / `SubmitPasskey`, which reads the passkey box once and clears it before checking the factor. The ViewModel keeps only an accepted-count / poison flag, not typed secrets. After a successful credentials change, the client clears the on-screen secrets and ends the session so the next open uses the new onion.
 
-The prompt is a modal owned by the window that is active when it opens: the vault window, User settings, or an alert or Activities window. When the session ends while it is open (auto-logout), it closes with that window (the vault window closes the alert and Activities windows) and the action is cancelled; User settings closes with the session too (`UserSettingsViewModel` asks to close on `DatabaseClosed`). User settings act only on the vault they opened on: an action whose prompt is answered after the session ended changes nothing. Closed while a new vault is being created, they leave it created, with its default settings, but closed.
+The prompt is a modal owned by the window that is active when it opens: the vault window, User settings, or an alert or Activities window. When the session ends while it is open (auto-logout), it closes with that window (the vault window closes the alert and Activities windows) and the action is cancelled; User settings closes with the session too (`UserSettingsViewModel` asks to close on `DatabaseClosed`). User settings act only on the vault they opened on: an action whose prompt is answered after the session ended changes nothing. Closed while a new vault is being created, they still save the values chosen for it, then close it; only a failure is shown.
 
 This is **intentionality / anti-mistype**, not cryptographic re-auth of an unlocked session: User settings may already show the current passkeys, and Core does not enforce the prompt. See [[Security]].
 
@@ -199,7 +199,7 @@ The WPF client uses a Yes / No / Cancel prompt and maps it as follows:
 | **No** | `DontMergeAndRemoveAutoSaveFile` | Discard autosave and remove the ZIP entry |
 | **Cancel** | `MergeWithoutSavingAndKeepAutoSaveFile` | Apply autosave **in memory only**, keep the ZIP entry |
 
-`DontMergeAndKeepAutoSaveFile` is available on the enum (hosts / tests) but unused by the WPF dialog. The dialog wording (“Cancel to ignore”) means “do not decide yet”: Cancel still merges into the open session; it does not leave the in-memory model untouched. Full enum meanings: [[Vault Format]].
+`DontMergeAndKeepAutoSaveFile` is not in the dialog: the login uses it when the user already left (exit or reset) before the dialog could show, so that the next login asks. The dialog wording (“Cancel to ignore”) means “do not decide yet”: Cancel still merges into the open session; it does not leave the in-memory model untouched. Full enum meanings: [[Vault Format]].
 
 ## Manual smoke (GUI)
 

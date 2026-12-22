@@ -792,12 +792,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private static bool _isCurrent(IDatabase database)
          => ReferenceEquals(AppServices.Session.Database, database) && database.User is not null;
 
+      // Not once they asked to close or were closed: the app may have left with them.
+      private bool _isOpen => !_disposed && !IsCloseRequested;
+
       // The settings act only on the session they opened on: their vault, still
-      // open, or no session at all for a new user; never once they asked to
-      // close or were closed.
+      // open, or no session at all for a new user.
       private bool _canAct
-         => !_disposed
-            && !IsCloseRequested
+         => _isOpen
             && (_database is null ? AppServices.Session.Database is null : _isCurrent(_database));
 
       private async Task _createAsync(string username, string[] passkeys)
@@ -879,10 +880,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          AppServices.Session.TrackVaultSource(database, source);
 
          // The settings closed while the vault was being created, and the app may have
-         // left with them: the vault stays, with its first settings, but closed.
+         // left with them: no session opens, and nothing is asked. The vault still gets
+         // the values chosen for it: those Core creates it with turn auto-logout and
+         // the clipboard cleaning off.
          if (!_canAct)
          {
-            database.Close();
+            Exception? failure;
+            try
+            {
+               failure = await _trySaveAsync(database, username, passkeys).ConfigureAwait(true);
+            }
+            finally
+            {
+               database.Close();
+            }
+
+            if (failure is not null)
+            {
+               await _showSaveFailureAsync(failure).ConfigureAwait(true);
+            }
+
             return;
          }
 
@@ -892,18 +909,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             // The new vault keeps its first settings, and never stays open
             // behind the login window.
-            if (ReferenceEquals(AppServices.Session.Database, database))
-            {
-               AppServices.Session.EndSession();
-            }
-
+            _endSession(database);
             return;
          }
 
          Passkeys.ClearSecrets();
-         await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserCreated), username), Strings.Title_Success).ConfigureAwait(true);
+
+         // The session ends only after this message: it does not show once the settings closed.
+         if (_isOpen)
+         {
+            await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserCreated), username), Strings.Title_Success).ConfigureAwait(true);
+         }
+
          _requestClose();
-         AppServices.Session.EndSession();
+         _endSession(database);
+      }
+
+      // The session of this vault only: once the settings closed, another vault may
+      // have been opened.
+      private static void _endSession(IDatabase database)
+      {
+         if (ReferenceEquals(AppServices.Session.Database, database))
+         {
+            AppServices.Session.EndSession();
+         }
       }
 
       private async Task _saveExistingAsync(IDatabase database, string username, string[] passkeys)
@@ -978,14 +1007,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
-      /// <summary>Applies the edited values and saves; restores the previous values when saving fails.</summary>
+      /// <summary>
+      /// Saves the edited values in the open session (<see cref="_trySaveAsync"/>):
+      /// warns first when no alert is to be notified, and shows why a save failed.
+      /// </summary>
       private async Task<bool> _applyAndSaveAsync(IDatabase database, string username, string[] passkeys)
       {
-         IUser user = database.User!;
-         ISettings settings = user.Settings;
-         AlertKindList alertsToNotify = BuildAlertsToNotify();
-
-         if (alertsToNotify.Count == 0)
+         if (BuildAlertsToNotify().Count == 0)
          {
             await _dialogs.WarnAsync(Strings.Msg_NoAlertsToNotify, Strings.Title_NoAlertsToNotify).ConfigureAwait(true);
 
@@ -996,6 +1024,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             }
          }
 
+         if (await _trySaveAsync(database, username, passkeys).ConfigureAwait(true) is { } failure)
+         {
+            await _showSaveFailureAsync(failure).ConfigureAwait(true);
+            return false;
+         }
+
+         // The broker keeps the saved alert mask (reading it again on every scan
+         // would count as activity and keep the vault awake): re-read it now.
+         _saved = true;
+         AppServices.Session.Alerts.RefreshSavedMask();
+         AppServices.Session.ApplySessionLanguage();
+         AppServices.Session.ApplySessionAppearance();
+         return true;
+      }
+
+      private static Task _showSaveFailureAsync(Exception failure)
+         => _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, ErrorText.Describe(failure)), Strings.Title_Error);
+
+      /// <summary>Applies the edited values and saves; restores the previous values when saving fails.</summary>
+      /// <returns>What made the save fail, already logged; else <see langword="null"/>.</returns>
+      private async Task<Exception?> _trySaveAsync(IDatabase database, string username, string[] passkeys)
+      {
+         IUser user = database.User!;
+         ISettings settings = user.Settings;
          string oldUsername = user.Username;
          string[] oldPasskeys = [.. user.Passkeys];
          (int, int, int, int, int, string, string, string, AlertKindList) oldSettings = (
@@ -1021,9 +1073,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.Language = _keptOrPicked(settings.Language, SelectedLanguage.Code, static c => LocalizationService.GetLanguageOrDefault(c).Code);
             settings.Theme = _keptOrPicked(settings.Theme, SelectedTheme.Code, ThemePreferences.GetCodeOrDefault);
             settings.Accent = _keptOrPicked(settings.Accent, SelectedAccent.Code, AccentPreferences.GetCodeOrDefault);
-            settings.AlertsToNotify = alertsToNotify;
+            settings.AlertsToNotify = BuildAlertsToNotify();
 
             await database.SaveAsync().ConfigureAwait(true);
+            return null;
          }
          // ArgumentException: a setting refused by the vault (out of its bounds).
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
@@ -1040,22 +1093,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                settings.Theme,
                settings.Accent,
                settings.AlertsToNotify) = oldSettings;
-
-            await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, ErrorText.Describe(ex)), Strings.Title_Error).ConfigureAwait(true);
-            return false;
+            return ex;
          }
          finally
          {
             Array.Clear(oldPasskeys);
          }
-
-         // The broker keeps the saved alert mask (reading it again on every scan
-         // would count as activity and keep the vault awake): re-read it now.
-         _saved = true;
-         AppServices.Session.Alerts.RefreshSavedMask();
-         AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionAppearance();
-         return true;
       }
 
       private static async Task<bool> _savePendingChangesAsync(IDatabase database, string title)

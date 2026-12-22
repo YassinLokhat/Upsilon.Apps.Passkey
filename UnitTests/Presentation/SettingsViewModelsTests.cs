@@ -9,6 +9,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
@@ -156,9 +157,7 @@ namespace UnitTests.Presentation
          string username = UnitTestsHelper.GetUsername();
          using (UserSettingsViewModel vm = new() { Username = username })
          {
-            vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
-            vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
-            vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
+            _clearAlertsToNotify(vm);
             vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
             await vm.SaveAsync();
          }
@@ -178,8 +177,9 @@ namespace UnitTests.Presentation
       /*
        * The settings close before the new vault is ready, with the app perhaps.
        * While the user is asked where to put it, nothing is created; while it is
-       * created, it stays on disk, closed. Either way no session opens behind the
-       * view that is gone.
+       * created, it still gets the values chosen for it, then closes: auto-logout
+       * would be off otherwise. Either way, no session opens behind the view that is
+       * gone, and nothing is shown.
       */
       public async Task NewUser_SettingsClosedMeanwhile_OpensNoSession(bool duringThePrompt)
       {
@@ -192,8 +192,9 @@ namespace UnitTests.Presentation
          dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
 
          string username = UnitTestsHelper.GetUsername();
-         using (UserSettingsViewModel vm = new() { Username = username })
+         using (UserSettingsViewModel vm = new() { Username = username, LogoutTimeout = 7, CleaningClipboardTimeout = 12 })
          {
+            _clearAlertsToNotify(vm);
             if (duringThePrompt)
             {
                dialogs.Confirming = vm.OnClosed;
@@ -208,6 +209,7 @@ namespace UnitTests.Presentation
          }
 
          dialogs.LastError.Should().BeNull();
+         dialogs.Warnings.Should().BeEmpty();
          dialogs.Infos.Should().BeEmpty();
          log.Messages.Should().NotContain("INFO Session started.");
          AppServices.Session.Database.Should().BeNull();
@@ -218,9 +220,113 @@ namespace UnitTests.Presentation
             using LoginViewModel login = new();
             await login.SubmitUsernameAsync(username);
             (await login.SubmitPasskeyAsync(new FakeSecretInput { Value = "first passkey" })).Should().BeTrue("the new vault was closed");
+            login.User!.Settings.LogoutTimeout.Should().Be(7);
+            login.User.Settings.CleaningClipboardTimeout.Should().Be(12);
             login.Reset();
          }
 
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      [DataRow(true, false)]
+      [DataRow(false, true)]
+      [DataRow(true, true)]
+      /*
+       * During the first save of a new vault, the settings close, or that save fails
+       * (here, the file was changed from outside). Its session ends either way. Once
+       * the settings closed, a success is not announced any more: the vault would stay
+       * open meanwhile. A failure always is.
+      */
+      public async Task NewUser_FirstSave_ShowsAFailure_ButNoSuccessOnceTheSettingsClosed(bool closed, bool fails)
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         ViewModelTestServices.InstallLogin(Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory()));
+         RecordingLog log = new();
+         AppServices.Log = log;
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+
+         string file = UnitTestsHelper.ComputeDatabaseFilePath();
+         using UserSettingsViewModel vm = new() { Username = UnitTestsHelper.GetUsername() };
+         _clearAlertsToNotify(vm);
+         vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+         dialogs.Warning = () =>
+         {
+            if (fails)
+            {
+               File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-5));
+            }
+
+            if (closed)
+            {
+               vm.OnClosed();
+            }
+         };
+
+         Func<Task> save = vm.SaveAsync;
+         if (fails)
+         {
+            // Closing the vault cannot write to that file either, and says so.
+            await save.Should().ThrowAsync<ExternalVaultReplacedException>();
+         }
+         else
+         {
+            await save();
+         }
+
+         dialogs.Warnings.Should().ContainSingle();
+         dialogs.Infos.Should().BeEmpty();
+         dialogs.LastError.Should().Be(fails
+            ? Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Error_FileAccess)
+            : null);
+         log.Messages.Any(m => m.StartsWith("ERROR User settings save failed: ", StringComparison.Ordinal)).Should().Be(fails);
+         AppServices.Session.Database.Should().BeNull();
+
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The settings close during the first save of a new vault, and the user opens
+       * another vault before that save returns: the session of that other vault is
+       * not the one to end.
+      */
+      public async Task NewUser_AnotherVaultOpenedDuringTheFirstSave_StaysOpen()
+      {
+         string otherUser = $"{UnitTestsHelper.GetUsername()}_other";
+         UnitTestsHelper.ClearTestEnvironment();
+         UnitTestsHelper.ClearTestEnvironment(otherUser);
+         ViewModelTestServices.InstallLogin(Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory()));
+         RecordingThemePlatform theme = new();
+         AppServices.Theme = theme;
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(), otherUser);
+
+         using UserSettingsViewModel vm = new() { Username = UnitTestsHelper.GetUsername() };
+         _clearAlertsToNotify(vm);
+         vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+         dialogs.Warning = () =>
+         {
+            vm.OnClosed();
+
+            // Once saved, the vault's look is applied: the last step before the session ends.
+            theme.Applying = () =>
+            {
+               theme.Applying = null;
+               AppServices.Session.StartSession(other);
+            };
+         };
+         await vm.SaveAsync();
+
+         AppServices.Session.Database.Should().BeSameAs(other);
+         other.User.Should().NotBeNull();
+
+         AppServices.Session.EndSession();
+         UnitTestsHelper.ClearTestEnvironment(otherUser);
          UnitTestsHelper.ClearTestEnvironment();
       }
 
@@ -256,6 +362,13 @@ namespace UnitTests.Presentation
          File.Exists(document.WorkingPath).Should().BeTrue();
 
          UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      private static void _clearAlertsToNotify(UserSettingsViewModel vm)
+      {
+         vm.NotifyActivityReview = vm.NotifyPasswordUpdateReminder = vm.NotifyDuplicatedPasswords = vm.NotifyPasswordLeaked = false;
+         vm.NotifySecuritySettings = vm.NotifyInsufficientPasskeys = vm.NotifyWeakPasskey = vm.NotifyPasskeyLeaked = false;
+         vm.NotifyWeakAccountPassword = vm.NotifyPasskeyReusedAsAccountPassword = false;
       }
 
       private static FakeFileExchange _startSession(out IDatabase database)
