@@ -73,10 +73,10 @@ namespace UnitTests.Presentation
 
          for (int i = 0; i < passkeys.Length - 1; i++)
          {
-            _ = (await viewModel.SubmitPasskeyAsync(passkeys[i])).Should().BeFalse();
+            _ = (await _submitAsync(viewModel, passkeys[i])).Should().BeFalse();
          }
 
-         _ = (await viewModel.SubmitPasskeyAsync(passkeys[^1])).Should().BeTrue();
+         _ = (await _submitAsync(viewModel, passkeys[^1])).Should().BeTrue();
          _ = loggedIn.Should().Be(1);
          _ = viewModel.IsLoggedIn.Should().BeTrue();
          _ = viewModel.User.Should().NotBeNull();
@@ -115,7 +115,7 @@ namespace UnitTests.Presentation
 
          foreach (string passkey in passkeys)
          {
-            _ = await viewModel.SubmitPasskeyAsync(passkey);
+            _ = await _submitAsync(viewModel, passkey);
          }
 
          _ = viewModel.IsLoggedIn.Should().BeTrue();
@@ -142,7 +142,7 @@ namespace UnitTests.Presentation
          viewModel.SelectVault(UnitTestsHelper.ComputeDatabaseFilePath(), "picked.pku");
          await viewModel.SubmitUsernameAsync(username);
 
-         _ = (await viewModel.SubmitPasskeyAsync(UnitTestsHelper.GetRandomString())).Should().BeFalse();
+         _ = (await _submitAsync(viewModel, UnitTestsHelper.GetRandomString())).Should().BeFalse();
          _ = viewModel.IsLoggedIn.Should().BeFalse();
          _ = viewModel.DatabaseOpened.Should().BeTrue();
 
@@ -185,7 +185,7 @@ namespace UnitTests.Presentation
          await viewModel.SubmitUsernameAsync(testName);
          foreach (string passkey in passkeys)
          {
-            _ = await viewModel.SubmitPasskeyAsync(passkey);
+            _ = await _submitAsync(viewModel, passkey);
          }
 
          _ = viewModel.IsLoggedIn.Should().BeTrue();
@@ -490,7 +490,7 @@ namespace UnitTests.Presentation
          bool result = false;
          foreach (string passkey in passkeys)
          {
-            result = await loggingIn.SubmitPasskeyAsync(passkey);
+            result = await _submitAsync(loggingIn, passkey);
          }
 
          _ = result.Should().BeFalse();
@@ -543,7 +543,7 @@ namespace UnitTests.Presentation
          bool result = false;
          foreach (string passkey in passkeys)
          {
-            result = await loggingIn.SubmitPasskeyAsync(passkey);
+            result = await _submitAsync(loggingIn, passkey);
          }
 
          _ = result.Should().BeFalse();
@@ -560,6 +560,115 @@ namespace UnitTests.Presentation
          again.Reset();
          UnitTestsHelper.ClearTestEnvironment(testName);
       }
+
+      [TestMethod]
+      /*
+       * Each passkey is read from the control once, and the control is already
+       * empty while Core checks it: here during the autosave prompt, which
+       * LoginAsync raises on the last passkey. A wrong passkey is cleared too.
+      */
+      public async Task Case16_Passkey_IsReadOnce_AndClearedBeforeTheLoginRuns()
+      {
+         string testName = nameof(Case16_Passkey_IsReadOnce_AndClearedBeforeTheLoginRuns);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase previous = UnitTestsHelper.CreateTestDatabase(passkeys, testName);
+         _ = previous.User!.AddService("PendingService");
+         previous.Close();
+         FakeDialogService dialogs = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+
+         using LoginViewModel viewModel = new();
+         await viewModel.SubmitUsernameAsync(testName);
+
+         FakeSecretInput wrong = new() { Value = UnitTestsHelper.GetRandomString() };
+         _ = (await viewModel.SubmitPasskeyAsync(wrong)).Should().BeFalse();
+         _ = wrong.Value.Should().BeEmpty();
+         _ = wrong.ReadCount.Should().Be(1);
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_NextPasskey);
+
+         viewModel.Reset();
+         await viewModel.SubmitUsernameAsync(testName);
+
+         FakeSecretInput input = new();
+         string? valueDuringLogin = null;
+         dialogs.Confirming = () => valueDuringLogin = input.Value;
+         bool loggedIn = false;
+         foreach (string passkey in passkeys)
+         {
+            input.Value = passkey;
+            loggedIn = await viewModel.SubmitPasskeyAsync(input);
+            _ = input.Value.Should().BeEmpty();
+         }
+
+         _ = loggedIn.Should().BeTrue();
+         _ = valueDuringLogin.Should().BeEmpty("the control is cleared before Core runs");
+         _ = input.ReadCount.Should().Be(passkeys.Length);
+         _ = input.ClearCount.Should().Be(passkeys.Length);
+         _ = input.WriteCount.Should().Be(0);
+
+         viewModel.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * A passkey that cannot be used (no vault open, empty, already logged in,
+       * unreadable) is still cleared. While a call runs, the control is left alone: what it
+       * holds belongs to the next submit.
+      */
+      public async Task Case17_UnusablePasskey_IsCleared_ButNotWhileBusy()
+      {
+         string testName = nameof(Case17_UnusablePasskey_IsCleared_ButNotWhileBusy);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+
+         using LoginViewModel viewModel = new();
+         Func<Task> withoutInput = () => viewModel.SubmitPasskeyAsync(null!);
+         _ = await withoutInput.Should().ThrowAsync<ArgumentNullException>();
+
+         FakeSecretInput input = new() { Value = "no vault yet" };
+         _ = (await viewModel.SubmitPasskeyAsync(input)).Should().BeFalse();
+         _ = input.Value.Should().BeEmpty();
+         _ = viewModel.StatusMessage.Should().BeEmpty();
+
+         FakeSecretInput whileBusy = new() { Value = "typed early" };
+         Task<bool>? early = null;
+         AppServices.VaultSources = new InterruptingVaultSourceFactory(() => early = viewModel.SubmitPasskeyAsync(whileBusy));
+         await viewModel.SubmitUsernameAsync(testName);
+
+         _ = (await early!).Should().BeFalse();
+         _ = whileBusy.Value.Should().Be("typed early");
+         _ = whileBusy.ReadCount.Should().Be(0);
+         _ = whileBusy.ClearCount.Should().Be(0);
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+
+         _ = (await viewModel.SubmitPasskeyAsync(new FakeSecretInput())).Should().BeFalse("an empty passkey is not a layer");
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
+
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(viewModel, passkey);
+         }
+
+         _ = viewModel.IsLoggedIn.Should().BeTrue();
+         input.Value = "one too many";
+         _ = (await viewModel.SubmitPasskeyAsync(input)).Should().BeFalse();
+         _ = input.Value.Should().BeEmpty();
+
+         input.Value = "unreadable";
+         input.OnRead = static () => throw new InvalidOperationException("read");
+         Func<Task> unreadable = () => viewModel.SubmitPasskeyAsync(input);
+         _ = await unreadable.Should().ThrowAsync<InvalidOperationException>();
+         _ = input.Value.Should().BeEmpty();
+
+         viewModel.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      private static Task<bool> _submitAsync(LoginViewModel viewModel, string passkey)
+         => viewModel.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey });
 
       private sealed class InterruptingVaultSourceFactory(Action interrupt) : IVaultSourceFactory
       {

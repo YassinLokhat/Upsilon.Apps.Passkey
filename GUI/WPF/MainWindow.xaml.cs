@@ -6,9 +6,6 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
-using Upsilon.Apps.Passkey.GUI.WPF.Themes;
-using Upsilon.Apps.Passkey.GUI.WPF.Views;
-using Upsilon.Apps.Passkey.Interfaces.Models;
 
 using AppServices = Upsilon.Apps.Passkey.GUI.WPF.Services.AppServices;
 
@@ -16,13 +13,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 {
    /// <summary>
    /// Interaction logic for MainWindow.xaml. The progressive login itself lives in
-   /// the shared <see cref="LoginViewModel"/>; this window keeps focus, the passkey
-   /// read, the vault modal and the close-while-busy prompt.
+   /// the shared <see cref="LoginViewModel"/>, and the way to the vault and back in
+   /// the shared <see cref="ShellCoordinator"/>; this window keeps focus, the
+   /// credential boxes and the exit, close-while-busy prompt included.
    /// </summary>
    internal sealed partial class MainWindow : Window, ILanguageAware, IDisposable
    {
       private readonly LoginViewModel _viewModel;
       private readonly PasswordBoxSecretInput _passkeyInput;
+      private readonly ShellCoordinator _shell;
 
       private bool _isClosing;
       private bool _disposed;
@@ -41,6 +40,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _viewModel.CredentialsReset += _viewModel_CredentialsReset;
          _viewModel.ErrorReported += _viewModel_ErrorReported;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
+         _shell = new ShellCoordinator(_viewModel, new WpfShellNavigator(this));
 
          _username_TB.KeyUp += _credential_KeyUp;
          _password_PB.KeyUp += _credential_KeyUp;
@@ -244,6 +244,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _viewModel.Reset();
          _viewModel.Dispose();
          AppServices.Session.EndSession();
+         _shell.Dispose();
       }
 
       private async void _credential_KeyUp(object sender, KeyEventArgs e)
@@ -261,10 +262,15 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
             {
                await _viewModel.SubmitUsernameAsync(_username_TB.Text).ConfigureAwait(true);
             }
-            else if (await _submitPasskeyAsync().ConfigureAwait(true))
+            else if (await _viewModel.SubmitPasskeyAsync(_passkeyInput).ConfigureAwait(true))
             {
                // Shown from here, not from LoggedIn, so the modal never nests inside the ViewModel call.
-               _showVault();
+               VaultEnd end = await _shell.ShowVaultAsync().ConfigureAwait(true);
+               if (end is not (VaultEnd.Logout or VaultEnd.SessionEnded))
+               {
+                  _exitAfterVault(end);
+               }
+
                return;
             }
 
@@ -278,13 +284,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          {
             _viewModel.NotifyCredentialInput(_username_TB.Text.Length != 0);
          }
-      }
-
-      private Task<bool> _submitPasskeyAsync()
-      {
-         string passkey = _passkeyInput.Read();
-         _passkeyInput.Clear();
-         return _viewModel.SubmitPasskeyAsync(passkey);
       }
 
       private void _afterSubmit()
@@ -303,58 +302,44 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _focusCredential();
       }
 
-      private void _showVault()
+      /// <summary>The vault takes over: hides this window and empties its credential boxes.</summary>
+      internal void HideForVault()
       {
-         AppServices.Session.ApplySessionLanguage();
-         AppServices.Session.ApplySessionAppearance();
-
          Hide();
          _clearCredentials();
+      }
 
-         bool stayOpen = UserServicesView.ShowUser();
-
-         // ShowUser is modal: EndSession may have applied the Windows language/theme
-         // while this window was still hidden under the dialog, so Loc bindings
-         // can miss the refresh. Re-apply after the modal returns, then show the login UI.
-         _restoreLoginPreferences();
-         _viewModel.Reset();
-
-         if (stayOpen)
+      /// <summary>Back from the vault. A closed window cannot be shown again: nothing then.</summary>
+      internal void ShowAfterVault()
+      {
+         if (!_disposed)
          {
             Show();
+         }
+      }
+
+      /// <summary>
+      /// The user closed the vault: exits without asking again about a running
+      /// offline leak filter update, which the vault already did.
+      /// </summary>
+      private void _exitAfterVault(VaultEnd end)
+      {
+         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
+
+         if (end == VaultEnd.ExitContinueUpdate)
+         {
+            // Finishes without a window, or closes now if the update just ended.
+            _continueLeakFilterInBackground();
             return;
          }
 
-         // Vault already prompted; finish headless or quit without re-asking.
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         if (update.ContinueThroughExit)
+         if (end == VaultEnd.ExitCancelUpdate)
          {
-            update.SkipClosePrompt = false;
-            if (update.IsBusy)
-            {
-               _continueLeakFilterInBackground();
-            }
-            else
-            {
-               _forceClose = true;
-               Close();
-            }
-
-            return;
+            update.Cancel();
+            update.SkipClosePrompt = true;
          }
 
          Close();
-      }
-
-      private static void _restoreLoginPreferences()
-      {
-         // forceRefresh: EndSession may already have switched culture/theme while
-         // MainWindow was hidden under the modal; Loc bindings still need a nudge.
-         // While a vault session is still attached, honour its own language,
-         // theme and accent; otherwise Windows' (empty or unknown values fall
-         // back to Windows and the default accent).
-         _ = LocalizationService.Apply(AppServices.Session.User?.Settings.Language, forceRefresh: true);
-         AppServices.Session.ApplySessionAppearance(forceRefresh: true);
       }
 
       private void _viewModel_CredentialsReset(object? sender, EventArgs e)

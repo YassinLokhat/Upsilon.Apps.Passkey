@@ -570,21 +570,6 @@ namespace UnitTests.Presentation
          AccentPreferences.Options.Should().OnlyContain(o => !string.IsNullOrWhiteSpace(o.DisplayName));
       }
 
-      private sealed class RecordingThemePlatform : IThemePlatform
-      {
-         public List<string> Themes { get; } = [];
-
-         public List<string> Accents { get; } = [];
-
-         public event EventHandler? SystemThemeChanged { add { } remove { } }
-
-         public void Apply(string themePreference, string accent, bool forceRefresh = false)
-         {
-            Themes.Add(themePreference);
-            Accents.Add(accent);
-         }
-      }
-
       private sealed class SilentLifecycle : IAppLifecycle
       {
          public event EventHandler? EnteredBackground { add { } remove { } }

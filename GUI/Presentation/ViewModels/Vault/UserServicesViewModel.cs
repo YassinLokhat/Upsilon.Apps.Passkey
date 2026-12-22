@@ -409,7 +409,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public event EventHandler? FocusFilterRequested;
 
       /// <summary>
-      /// Raised when <see cref="LogoutCommand"/> runs; the view sets <c>DialogResult</c>.
+      /// Raised when <see cref="LogoutCommand"/> runs; <see cref="VaultSurface"/> ends the session.
       /// </summary>
       public event EventHandler? LogoutRequested;
 
@@ -545,7 +545,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _navigation.ItemRequested -= _navigation_ItemRequested;
 
          // Drop UI listeners so EndSession's Windows language/theme Apply cannot
-         // refresh a closing UserServicesView (alerts menu reorder would throw).
+         // refresh a closing vault view (the WPF alerts menu reorder would throw).
          if (AppServices.Session.Database is { } database)
          {
             database.EditHistory.HistoryChanged -= _onEditHistoryChanged;
@@ -893,9 +893,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          where TRequest : IViewRequest<bool>
       {
          await _showAsync(request).ConfigureAwait(true);
-         // Re-assert the vault's culture/theme after the modal: nested dialogs and
-         // MainWindow restore paths can briefly apply the login screen's (Windows')
-         // language or theme alone.
+         // Re-assert the vault's culture/theme after the modal: nested dialogs can
+         // briefly apply the login screen's (Windows') language or theme alone.
          AppServices.Session.ApplySessionLanguage();
          AppServices.Session.ApplySessionAppearance();
          RefreshFilters();

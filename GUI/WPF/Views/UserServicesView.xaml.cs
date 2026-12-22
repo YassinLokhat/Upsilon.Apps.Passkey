@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
-using Upsilon.Apps.Passkey.GUI.WPF.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
 
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -16,16 +15,15 @@ using AppServices = Upsilon.Apps.Passkey.GUI.WPF.Services.AppServices;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 {
    /// <summary>
-   /// Interaction logic for UserServicesView.xaml
+   /// Interaction logic for UserServicesView.xaml. When it closes, and what its
+   /// close tears down, is up to the shared <see cref="VaultSurface"/>.
    /// </summary>
-   internal sealed partial class UserServicesView : Window, IDisposable, ILanguageAware
+   internal sealed partial class UserServicesView : Window, ILanguageAware
    {
+      private readonly VaultSurface _vault;
       private readonly UserServicesViewModel _viewModel;
       private readonly HeldKeySelection _servicesHeldKeys;
-      private readonly IDatabase _database;
       private bool _isClosing;
-      private bool _forceClose;
-      private bool _exitPromptActive;
       /// <summary>
       /// Set when <see cref="NotifiedAlertsChanged"/> arrives before
       /// <see cref="FrameworkElement.IsLoaded"/> so Loaded can apply the broker.
@@ -33,22 +31,20 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private bool _alertsMenuDirty;
 
       private static ISessionService _session => AppServices.Session;
-      private static IWindowDialogService _dialogs => AppServices.Dialogs;
 
-      private UserServicesView()
+      internal UserServicesView(VaultSurface vault)
       {
+         ArgumentNullException.ThrowIfNull(vault);
+
          InitializeComponent();
 
-         _database = _session.Database
-            ?? throw new InvalidOperationException("UserServicesView requires an active session.");
-
-         DataContext = _viewModel = new($"{_session.User}");
+         _vault = vault;
+         DataContext = _viewModel = vault.ViewModel;
          _servicesHeldKeys = new HeldKeySelection(_services_LB, _showSelectedService);
          _viewModel.FiltersRefreshed += _viewModel_FiltersRefreshed;
          _viewModel.LanguageRefreshed += (_, _) => _refreshAlertsMenuFromSession();
          _viewModel.ThemeRefreshed += (_, _) => _refreshAlertsMenuFromSession();
          _viewModel.FocusFilterRequested += (_, _) => _focusServiceFilter();
-         _viewModel.LogoutRequested += (_, _) => _logout();
          _viewModel.SelectionRestored += _viewModel_SelectionRestored;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
 
@@ -61,7 +57,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
          _ = _serviceFilter_TB.Focus();
 
-         _database.DatabaseClosed += _database_DatabaseClosed;
+         _vault.CloseRequested += _vault_CloseRequested;
          _session.Alerts.NotifiedAlertsChanged += _alerts_NotifiedAlertsChanged;
          Loaded += _userServicesView_Loaded;
          Closing += _window_Closing;
@@ -136,6 +132,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
 
       private void _viewModel_FiltersRefreshed(object? sender, EventArgs e)
       {
+         if (_isClosing)
+         {
+            return;
+         }
+
          _viewModel.ApplyAlerts(_notifiedAlerts());
          // Selection is owned by the VM; keep the service detail pane in sync.
          _service_SV.SetDataContext(_viewModel.SelectedService);
@@ -177,35 +178,21 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          }
       }
 
-      private void _database_DatabaseClosed(object? sender, Interfaces.Events.LogoutEventArgs e)
-      {
-         // While the exit prompt is pending, its continuation ends the window
-         // once the prompt is gone: Closing refuses a DialogResult meanwhile.
-         if (Volatile.Read(ref _exitPromptActive))
-         {
-            return;
-         }
-
-         this.DatabaseClosed(_isClosing);
-      }
+      private void _vault_CloseRequested(object? sender, EventArgs e) => this.DatabaseClosed(_isClosing);
 
       public void OnLanguageChanged()
          => this.ForwardToDataContext();
 
-      public static bool ShowUser()
-      {
-         using UserServicesView view = new();
-
-         // Only an explicit DialogResult (Logout menu or session-timeout via
-         // WindowHelper) should keep the login window open. Closing with X /
-         // Alt+F4 leaves DialogResult null — that must exit the app, not
-         // return to MainWindow.
-         return AppServices.Dialogs.ShowDialog(view) == true;
-      }
-
       private void _userServicesView_Loaded(object sender, RoutedEventArgs e)
       {
          this.PostLoadSetup();
+
+         // The session ended before the window was up: DialogResult is refused until now.
+         if (_vault.IsCloseRequested)
+         {
+            _vault_CloseRequested(this, EventArgs.Empty);
+            return;
+         }
 
          // Early NotifiedAlertsChanged only sets the dirty flag; always apply
          // the broker here so the menu is not stuck empty until Save.
@@ -218,133 +205,41 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          _ = _viewModel.WarnIfNoAlertsToNotifyAsync();
       }
 
-      private void _logout()
-      {
-         if (_isClosing || this.GetIsBusy())
-         {
-            return;
-         }
-
-         DialogResult = true;
-      }
-
       private void _window_Closing(object? sender, CancelEventArgs e)
       {
-         if (_forceClose)
+         if (_vault.OnClosing())
          {
+            // The user's own close did not go through CloseRequested, which does this.
+            this.CloseOwnedWindows();
             return;
          }
 
-         if (_exitPromptActive)
-         {
-            e.Cancel = true;
-            return;
-         }
-
-         // Logout / session-timeout: return to MainWindow; leave any refresh running.
-         if (DialogResult == true)
-         {
-            return;
-         }
-
-         if (!AppServices.OfflineLeakFilterUpdate.IsBusy)
-         {
-            return;
-         }
-
-         // App exit path — prompt while the filter job is busy. The prompt is
-         // shown once Closing has returned: a modal opened here, or a Close()
-         // called here, leaves the window in its closing state, where the
-         // DialogResult set by an auto-logout is ignored and the vault stays
-         // on screen without a session.
+         // The exit prompt is shown once Closing has returned: a modal opened
+         // here, or a Close() called here, leaves the window in its closing
+         // state, where the DialogResult set by an auto-logout is ignored and
+         // the vault stays on screen without a session.
          e.Cancel = true;
-         Volatile.Write(ref _exitPromptActive, true);
-         _ = Dispatcher.BeginInvoke(_promptExitAsync);
+         _ = Dispatcher.BeginInvoke(_requestCloseAsync);
       }
 
-      private async void _promptExitAsync()
-      {
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         VaultExitDecision decision = VaultExitDecision.Stay;
-
-         try
-         {
-            decision = await VaultExitPrompt.ConfirmExitAsync(_database, AppServices.AsyncDialogs, () => update.IsBusy).ConfigureAwait(true);
-         }
-         finally
-         {
-            Volatile.Write(ref _exitPromptActive, false);
-         }
-
-         if (_isClosing || !IsLoaded)
-         {
-            return;
-         }
-
-         // DatabaseClosed is raised after the user is cleared and skipped while
-         // the prompt was pending: checking the user once the flag is down
-         // leaves no gap for a session that ended meanwhile.
-         if (_database.User is null)
-         {
-            decision = VaultExitDecision.SessionEnded;
-         }
-
-         switch (decision)
-         {
-            case VaultExitDecision.SessionEnded:
-               DialogResult = true;
-               break;
-
-            case VaultExitDecision.ExitContinueUpdate:
-               update.ContinueThroughExit = true;
-               update.SkipClosePrompt = true;
-               _exit();
-               break;
-
-            case VaultExitDecision.ExitCancelUpdate:
-               update.Cancel();
-               update.SkipClosePrompt = true;
-               _exit();
-               break;
-
-            case VaultExitDecision.Exit:
-               _exit();
-               break;
-
-            default:
-               break;
-         }
-      }
-
-      private void _exit()
-      {
-         _forceClose = true;
-         Close();
-      }
+      private async void _requestCloseAsync() => await _vault.RequestCloseAsync().ConfigureAwait(true);
 
       private void _window_Closed(object sender, EventArgs e)
       {
          _isClosing = true;
 
-         _database.DatabaseClosed -= _database_DatabaseClosed;
+         _vault.CloseRequested -= _vault_CloseRequested;
          _session.Alerts.NotifiedAlertsChanged -= _alerts_NotifiedAlertsChanged;
 
-         _dialogs.Close<AccountPasswordsAlertView>();
-         _dialogs.Close<DuplicatedPasswordsAlertView>();
-         _dialogs.Close<SecuritySettingsAlertView>();
-         _dialogs.Close<PasskeyQualityAlertView>();
-         _dialogs.Close<UserActivitiesView>();
-
-         // Drop any PasswordBox / history plaintext before tearing down the session.
-         _service_SV.SetDataContext(null);
-
-         // Dispose the VM before EndSession: Apply(Windows language/theme) would
-         // otherwise raise LanguageRefreshed/ThemeRefreshed and try to reorder
-         // the alerts MenuItems on an already-unloaded window. It also stops
-         // listening to "Go to".
-         _viewModel.Dispose();
-
-         _session.EndSession();
+         try
+         {
+            // Drop any PasswordBox / history plaintext before tearing down the session.
+            _service_SV.SetDataContext(null);
+         }
+         finally
+         {
+            _vault.OnClosed();
+         }
       }
 
       private void _services_LB_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -525,20 +420,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       {
          _serviceFilter_TB.SelectAll();
          _ = _serviceFilter_TB.Focus();
-      }
-
-      public void Dispose()
-      {
-         _dispose(true);
-         GC.SuppressFinalize(this);
-      }
-
-      private void _dispose(bool disposing)
-      {
-         if (disposing)
-         {
-            _viewModel.Dispose();
-         }
       }
 
       /// <summary>

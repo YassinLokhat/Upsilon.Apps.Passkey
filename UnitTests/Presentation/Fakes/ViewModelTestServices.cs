@@ -27,6 +27,18 @@ namespace UnitTests.Presentation.Fakes
          AppServices.PasswordFactory = UnitTestsHelper.PasswordFactory;
       }
 
+      /// <summary>
+      /// <see cref="Install"/>, plus what the login needs to open the vaults of
+      /// <paramref name="defaultDatabaseDirectory"/> by username.
+      /// </summary>
+      public static void InstallLogin(string defaultDatabaseDirectory)
+      {
+         Install();
+         AppServices.Paths = new FakeAppPaths(defaultDatabaseDirectory);
+         AppServices.VaultSources = new PathVaultSourceFactory();
+         AppServices.PasswordFactory = UnitTestsHelper.FastPasswordFactory;
+      }
+
       public static void Reset()
       {
          AppServices.Session.EndSession();

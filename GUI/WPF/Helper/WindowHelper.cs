@@ -6,8 +6,8 @@ using System.Windows.Media;
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 {
    /// <summary>
-   /// Window chrome: wait cursor, theme brushes, tab order, and closing a modal
-   /// vault window when the session ends.
+   /// Window chrome: wait cursor, theme brushes, tab order, and closing the modal
+   /// vault window.
    /// </summary>
    internal static class WindowHelper
    {
@@ -68,8 +68,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       }
 
       /// <summary>
-      /// Closes this dialog because the vault session ended, after the windows it
-      /// owns (<see cref="CloseOwnedWindows"/>). No-ops if the window
+      /// Closes this dialog because its vault does (session ended, logout, exit),
+      /// after the windows it owns (<see cref="CloseOwnedWindows"/>). No-ops if the window
       /// is already shutting down (setting <see cref="Window.DialogResult"/> then throws).
       /// When already on the UI thread, sets <see cref="Window.DialogResult"/>
       /// immediately so nested modals (e.g. UserSettings over the vault) do not
