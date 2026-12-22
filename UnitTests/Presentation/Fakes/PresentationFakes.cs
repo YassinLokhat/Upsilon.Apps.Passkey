@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -24,7 +25,8 @@ namespace UnitTests.Presentation.Fakes
    /// </summary>
    internal sealed class QueuedUiDispatcher : IUiDispatcher
    {
-      private readonly Queue<Action> _pending = new();
+      // Posted to from the alerts scan's worker thread too.
+      private readonly ConcurrentQueue<Action> _pending = new();
 
       public void Post(Action action) => _pending.Enqueue(action);
 
@@ -254,8 +256,9 @@ namespace UnitTests.Presentation.Fakes
       public Task<int> RemoveAllOccurrenceAsync(IEnumerable<string> removeList, CancellationToken cancellationToken = default)
          => Task.FromResult(0);
 
-      public void ClearIfStillOwned()
-      {
-      }
+      /// <summary>How often the owned content was asked to be cleared.</summary>
+      public int ClearCount { get; private set; }
+
+      public void ClearIfStillOwned() => ClearCount++;
    }
 }

@@ -15,7 +15,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
    /// to the ViewModel: an explicitly picked vault wins over the default directory,
    /// then username, then each passkey in order (no rollback). An idle countdown
    /// clears typed credentials and any half-open session.
-   /// Hosts read the secret from the control and pass it to <see cref="SubmitPasskeyAsync"/>.
+   /// Hosts pass their passkey control as an <see cref="ISecretInput"/> to
+   /// <see cref="SubmitPasskeyAsync"/>, which reads it once and clears it before Core runs.
    /// Must be driven from the UI thread.
    /// </summary>
    internal sealed class LoginViewModel : ObservableObject, ILanguageRefreshable, IDisposable
@@ -157,7 +158,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          ErrorReported = null;
       }
 
-      /// <summary>Raised on the UI thread once the last passkey unlocked the vault.</summary>
+      /// <summary>
+      /// Raised on the UI thread once the last passkey unlocked the vault, while
+      /// <see cref="SubmitPasskeyAsync"/> still runs: the vault is shown after it
+      /// returned (<see cref="ShellCoordinator.ShowVaultAsync"/>), never from here.
+      /// </summary>
       public event EventHandler? LoggedIn;
 
       /// <summary>
@@ -428,12 +433,38 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
       }
 
-      /// <summary>Pass the passkey from the control; do not store it on this ViewModel.</summary>
-      public async Task<bool> SubmitPasskeyAsync(string passkey, CancellationToken cancellationToken = default)
+      /// <summary>
+      /// Submits the next passkey: <paramref name="input"/> is read once and cleared
+      /// before anything else runs, even when the passkey cannot be used. While a
+      /// call runs (<see cref="IsBusy"/>), the input is left alone.
+      /// </summary>
+      /// <returns><see langword="true"/> once the last passkey unlocked the vault.</returns>
+      public Task<bool> SubmitPasskeyAsync(ISecretInput input, CancellationToken cancellationToken = default)
+      {
+         ArgumentNullException.ThrowIfNull(input);
+
+         if (IsBusy)
+         {
+            return Task.FromResult(false);
+         }
+
+         string passkey;
+         try
+         {
+            passkey = input.Read();
+         }
+         finally
+         {
+            input.Clear();
+         }
+
+         return _submitPasskeyAsync(passkey, cancellationToken);
+      }
+
+      private async Task<bool> _submitPasskeyAsync(string passkey, CancellationToken cancellationToken)
       {
          IDatabase? database = _database;
-         if (IsBusy
-             || IsLoggedIn
+         if (IsLoggedIn
              || database is null
              || string.IsNullOrEmpty(passkey))
          {

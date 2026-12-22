@@ -304,7 +304,10 @@ login:
   `PasswordBox.SecurePassword` and copies it out through the
   `PasswordBoxSecretInput` adapter (shared `ISecretInput` port): the unmanaged
   BSTR is zeroed in a `finally` block (`Marshal.ZeroFreeBSTR`) before
-  `LoginAsync` runs on the managed copy.
+  `LoginAsync` runs on the managed copy. The shared `LoginViewModel` reads the
+  control once and clears it before that call, even when the passkey cannot be
+  used; while a passkey is being checked, the control is neither read nor
+  cleared.
   The short-lived managed `string` passed to Core remains subject to the usual
   .NET GC limitations documented under "Known Limitations".
 - Owned sensitive buffers are wiped with `CryptographicOperations.ZeroMemory`

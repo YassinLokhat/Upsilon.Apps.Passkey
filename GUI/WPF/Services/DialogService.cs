@@ -267,7 +267,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             }
 
             // Prefer the most recently opened visible window over a hidden
-            // MainWindow (vault session keeps MainWindow Hidden under ShowUser).
+            // MainWindow (kept hidden under the vault window).
             topVisible = window;
          }
 
