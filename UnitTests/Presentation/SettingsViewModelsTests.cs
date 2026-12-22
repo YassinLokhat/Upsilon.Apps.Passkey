@@ -5,6 +5,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -167,6 +168,58 @@ namespace UnitTests.Presentation
          dialogs.Infos.Should().HaveCount(closedDuringWarning ? 0 : 1, "only a saved vault is announced");
          File.Exists(Path.Join(configured, AppServices.Cryptography.GetHash(username) + ".pku")).Should().BeTrue("creating writes the vault before its settings");
          AppServices.Session.Database.Should().BeNull("the new vault never stays open behind the login window");
+
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * The settings close before the new vault is ready, with the app perhaps.
+       * While the user is asked where to put it, nothing is created; while it is
+       * created, it stays on disk, closed. Either way no session opens behind the
+       * view that is gone.
+      */
+      public async Task NewUser_SettingsClosedMeanwhile_OpensNoSession(bool duringThePrompt)
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         ViewModelTestServices.InstallLogin(Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory()));
+         RecordingLog log = new();
+         AppServices.Log = log;
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+
+         string username = UnitTestsHelper.GetUsername();
+         using (UserSettingsViewModel vm = new() { Username = username })
+         {
+            if (duringThePrompt)
+            {
+               dialogs.Confirming = vm.OnClosed;
+            }
+            else
+            {
+               AppServices.VaultSources = new InterruptingVaultSourceFactory(vm.OnClosed);
+            }
+
+            vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+            await vm.SaveAsync();
+         }
+
+         dialogs.LastError.Should().BeNull();
+         dialogs.Infos.Should().BeEmpty();
+         log.Messages.Should().NotContain("INFO Session started.");
+         AppServices.Session.Database.Should().BeNull();
+         File.Exists(UnitTestsHelper.ComputeDatabaseFilePath()).Should().Be(!duringThePrompt);
+
+         if (!duringThePrompt)
+         {
+            using LoginViewModel login = new();
+            await login.SubmitUsernameAsync(username);
+            (await login.SubmitPasskeyAsync(new FakeSecretInput { Value = "first passkey" })).Should().BeTrue("the new vault was closed");
+            login.Reset();
+         }
 
          UnitTestsHelper.ClearTestEnvironment();
       }

@@ -10,11 +10,21 @@ namespace UnitTests.Presentation.Fakes
    {
       public bool OnUiThread { get; set; }
 
+      /// <summary>
+      /// Runs before each call that waits for a result, as what the UI thread was
+      /// doing when it came in.
+      /// </summary>
+      public Action? Sending { get; set; }
+
       public void Post(Action action) => action();
 
       public void Send(Action action) => action();
 
-      public T Send<T>(Func<T> func) => func();
+      public T Send<T>(Func<T> func)
+      {
+         Sending?.Invoke();
+         return func();
+      }
 
       public bool CheckAccess() => OnUiThread;
    }
@@ -228,6 +238,27 @@ namespace UnitTests.Presentation.Fakes
       public string CacheDirectory => defaultDatabaseDirectory;
    }
 
+   /// <summary>Path vaults, with <paramref name="interrupt"/> run before each one is opened or created.</summary>
+   internal sealed class InterruptingVaultSourceFactory(Action interrupt) : IVaultSourceFactory
+   {
+      private readonly PathVaultSourceFactory _inner = new();
+
+      public Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default)
+      {
+         interrupt();
+         return _inner.OpenPathAsync(path, cancellationToken);
+      }
+
+      public Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default)
+      {
+         interrupt();
+         return _inner.CreatePathAsync(path, cancellationToken);
+      }
+
+      public Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default)
+         => _inner.CreateInteractiveAsync(suggestedFileName, cancellationToken);
+   }
+
    /// <summary>Keeps each message with its level, from any thread.</summary>
    internal sealed class RecordingLog : IAppLog
    {
@@ -290,6 +321,13 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>How often the owned content was asked to be cleared.</summary>
       public int ClearCount { get; private set; }
 
-      public void ClearIfStillOwned() => ClearCount++;
+      /// <summary>Runs inside <see cref="ClearIfStillOwned"/>, once counted.</summary>
+      public Action? Clearing { get; set; }
+
+      public void ClearIfStillOwned()
+      {
+         ClearCount++;
+         Clearing?.Invoke();
+      }
    }
 }

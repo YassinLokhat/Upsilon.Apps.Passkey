@@ -496,6 +496,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             _reportError(Strings.Title_Error, Strings.Format(nameof(Strings.Login_LoginFailed), ErrorText.Describe(ex)));
             return false;
          }
+         catch
+         {
+            // Core may have unlocked the vault before it failed.
+            _resetNow();
+            throw;
+         }
          finally
          {
             _vaultOperationRunning = false;
@@ -557,17 +563,23 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          SelectedVaultName = string.Empty;
          VaultFileName = string.Empty;
 
-         // Close raises DatabaseClosed; the session then writes the working copy back.
-         if (database is not null && ReferenceEquals(AppServices.Session.Database, database))
+         try
          {
-            AppServices.Session.EndSession();
+            // Close raises DatabaseClosed; the session then writes the working copy back.
+            if (database is not null && ReferenceEquals(AppServices.Session.Database, database))
+            {
+               AppServices.Session.EndSession();
+            }
+            else
+            {
+               database?.Close();
+            }
          }
-         else
+         finally
          {
-            database?.Close();
+            StatusMessage = string.Empty;
+            CredentialsReset?.Invoke(this, EventArgs.Empty);
          }
-         StatusMessage = string.Empty;
-         CredentialsReset?.Invoke(this, EventArgs.Empty);
       }
 
       private void _clearSessionState()
@@ -647,15 +659,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             return;
          }
 
-         DialogResult answer = ui.Send(() => dialogs.ConfirmAsync(
+         // Checked on the UI thread, where the login is reset or disposed: the user
+         // then left and nobody answers. The vault closes once the login returns, and
+         // the autosave waits for the next one.
+         Task<DialogResult>? prompt = ui.Send(() => _resetPending || _disposed
+            ? null
+            : dialogs.ConfirmAsync(
                Strings.Msg_AutosaveDetected,
                Strings.Title_AutosaveDetected,
-               DialogButtons.YesNoCancel))
-            .GetAwaiter()
-            .GetResult();
+               DialogButtons.YesNoCancel));
 
-         e.MergeBehavior = answer switch
+         e.MergeBehavior = prompt?.GetAwaiter().GetResult() switch
          {
+            null => AutoSaveMergeBehavior.DontMergeAndKeepAutoSaveFile,
             DialogResult.Yes => AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile,
             DialogResult.No => AutoSaveMergeBehavior.DontMergeAndRemoveAutoSaveFile,
             _ => AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile,

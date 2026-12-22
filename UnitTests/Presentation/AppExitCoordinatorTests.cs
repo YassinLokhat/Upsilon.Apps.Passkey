@@ -377,20 +377,30 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
       /*
-       * A view that fails to close keeps nothing back: the session still open is
-       * closed, the clipboard cleared and the main view closed. The failure is
-       * reported after that.
+       * An update that fails to cancel, or a view that fails to close, keeps nothing
+       * back: the session still open is closed, the clipboard cleared and the main
+       * view closed. The failure is reported after that.
       */
-      public void Case15_ViewFailsToClose_StillEndsTheSession_AndLeaves()
+      public void Case15_AStepFails_StillEndsTheSession_AndLeaves(bool updateFails)
       {
          IDatabase database = _startSession();
          int cleared = ViewModelTestServices.Clipboard.ClearCount;
-         _host.ClosingOtherViews = static () => throw new InvalidOperationException("view");
+         Action fail = static () => throw new InvalidOperationException("step");
+         if (updateFails)
+         {
+            _job.Cancelling = fail;
+         }
+         else
+         {
+            _host.ClosingOtherViews = fail;
+         }
 
-         Action leave = () => _exit.ExitAfterVault(VaultEnd.Exit);
+         Action leave = () => _exit.ExitAfterVault(VaultEnd.ExitCancelUpdate);
 
-         _ = leave.Should().Throw<InvalidOperationException>().WithMessage("view");
+         _ = leave.Should().Throw<InvalidOperationException>().WithMessage("step");
          _ = AppServices.Session.Database.Should().BeNull();
          _ = database.User.Should().BeNull();
          _ = ViewModelTestServices.Clipboard.ClearCount.Should().BeGreaterThan(cleared);

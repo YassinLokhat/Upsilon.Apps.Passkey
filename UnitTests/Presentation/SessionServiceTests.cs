@@ -203,6 +203,31 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * What fails on the way, the clipboard here, does not keep the vault open: the
+       * session ends as usual, then the failure is thrown.
+      */
+      public void Session_End_ClosesTheVault_EvenWhenTheClipboardFails()
+      {
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+         using SessionService session = new();
+         IDatabase database = _createDatabase();
+         session.StartSession(database);
+         int changes = 0;
+         session.SessionChanged += (_, _) => changes++;
+         clipboard.Clearing = static () => throw new InvalidOperationException("clipboard");
+
+         Action end = () => session.EndSession();
+
+         _ = end.Should().Throw<InvalidOperationException>().WithMessage("clipboard");
+         _ = session.Database.Should().BeNull();
+         _ = database.User.Should().BeNull();
+         _ = changes.Should().Be(1);
+
+         clipboard.Clearing = null;
+      }
+
+      [TestMethod]
       public async Task DeleteVault_DeletesSourceInsteadOfWritingBack()
       {
          using SessionService session = new();

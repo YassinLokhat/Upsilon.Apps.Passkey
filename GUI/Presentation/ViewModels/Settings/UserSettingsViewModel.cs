@@ -830,6 +830,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                path = picked;
             }
 
+            // The prompts can outlive the settings: once those closed, nothing is created.
+            if (!_canAct)
+            {
+               return;
+            }
+
             if (File.Exists(path))
             {
                await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), Path.GetFileName(path)), Strings.Title_Error).ConfigureAwait(true);
@@ -871,6 +877,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
 
          AppServices.Session.TrackVaultSource(database, source);
+
+         // The settings closed while the vault was being created, and the app may have
+         // left with them: the vault stays, with its first settings, but closed.
+         if (!_canAct)
+         {
+            database.Close();
+            return;
+         }
+
          AppServices.Session.StartSession(database);
 
          if (!await _applyAndSaveAsync(database, username, passkeys).ConfigureAwait(true))

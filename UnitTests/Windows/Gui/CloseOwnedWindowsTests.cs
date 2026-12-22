@@ -96,14 +96,29 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       }
 
       [TestMethod]
-      public void CloseModal_BeforeTheWindowLoads_OrOnceItCloses_DoesNothing()
+      public void CloseModal_BeforeTheWindowLoads_DoesNothing()
       {
          Window vault = _track(new Window(), "vault");
 
          vault.CloseModal(isClosing: false);
-         vault.CloseModal(isClosing: true);
 
          _ = _closing.Should().BeEmpty("WPF refuses a dialog result then");
+      }
+
+      [TestMethod]
+      public void CloseModal_OnceTheWindowCloses_LeavesItsResultAlone()
+      {
+         Window vault = _track(new Window(), "vault");
+         _onLoaded(vault, () =>
+         {
+            vault.CloseModal(isClosing: true);
+            vault.Close();
+         });
+
+         bool? result = _showDialog(vault, out bool timedOut);
+
+         _ = timedOut.Should().BeFalse();
+         _ = result.Should().BeFalse("only the user's close ended the dialog");
       }
 
       private TWindow _track<TWindow>(TWindow window, string name) where TWindow : Window

@@ -74,7 +74,14 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Runs inside a wait, while the calling thread would be blocked.</summary>
       public Action? Waiting { get; set; }
 
-      public void Cancel() => CancelCount++;
+      /// <summary>Runs inside <see cref="Cancel"/>, once counted.</summary>
+      public Action? Cancelling { get; set; }
+
+      public void Cancel()
+      {
+         CancelCount++;
+         Cancelling?.Invoke();
+      }
 
       public bool WaitUntilIdle(TimeSpan timeout)
       {

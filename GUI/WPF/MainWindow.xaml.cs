@@ -26,7 +26,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       private readonly AppExitCoordinator _exit;
       private bool _disposed;
 
-      // Closed, or hidden until the update ends: no focus, and never shown again.
+      // Closed, closing, or hidden until the update ends: no focus, and never shown again.
       private bool _isLeaving => _disposed || _exit.IsLeaving;
 
       public MainWindow()
@@ -114,8 +114,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       private async void _credential_KeyUp(object sender, KeyEventArgs e)
       {
          // A second Enter would race the progressive stack, and Escape would
-         // close a vault that the running open is about to publish.
-         if (_viewModel.IsBusy)
+         // close a vault that the running open is about to publish. Once the app
+         // leaves, no vault opens any more.
+         if (_viewModel.IsBusy || _isLeaving)
          {
             return;
          }
@@ -184,7 +185,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
       }
 
       private void _viewModel_ErrorReported(object? sender, LoginErrorEventArgs e)
-         => AppServices.Dialogs.Warn(e.Message, e.Title);
+      {
+         // An open or a login that fails once the app leaves is only logged.
+         if (!_isLeaving)
+         {
+            AppServices.Dialogs.Warn(e.Message, e.Title);
+         }
+      }
 
       private void _viewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
       {

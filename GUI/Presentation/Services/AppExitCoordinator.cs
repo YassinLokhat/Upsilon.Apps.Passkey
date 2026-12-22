@@ -31,10 +31,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// refused, it stays and calls <see cref="RequestExitAsync"/> once its closing
    /// event has returned;</item>
    /// <item>hands <see cref="ExitAfterVault"/> what the vault ended with;</item>
-   /// <item>neither shows again nor takes the focus while <see cref="IsLeaving"/>;</item>
+   /// <item>neither shows again, takes the focus nor reports a failure while
+   /// <see cref="IsLeaving"/>;</item>
    /// <item>disposes this once it closed.</item>
    /// </list>
-   /// The end of the process, whatever led to it, is <see cref="OnProcessExit"/>.
+   /// The normal end of the process, by an exit or a system sign-out, is
+   /// <see cref="OnProcessExit"/>; a crash or a kill runs nothing.
    /// </summary>
    internal sealed class AppExitCoordinator : IDisposable
    {
@@ -131,10 +133,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       });
 
       /// <summary>
-      /// The process ends, whatever led to it: closes what is still open and clears
-      /// the clipboard of what the app put there, then waits for the update, which it
-      /// cancels unless the user let it finish. Secrets first: the wait can be long,
-      /// and the system may not let it run to its end.
+      /// The process ends, by an exit or a system sign-out: closes what is still open
+      /// and clears a copy that waits for its auto-clear, then waits for the update,
+      /// which it cancels unless the user let it finish. Secrets first: the wait can
+      /// be long, and the system may not let it run to its end.
       /// </summary>
       public static void OnProcessExit(IOfflineLeakFilterJob job)
       {
@@ -168,20 +170,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             return;
          }
 
-         if (decision == VaultExitDecision.ExitCancelUpdate)
-         {
-            _job.Cancel();
-         }
-
          // An update that just ended leaves nothing to wait for: a plain exit then.
          bool continues = decision == VaultExitDecision.ExitContinueUpdate && _job.IsBusy;
          _job.ContinueThroughExit = continues;
          Phase = continues ? AppExitPhase.ContinuingInBackground : AppExitPhase.Exiting;
 
-         // Nothing is awaited from here on: no session and no copied secret outlives
-         // the last view. The views go first, so that an open generator drops the
-         // copy it has not made yet.
+         // Nothing is awaited from here on: neither a session nor a copy that waits
+         // for its auto-clear outlives the last view. The views go first, so that an
+         // open generator drops the copy it has not made yet.
          Teardown.RunAll(
+            () =>
+            {
+               if (decision == VaultExitDecision.ExitCancelUpdate)
+               {
+                  _job.Cancel();
+               }
+            },
             _host.CloseOtherViews,
             _login.Reset,
             _endSession,
@@ -217,7 +221,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       private static void _endSession() => AppServices.Session.EndSession();
 
-      // A password the generator copied at the login belongs to no session.
+      // The end of a session clears it too. Not left to that: a password the
+      // generator copied at the login belongs to no session.
       private static void _clearClipboard() => AppServices.Clipboard?.ClearIfStillOwned();
 
       private static void _waitForUpdate(IOfflineLeakFilterJob job)

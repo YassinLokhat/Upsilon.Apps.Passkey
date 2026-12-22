@@ -10,7 +10,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    {
       /// <summary>
       /// Closes every view but the main one (the login), what a view owns before the
-      /// view itself. One that fails to close must not keep the others open.
+      /// view itself. One that fails to close must not keep the others open. Returns
+      /// once each closed view let go of its ViewModel (<c>OnClosed</c>): the
+      /// clipboard is cleared next, and an open generator must not copy after that.
       /// </summary>
       void CloseOtherViews();
 
