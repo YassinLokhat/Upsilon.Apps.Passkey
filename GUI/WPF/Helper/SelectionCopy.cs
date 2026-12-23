@@ -88,12 +88,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       {
          TextBox box = (TextBox)sender;
 
-         if (e.Command == ApplicationCommands.Copy)
+         if (ReferenceEquals(e.Command, ApplicationCommands.Copy))
          {
             e.Handled = true;
             _ = ClipboardPolicy.CopySelection(box.SelectedText);
          }
-         else if (e.Command == ApplicationCommands.Cut && !box.IsReadOnly)
+         else if (ReferenceEquals(e.Command, ApplicationCommands.Cut) && !box.IsReadOnly)
          {
             e.Handled = true;
 
@@ -108,7 +108,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       private static void _onDataGridCommand(object sender, ExecutedRoutedEventArgs e)
       {
          // In a text box of the grid, the command is for its text, not for the rows.
-         if (e.Command == ApplicationCommands.Copy && e.OriginalSource is not TextBoxBase)
+         if (ReferenceEquals(e.Command, ApplicationCommands.Copy) && e.OriginalSource is not TextBoxBase)
          {
             e.Handled = true;
             _ = ClipboardPolicy.CopySelection(_selectedRows((DataGrid)sender));
