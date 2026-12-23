@@ -880,58 +880,66 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          AppServices.Session.TrackVaultSource(database, source);
 
          // The settings closed while the vault was being created, and the app may have
-         // left with them: no session opens, and nothing is asked. The vault still gets
-         // the values chosen for it: those Core creates it with turn auto-logout and
-         // the clipboard cleaning off.
+         // left with them: no session opens, and nothing is asked.
          if (!_canAct)
          {
-            Exception? failure;
-            try
+            await _saveThenCloseAsync(database, username, passkeys).ConfigureAwait(true);
+            return;
+         }
+
+         // Saved or not (it then keeps its first settings), the new vault never stays
+         // open behind the login window.
+         try
+         {
+            AppServices.Session.StartSession(database);
+            if (await _applyAndSaveAsync(database, username, passkeys).ConfigureAwait(true))
             {
-               failure = await _trySaveAsync(database, username, passkeys).ConfigureAwait(true);
+               Passkeys.ClearSecrets();
+
+               // The session ends only after this message: it does not show once the settings closed.
+               if (_isOpen)
+               {
+                  await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserCreated), username), Strings.Title_Success).ConfigureAwait(true);
+               }
+
+               _requestClose();
             }
-            finally
+         }
+         finally
+         {
+            // Its own session only: once the settings closed, another vault may have been opened.
+            if (ReferenceEquals(AppServices.Session.Database, database))
+            {
+               AppServices.Session.EndSession();
+            }
+         }
+      }
+
+      /// <summary>
+      /// Saves the values chosen for a new vault, then closes it: those Core creates it
+      /// with turn auto-logout and the clipboard cleaning off.
+      /// </summary>
+      private async Task _saveThenCloseAsync(IDatabase database, string username, string[] passkeys)
+      {
+         Exception? failure = null;
+         try
+         {
+            failure = await _trySaveAsync(database, username, passkeys).ConfigureAwait(true);
+         }
+         finally
+         {
+            try
             {
                database.Close();
             }
-
-            if (failure is not null)
+            finally
             {
-               await _showSaveFailureAsync(failure).ConfigureAwait(true);
+               // Closing writes to the file too: what failed the save often fails it as well.
+               if (failure is not null)
+               {
+                  await _showSaveFailureAsync(failure).ConfigureAwait(true);
+               }
             }
-
-            return;
-         }
-
-         AppServices.Session.StartSession(database);
-
-         if (!await _applyAndSaveAsync(database, username, passkeys).ConfigureAwait(true))
-         {
-            // The new vault keeps its first settings, and never stays open
-            // behind the login window.
-            _endSession(database);
-            return;
-         }
-
-         Passkeys.ClearSecrets();
-
-         // The session ends only after this message: it does not show once the settings closed.
-         if (_isOpen)
-         {
-            await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserCreated), username), Strings.Title_Success).ConfigureAwait(true);
-         }
-
-         _requestClose();
-         _endSession(database);
-      }
-
-      // The session of this vault only: once the settings closed, another vault may
-      // have been opened.
-      private static void _endSession(IDatabase database)
-      {
-         if (ReferenceEquals(AppServices.Session.Database, database))
-         {
-            AppServices.Session.EndSession();
          }
       }
 
@@ -1050,16 +1058,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          ISettings settings = user.Settings;
          string oldUsername = user.Username;
          string[] oldPasskeys = [.. user.Passkeys];
-         (int, int, int, int, int, string, string, string, AlertKindList) oldSettings = (
+         (int, int, int, int, string, string, string, AlertKindList, int) oldSettings = (
             settings.LogoutTimeout,
             settings.CleaningClipboardTimeout,
             settings.ShowPasswordDelay,
             settings.NumberOfOldPasswordToKeep,
-            settings.NumberOfMonthActivitiesToKeep,
             settings.Language,
             settings.Theme,
             settings.Accent,
-            settings.AlertsToNotify);
+            settings.AlertsToNotify,
+            settings.NumberOfMonthActivitiesToKeep);
 
          try
          {
@@ -1082,17 +1090,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
          {
             AppServices.Log.Error($"User settings save failed: {ErrorText.ForLog(ex)}");
-            user.Username = oldUsername;
-            user.Passkeys = oldPasskeys;
-            (settings.LogoutTimeout,
-               settings.CleaningClipboardTimeout,
-               settings.ShowPasswordDelay,
-               settings.NumberOfOldPasswordToKeep,
-               settings.NumberOfMonthActivitiesToKeep,
-               settings.Language,
-               settings.Theme,
-               settings.Accent,
-               settings.AlertsToNotify) = oldSettings;
+            try
+            {
+               user.Username = oldUsername;
+               user.Passkeys = oldPasskeys;
+               (settings.LogoutTimeout,
+                  settings.CleaningClipboardTimeout,
+                  settings.ShowPasswordDelay,
+                  settings.NumberOfOldPasswordToKeep,
+                  settings.Language,
+                  settings.Theme,
+                  settings.Accent,
+                  settings.AlertsToNotify,
+                  settings.NumberOfMonthActivitiesToKeep) = oldSettings;
+            }
+            // The last value is written to the file at once: this fails again when the file
+            // is what failed the save. The first failure is the one to tell.
+            catch (Exception again) when (again is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+               AppServices.Log.Warn($"Restoring the user settings failed: {ErrorText.ForLog(again)}");
+            }
+
             return ex;
          }
          finally
