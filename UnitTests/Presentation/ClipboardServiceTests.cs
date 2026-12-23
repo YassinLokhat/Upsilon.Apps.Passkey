@@ -432,39 +432,43 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      [DataRow(2, 1)]
+      [DataRow(0, 0)]
       /*
-       * The waits between two tries grow up to a minute. "Clear now" tries at once and
-       * starts them over: once refused, the next try comes after 5 seconds again, not
-       * after a minute.
+       * The waits between two tries grow up to a minute. "Clear now" tries at once, or
+       * not when it was clicked while a try that was refused froze the UI. Either way it
+       * starts the waits over: the next try comes after 5 seconds, not after a minute.
       */
-      public void Case18_ClearNow_StartsTheWaitsOver()
+      public void Case18_ClearNow_StartsTheWaitsOver(int secondsAfterARefusal, int triesAtOnce)
       {
          _clipboard.SetText("secret", _delay);
          _platform.IsHeld = true;
          _time.Advance(_delay + TimeSpan.FromSeconds(5 + 10 + 20 + 40));
-         _ = _platform.ClearCount.Should().Be(5);
+         int tries = 5;
+         _ = _platform.ClearCount.Should().Be(tries);
 
-         _time.Advance(TimeSpan.FromSeconds(2));
+         _time.Advance(TimeSpan.FromSeconds(secondsAfterARefusal));
          _clipboard.ClearIfStillOwned();
-         _ = _platform.ClearCount.Should().Be(6);
+         tries += triesAtOnce;
+         _ = _platform.ClearCount.Should().Be(tries);
 
          _time.Advance(TimeSpan.FromSeconds(5));
-         _ = _platform.ClearCount.Should().Be(7);
+         _ = _platform.ClearCount.Should().Be(tries + 1);
 
          _time.Advance(TimeSpan.FromSeconds(10));
-         _ = _platform.ClearCount.Should().Be(8);
+         _ = _platform.ClearCount.Should().Be(tries + 2);
 
          _platform.IsHeld = false;
          _time.Advance(TimeSpan.FromSeconds(20));
          _ = _platform.Content.Should().BeNull();
-         _ = _platform.ClearCount.Should().Be(9);
+         _ = _platform.ClearCount.Should().Be(tries + 3);
       }
 
       [TestMethod]
       /*
-       * A refused try can last: Windows waits for a program that does not answer. The
-       * wait before the next one starts when it ends. Counted from its start, it would
-       * be over by then, and the tries would follow each other with the UI frozen.
+       * A refused try can last, with the UI frozen. The wait before the next one starts
+       * when it ends: counted from its start, it would be over by then, and the tries
+       * would follow each other.
       */
       public void Case19_LongRefusedTry_TheNextOneStillWaits()
       {

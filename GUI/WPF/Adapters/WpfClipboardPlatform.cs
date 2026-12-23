@@ -21,10 +21,14 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
       private const string HISTORY_FORMAT = "CanIncludeInClipboardHistory";
       private const string CLOUD_FORMAT = "CanUploadToCloudClipboard";
 
+      // On the app's copies only, whatever its value: tells one that cannot be read for
+      // now from a text of someone else's.
+      private const string OWN_FORMAT = "Upsilon.Apps.Passkey.Copy";
+
       // A zero DWORD ("not allowed"), as a stream: WPF writes a stream as raw bytes but
       // serializes a bool behind a header, which Windows would read as non-zero
       // ("allowed"). Never disposed: Windows can read it after Write returned.
-      private static readonly MemoryStream _notAllowed = new(new byte[sizeof(int)], writable: false);
+      private static readonly MemoryStream _zero = new(new byte[sizeof(int)], writable: false);
 
       private readonly byte[] _digestKey = RandomNumberGenerator.GetBytes(HMACSHA256.HashSizeInBytes);
 
@@ -36,9 +40,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
       {
          DataObject data = new();
          data.SetText(text);
-         data.SetData(EXCLUDE_FORMAT, _notAllowed);
-         data.SetData(HISTORY_FORMAT, _notAllowed);
-         data.SetData(CLOUD_FORMAT, _notAllowed);
+         data.SetData(EXCLUDE_FORMAT, _zero);
+         data.SetData(HISTORY_FORMAT, _zero);
+         data.SetData(CLOUD_FORMAT, _zero);
+         data.SetData(OWN_FORMAT, _zero);
 
          try
          {
@@ -73,11 +78,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
                return true;
             }
 
-            // Null when the text cannot be read for now. GetText would return an empty
-            // string, which would pass for a text copied by someone else.
+            // Null when the text cannot be read for now; GetText would return an empty
+            // string, which would pass for someone else's text. Ours is tried again. Not
+            // someone else's: its program may no longer answer, and Windows waits for it
+            // at each try.
             if (Clipboard.GetData(DataFormats.UnicodeText) is not string text)
             {
-               return false;
+               return !Clipboard.ContainsData(OWN_FORMAT);
             }
 
             if (CryptographicOperations.FixedTimeEquals(_digest(text), (byte[])copy))

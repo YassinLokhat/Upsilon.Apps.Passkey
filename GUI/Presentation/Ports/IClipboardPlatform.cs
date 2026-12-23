@@ -33,9 +33,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <see langword="true"/> only when the copy is sure to be gone: cleared here, or
       /// already replaced by something else, which is left alone.
       /// <see langword="false"/> while it may still be there: another program holds the
-      /// clipboard, or its content cannot be read. That includes a clipboard that only
-      /// looks empty, as Android shows it to an app without the focus. A refusal is not
-      /// thrown.
+      /// clipboard, or its content can be neither read nor told apart from the copy. That
+      /// includes a clipboard that only looks empty, as Android shows it to an app
+      /// without the focus. A refusal is not thrown.
       /// </returns>
       bool TryClear(object copy);
 

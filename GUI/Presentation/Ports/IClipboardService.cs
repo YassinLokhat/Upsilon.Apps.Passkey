@@ -28,9 +28,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <summary>
       /// Clears the copy that waits for its auto-clear now, if the clipboard still
       /// holds it. Tries once: when the system refuses, the copy goes on waiting and
-      /// the clear is tried again on its own, a few seconds later at first. Does
-      /// nothing right after such a refusal, so that asking several times in a row
-      /// costs one try.
+      /// the clear is tried again on its own, a few seconds later at first. Right after
+      /// such a refusal, only starts these waits over, so that asking several times in a
+      /// row costs one try.
       /// </summary>
       void ClearIfStillOwned();
 

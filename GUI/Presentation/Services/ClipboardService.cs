@@ -7,9 +7,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// A copy with a delay waits for its clear (<see cref="PendingClear"/>) until the
    /// clipboard no longer holds it: when the platform refuses the clear, it is tried
    /// again after 5, 10, 20 and 40 seconds, then every minute. A refused try can
-   /// freeze the UI (about a second on Windows, or longer), so the waits grow and each
-   /// counts from the end of the try before it. They start over when someone asks for
-   /// the clear (<see cref="ClearIfStillOwned"/>).
+   /// freeze the UI (about a second on Windows), so the waits grow and each counts from
+   /// the end of the try before it. They start over when someone asks for the clear
+   /// (<see cref="ClearIfStillOwned"/>).
    /// <para>
    /// The state changes on the UI thread only, so no lock is held while the platform
    /// or a listener runs. The clear does not go through <see cref="AppServices.Timers"/>:
@@ -107,10 +107,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       private void _clearNow()
       {
-         // An exit asks several times in a row before its last try: one refusal is enough.
-         if (_refusedAt is not { } refusedAt || _time.GetElapsedTime(refusedAt) >= _restAfterRefusal)
+         _retryDelay = _firstRetryDelay;
+
+         // An exit asks several times in a row before its last try: one refusal is
+         // enough. A user who asked while that try froze the UI does not wait a minute.
+         if (_refusedAt is { } refusedAt && _time.GetElapsedTime(refusedAt) < _restAfterRefusal)
          {
-            _retryDelay = _firstRetryDelay;
+            _armNextTry();
+         }
+         else
+         {
             _tryClear();
          }
       }
@@ -160,9 +166,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          else
          {
             _refusedAt = _time.GetTimestamp();
-            _arm(_retryDelay);
-            TimeSpan longer = _retryDelay + _retryDelay;
-            _retryDelay = longer < _longestRetryDelay ? longer : _longestRetryDelay;
+            _armNextTry();
 
             if (before is { IsBlocked: false })
             {
@@ -172,6 +176,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          _raiseIfChanged(before);
+      }
+
+      private void _armNextTry()
+      {
+         _arm(_retryDelay);
+         TimeSpan longer = _retryDelay + _retryDelay;
+         _retryDelay = longer < _longestRetryDelay ? longer : _longestRetryDelay;
       }
 
       // The timer runs on a pool thread and never waits for the UI thread, which may

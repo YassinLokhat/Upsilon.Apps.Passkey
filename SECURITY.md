@@ -482,8 +482,8 @@ login:
   `HibpBloomCorruptException` (logged and skipped — never a silent scratch
   rebuild). When the user closes the WPF client and lets a running refresh
   finish, no window stays on screen, the vault session ends and the owned
-  clipboard is cleared at once, or as soon as the program that holds it lets go:
-  only the refresh goes on. A vault still being
+  clipboard is cleared at once, or within a minute after the program that holds
+  it lets go: only the refresh goes on. A vault still being
   opened, unlocked or created at that moment closes as soon as that is done.
   Application logs still live under `%LocalAppData%\Passkey\logs` —
   that path is unrelated to the Bloom filter.
@@ -536,11 +536,12 @@ These are conscious trade-offs, documented for transparency:
   last time as it exits; a copy still blocked then stays in the clipboard, as does
   one left by a process that was killed. A program that read the clipboard before
   the clear keeps what it read.
-- **Ctrl+C on selected text**: in the WPF client, a password selected in the
-  generator, an identifier or a row of the Activities list copied with Ctrl+C or
-  the field's own menu does not go through the clipboard service. That copy gets
-  no auto-clear, and nothing keeps it out of the clipboard history or the cloud
-  clipboard. The Copy buttons and Ctrl+Shift+L / Ctrl+Shift+P do go through it.
+- **Ctrl+C on selected text**: in the WPF client, what is selected in a field or a
+  list and copied with Ctrl+C or the field's own menu does not go through the
+  clipboard service: a password in the generator, an identifier, notes, rows of
+  the Activities and alert lists. That copy gets no auto-clear, and nothing keeps
+  it out of the clipboard history or the cloud clipboard. The Copy buttons and
+  Ctrl+Shift+L / Ctrl+Shift+P do go through it.
 - **On-screen QR codes**: identifiers and passwords can be shown as a QR code
   (generated in-process, no network). That puts the secret on the display until
   the window closes or the configured `ShowPasswordDelay` elapses.
