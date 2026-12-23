@@ -346,7 +346,8 @@ login:
   not freeze those countdowns: the first tick after resume ends an expired
   session. The visible clipboard is cleared by the shared clipboard service on
   its own delay timer; ending the session clears an owned clip at once, unless
-  another program holds the clipboard.
+  another program holds the clipboard. Opening a vault does not: what was copied
+  before the login keeps its own delay.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are
