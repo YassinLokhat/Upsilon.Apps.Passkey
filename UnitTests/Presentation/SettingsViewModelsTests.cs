@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Runtime.CompilerServices;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
@@ -282,7 +283,7 @@ namespace UnitTests.Presentation
          dialogs.Warnings.Should().ContainSingle();
          dialogs.Infos.Should().BeEmpty();
          dialogs.LastError.Should().Be(fails
-            ? Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Error_FileAccess)
+            ? Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Msg_VaultReplacedExternally)
             : null);
          log.Messages.Any(m => m.StartsWith("ERROR User settings save failed: ", StringComparison.Ordinal)).Should().Be(fails);
          AppServices.Session.Database.Should().BeNull();
@@ -319,7 +320,7 @@ namespace UnitTests.Presentation
             await save.Should().ThrowAsync<ExternalVaultReplacedException>("closing the vault writes to that file too");
          }
 
-         dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Error_FileAccess));
+         dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Msg_VaultReplacedExternally));
          dialogs.Infos.Should().BeEmpty();
          AppServices.Session.Database.Should().BeNull();
 
@@ -408,6 +409,24 @@ namespace UnitTests.Presentation
          File.Exists(document.WorkingPath).Should().BeTrue();
 
          UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      // The session of a vault that tells what it serializes, to act during a save.
+      private static IDatabase _startSession(HookSerializationCenter serialization, [CallerMemberName] string username = "")
+      {
+         UnitTestsHelper.ClearTestEnvironment(username);
+         ViewModelTestServices.Install();
+         AppServices.Serialization = serialization;
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            serialization,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(username),
+            username,
+            UnitTestsHelper.GetRandomStringArray());
+         AppServices.Session.StartSession(database);
+         return database;
       }
 
       // Changes the vault file from outside, as a sync client does, the first time such a
@@ -707,27 +726,16 @@ namespace UnitTests.Presentation
       [DataRow(true)]
       /*
        * The vault file is changed from outside, as soon as the first setting is applied
-       * or just before the last write of the save: the settings cannot be saved. The user
-       * is told, every previous value is back, and the settings stay open. Putting the
-       * values back writes to that file too: that failure does not hide the first one.
+       * or just before the vault itself is written: the settings cannot be saved. The
+       * user is told to reopen the vault, every previous value is back, and the settings
+       * stay open. Putting the values back writes to that file too: that failure does
+       * not hide the first one.
       */
-      public async Task UserSettings_FailedSave_IsShown_AndPutsEveryValueBack(bool duringTheLastWrite)
+      public async Task UserSettings_FailedSave_IsShown_AndPutsEveryValueBack(bool whenTheVaultIsWritten)
       {
-         UnitTestsHelper.ClearTestEnvironment();
-         ViewModelTestServices.Install();
          HookSerializationCenter serialization = new();
-         AppServices.Serialization = serialization;
+         IDatabase database = _startSession(serialization);
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
-         string file = UnitTestsHelper.ComputeDatabaseFilePath();
-         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
-            serialization,
-            UnitTestsHelper.FastPasswordFactory,
-            UnitTestsHelper.ClipboardManager,
-            UnitTestsHelper.SecretMemoryProtector,
-            file,
-            UnitTestsHelper.GetUsername(),
-            UnitTestsHelper.GetRandomStringArray());
-         AppServices.Session.StartSession(database);
          ISettings settings = database.User!.Settings;
          settings.LogoutTimeout = 3;
          settings.NumberOfMonthActivitiesToKeep = 6;
@@ -740,10 +748,10 @@ namespace UnitTests.Presentation
          vm.NumberOfMonthActivitiesToKeep = 1;
          vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.LightCode);
          vm.NotifyWeakPasskey = false;
-         _changeFileOnce(serialization, file, value => duringTheLastWrite ? value is IUser : value is int);
+         _changeFileOnce(serialization, database.DatabaseFile, value => whenTheVaultIsWritten ? value is IUser : value is int);
          await vm.SaveAsync();
 
-         dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Error_FileAccess));
+         dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Msg_VaultReplacedExternally));
          dialogs.Infos.Should().BeEmpty();
          vm.IsCloseRequested.Should().BeFalse();
          settings.LogoutTimeout.Should().Be(3);
@@ -754,6 +762,49 @@ namespace UnitTests.Presentation
          Action end = () => AppServices.Session.EndSession();
          end.Should().Throw<ExternalVaultReplacedException>("the end of the session writes to that file too");
 
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The disk fails while the vault is written: the user is told why, the vault keeps
+       * its previous values, and the settings stay open with the picked ones. Saving
+       * again stores them.
+      */
+      public async Task UserSettings_FailedSave_CanBeTriedAgain()
+      {
+         HookSerializationCenter serialization = new();
+         IDatabase database = _startSession(serialization);
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         ISettings settings = database.User!.Settings;
+
+         using UserSettingsViewModel vm = new();
+         vm.LogoutTimeout = 9;
+         vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
+         serialization.Serializing = static value =>
+         {
+            if (value is IUser)
+            {
+               throw new IOException("disk");
+            }
+         };
+         await vm.SaveAsync();
+
+         dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Error_FileAccess));
+         dialogs.Infos.Should().BeEmpty();
+         vm.IsCloseRequested.Should().BeFalse();
+         settings.LogoutTimeout.Should().Be(0);
+         settings.Theme.Should().BeEmpty();
+
+         serialization.Serializing = null;
+         await vm.SaveAsync();
+
+         dialogs.Infos.Should().ContainSingle();
+         vm.IsCloseRequested.Should().BeTrue();
+         settings.LogoutTimeout.Should().Be(9);
+         settings.Theme.Should().Be(ThemePreferences.DarkCode);
+
+         AppServices.Session.EndSession();
          UnitTestsHelper.ClearTestEnvironment();
       }
 

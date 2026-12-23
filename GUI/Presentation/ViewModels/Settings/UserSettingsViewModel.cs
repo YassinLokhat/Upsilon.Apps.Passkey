@@ -8,6 +8,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 {
@@ -907,10 +908,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
          finally
          {
-            // Its own session only: once the settings closed, another vault may have been opened.
+            // Its own session only: once the settings closed, another vault may have been
+            // opened. This one is then closed already, unless its session failed to start.
             if (ReferenceEquals(AppServices.Session.Database, database))
             {
                AppServices.Session.EndSession();
+            }
+            else
+            {
+               database.Close();
             }
          }
       }
@@ -1048,7 +1054,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       }
 
       private static Task _showSaveFailureAsync(Exception failure)
-         => _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, ErrorText.Describe(failure)), Strings.Title_Error);
+      {
+         // Saving again never works on a replaced file: this text says what to do.
+         string reason = failure is ExternalVaultReplacedException
+            ? Strings.Msg_VaultReplacedExternally
+            : ErrorText.Describe(failure);
+         return _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, reason), Strings.Title_Error);
+      }
 
       /// <summary>Applies the edited values and saves; restores the previous values when saving fails.</summary>
       /// <returns>What made the save fail, already logged; else <see langword="null"/>.</returns>
