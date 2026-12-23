@@ -9,7 +9,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// one run touches the <c>.pkbf</c> at a time. Detaches the memory-mapped
    /// filter for the duration of the write, then reloads it.
    /// </summary>
-   internal sealed class OfflineLeakFilterUpdateService
+   internal sealed class OfflineLeakFilterUpdateService : IOfflineLeakFilterJob
    {
       private readonly Lock _gate = new();
       private CancellationTokenSource? _cts;
@@ -94,11 +94,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// When true, process exit waits without cancelling so a consented background refresh can finish.
       /// </summary>
       public bool ContinueThroughExit { get; set; }
-
-      /// <summary>
-      /// When true, the host skips its exit prompt (vault window already handled Yes/No).
-      /// </summary>
-      public bool SkipClosePrompt { get; set; }
 
       /// <summary>
       /// Cancels the in-flight run, if any. Safe to call when idle.

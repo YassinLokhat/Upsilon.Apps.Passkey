@@ -7,7 +7,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes
    /// <see cref="Serializing"/> with each value before serializing it, so a
    /// test can act at a precise point of a save.
    /// </summary>
-   internal sealed class HookSerializationCenter : ISerializationCenter
+   public sealed class HookSerializationCenter : ISerializationCenter
    {
       private readonly ISerializationCenter _inner = UnitTestsHelper.SerializationCenter;
 

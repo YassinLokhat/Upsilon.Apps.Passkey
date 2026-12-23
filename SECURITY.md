@@ -470,9 +470,11 @@ login:
   never triggers an automatic first build, a missing sidecar skips the
   refresh while keeping the filter, and a corrupt / unusable `.pkbf` throws
   `HibpBloomCorruptException` (logged and skipped — never a silent scratch
-  rebuild). If the WPF UI continues a mid-close
-  refresh in the background, the vault session (and owned clipboard) is ended
-  first. Application logs still live under `%LocalAppData%\Passkey\logs` —
+  rebuild). When the user closes the WPF client and lets a running refresh
+  finish, no window stays on screen, the vault session ends and the owned
+  clipboard is cleared at once: only the refresh goes on. A vault still being
+  opened, unlocked or created at that moment closes as soon as that is done.
+  Application logs still live under `%LocalAppData%\Passkey\logs` —
   that path is unrelated to the Bloom filter.
 - **Duplicate-password** and **password-update reminder** alerts are computed locally.
 

@@ -104,6 +104,9 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Whether the last <see cref="Apply"/> asked for a repaint even without a change.</summary>
       public bool LastForceRefresh { get; private set; }
 
+      /// <summary>Runs inside <see cref="Apply"/>, once recorded.</summary>
+      public Action? Applying { get; set; }
+
       public event EventHandler? SystemThemeChanged { add { } remove { } }
 
       public void Apply(string themePreference, string accent, bool forceRefresh = false)
@@ -111,6 +114,7 @@ namespace UnitTests.Presentation.Fakes
          Themes.Add(themePreference);
          Accents.Add(accent);
          LastForceRefresh = forceRefresh;
+         Applying?.Invoke();
       }
    }
 }

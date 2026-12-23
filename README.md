@@ -1028,8 +1028,9 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
     Ctrl+Shift+P: the typed password is stored, then copied. Type another one
     and press Ctrl+S: it is saved.
 10. Show a password as a QR code and confirm the window closes after the configured delay.
-11. Close while an offline leak-database build/update is running: Yes / No / Cancel
-    (finish after vault lock, cancel, or stay open).
+11. Close the vault window while an offline leak-database build/update is
+    running: Yes / No / Cancel (finish after vault lock, cancel, or stay open).
+    Repeat from the login window with no vault open.
 12. Password generator (`Ctrl+P`) with a vault open: the password shown on
     opening is in the clipboard, and **Regenerate** replaces it; each one is
     absent from `Win+V` history and cleared after the vault's timeout. With no

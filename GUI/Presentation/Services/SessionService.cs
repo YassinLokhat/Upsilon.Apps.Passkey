@@ -1,4 +1,5 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
@@ -257,35 +258,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             _database = null;
          }
 
-         _detachClipboard();
-         AppServices.Clipboard?.ClearIfStillOwned();
-
          if (database is null)
          {
+            Teardown.RunAll(_detachClipboard, _clearClipboard);
             return;
          }
 
-         try
-         {
-            Alerts.Detach();
-
-            if (closeDatabase)
+         // Whatever fails, the clipboard or the alerts, the vault closes.
+         Teardown.RunAll(
+            _detachClipboard,
+            _clearClipboard,
+            Alerts.Detach,
+            () =>
             {
-               database.Close();
-            }
-         }
-         finally
-         {
-            AppServices.Log.Info("Session ended.");
-            UiThread.Post(() =>
-            {
-               // Back to the login screen's look: Windows' language (English when
-               // it is not shipped) and theme, with the default accent.
-               _ = LocalizationService.Apply(LocalizationService.SystemCode);
-               AppServices.Theme?.Apply(ThemePreferences.SystemCode, AccentPreferences.DefaultCode);
-               SessionChanged?.Invoke(this, EventArgs.Empty);
-            });
-         }
+               if (closeDatabase)
+               {
+                  database.Close();
+               }
+            },
+            _announceEnd);
       }
 
       public async Task<bool> FlushWriteBacksAsync(TimeSpan timeout)
@@ -345,6 +336,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             ThemePreferences.GetCodeOrDefault(User?.Settings.Theme),
             AccentPreferences.GetCodeOrDefault(User?.Settings.Accent),
             forceRefresh);
+
+      private void _announceEnd()
+      {
+         AppServices.Log.Info("Session ended.");
+         UiThread.Post(() =>
+         {
+            // Back to the login screen's look: Windows' language (English when
+            // it is not shipped) and theme, with the default accent.
+            _ = LocalizationService.Apply(LocalizationService.SystemCode);
+            AppServices.Theme?.Apply(ThemePreferences.SystemCode, AccentPreferences.DefaultCode);
+            SessionChanged?.Invoke(this, EventArgs.Empty);
+         });
+      }
+
+      private static void _clearClipboard() => AppServices.Clipboard?.ClearIfStillOwned();
 
       private void _attachClipboard()
       {

@@ -2,12 +2,13 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 {
    /// <summary>
-   /// Window chrome: wait cursor, theme brushes, tab order, and closing the modal
-   /// vault window.
+   /// Window chrome: wait cursor, theme brushes, tab order, and closing windows
+   /// with the ones they own.
    /// </summary>
    internal static class WindowHelper
    {
@@ -68,40 +69,19 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       }
 
       /// <summary>
-      /// Closes this dialog because its vault does (session ended, logout, exit),
-      /// after the windows it owns (<see cref="CloseOwnedWindows"/>). No-ops if the window
-      /// is already shutting down (setting <see cref="Window.DialogResult"/> then throws).
-      /// When already on the UI thread, sets <see cref="Window.DialogResult"/>
-      /// immediately so nested modals (e.g. UserSettings over the vault) do not
-      /// race a deferred <see cref="Dispatcher.BeginInvoke"/> against still-open
-      /// child dialogs.
+      /// Closes this modal window, after the windows it owns
+      /// (<see cref="CloseOwnedWindows"/>). Does nothing once it closes or the
+      /// dispatcher shuts down, nor before it is loaded: setting
+      /// <see cref="Window.DialogResult"/> then throws.
       /// </summary>
-      public static void DatabaseClosed(this Window window, bool IsClosing)
+      public static void CloseModal(this Window window, bool isClosing)
       {
-         if (IsClosing || window.Dispatcher.HasShutdownStarted || window.Dispatcher.HasShutdownFinished)
+         if (isClosing || !window.IsLoaded || window.Dispatcher.HasShutdownStarted)
          {
             return;
          }
 
-         void close()
-         {
-            if (IsClosing || !window.IsLoaded)
-            {
-               return;
-            }
-
-            window.CloseOwnedWindows();
-            window.DialogResult = true;
-         }
-
-         if (window.Dispatcher.CheckAccess())
-         {
-            close();
-         }
-         else
-         {
-            _ = window.Dispatcher.BeginInvoke(close);
-         }
+         Teardown.RunAll(window.CloseOwnedWindows, () => window.DialogResult = true);
       }
 
       /// <summary>
@@ -110,21 +90,29 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       /// and WPF then never ends a modal one's <see cref="Window.ShowDialog"/>,
       /// so that call, and every modal loop under it, never returns.
       /// </summary>
-      public static void CloseOwnedWindows(this Window owner)
-      {
-         // OwnedWindows is a copy: closing a window removes it from the owner's list.
-         foreach (Window owned in owner.OwnedWindows)
-         {
-            owned.CloseOwnedWindows();
+      public static void CloseOwnedWindows(this Window owner) => owner.OwnedWindows.OfType<Window>().CloseAll();
 
-            try
-            {
-               owned.Close();
-            }
-            catch (InvalidOperationException)
-            {
-               // Already closing: its own close ends its modal loop.
-            }
+      /// <summary>
+      /// Closes these windows, each after the ones it owns
+      /// (<see cref="CloseOwnedWindows"/>). One that fails to close keeps no other open.
+      /// </summary>
+      public static void CloseAll(this IEnumerable<Window> windows)
+         // Listed first: closing a window removes it from its owner's and the application's lists.
+         => Teardown.RunAll([.. windows.Select<Window, Action>(static window => window.CloseWithOwnedWindows)]);
+
+      /// <summary>Closes this window after the ones it owns, also when one of these fails to close.</summary>
+      public static void CloseWithOwnedWindows(this Window window)
+         => Teardown.RunAll(window.CloseOwnedWindows, () => _close(window));
+
+      private static void _close(Window window)
+      {
+         try
+         {
+            window.Close();
+         }
+         catch (InvalidOperationException)
+         {
+            // Already closing: its own close ends its modal loop.
          }
       }
    }

@@ -667,24 +667,142 @@ namespace UnitTests.Presentation
          UnitTestsHelper.ClearTestEnvironment(testName);
       }
 
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * The user leaves (the host closes, or resets the login) while the last
+       * passkey is checked, and the vault holds an autosave: nobody is left to
+       * answer, so no prompt shows. The vault closes once the login returns, and the
+       * autosave waits for the next one.
+      */
+      public async Task Case18_LeavingDuringTheLogin_ShowsNoAutoSavePrompt(bool disposed)
+      {
+         string testName = $"{nameof(Case18_LeavingDuringTheLogin_ShowsNoAutoSavePrompt)}_{disposed}";
+         string[] passkeys = _createVaultWithAutoSave(testName);
+         FakeDialogService dialogs = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         InlineUiDispatcher ui = (InlineUiDispatcher)AppServices.Ui!;
+
+         using LoginViewModel leaving = new();
+         await leaving.SubmitUsernameAsync(testName);
+         ui.Sending = disposed ? leaving.Dispose : leaving.Reset;
+         bool loggedIn = false;
+         foreach (string passkey in passkeys)
+         {
+            loggedIn = await _submitAsync(leaving, passkey);
+         }
+
+         _ = loggedIn.Should().BeFalse();
+         _ = dialogs.ConfirmCount.Should().Be(0);
+         _ = AppServices.Session.Database.Should().BeNull();
+
+         ui.Sending = null;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         using LoginViewModel next = new();
+         await next.SubmitUsernameAsync(testName);
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(next, passkey);
+         }
+
+         _ = next.IsLoggedIn.Should().BeTrue("the vault was closed");
+         _ = dialogs.ConfirmCount.Should().Be(1, "the autosave waited for this login");
+         _ = next.User!.Services.Any(s => s.ServiceName == "PendingService").Should().BeTrue();
+
+         next.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * A login fails in a way nobody planned for once Core unlocked the vault
+       * (here, its autosave prompt cannot be shown): nothing stays open, and the
+       * failure is logged, then still thrown.
+      */
+      public async Task Case19_UnexpectedLoginFailure_ClosesTheVault()
+      {
+         string testName = nameof(Case19_UnexpectedLoginFailure_ClosesTheVault);
+         string[] passkeys = _createVaultWithAutoSave(testName);
+         FakeDialogService dialogs = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         RecordingLog log = new();
+         AppServices.Log = log;
+         dialogs.Confirming = static () => throw new NotSupportedException("prompt");
+
+         using LoginViewModel viewModel = new();
+         int resets = 0;
+         viewModel.CredentialsReset += (_, _) => resets++;
+         await viewModel.SubmitUsernameAsync(testName);
+         IDatabase database = viewModel.Database!;
+         foreach (string passkey in passkeys[..^1])
+         {
+            _ = await _submitAsync(viewModel, passkey);
+         }
+
+         Func<Task> last = () => _submitAsync(viewModel, passkeys[^1]);
+
+         _ = await last.Should().ThrowAsync<NotSupportedException>().WithMessage("prompt");
+         _ = log.Messages.Should().ContainSingle(m => m.StartsWith("WARN Login failed: NotSupportedException", StringComparison.Ordinal));
+         _ = database.User.Should().BeNull();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = viewModel.IsBusy.Should().BeFalse();
+         _ = resets.Should().Be(1);
+
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = viewModel.DatabaseOpened.Should().BeTrue("the failed login released the vault");
+
+         viewModel.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * A reset that does not end the session cleanly still closes the vault and
+       * asks the host to empty its credential boxes.
+      */
+      public async Task Case20_ResetFails_StillClearsTheCredentials()
+      {
+         string testName = nameof(Case20_ResetFails_StillClearsTheCredentials);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+
+         using LoginViewModel viewModel = new();
+         int resets = 0;
+         viewModel.CredentialsReset += (_, _) => resets++;
+         await viewModel.SubmitUsernameAsync(testName);
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(viewModel, passkey);
+         }
+
+         IDatabase database = viewModel.Database!;
+         clipboard.Clearing = static () => throw new InvalidOperationException("clipboard");
+         Action reset = viewModel.Reset;
+
+         _ = reset.Should().Throw<InvalidOperationException>().WithMessage("clipboard");
+         _ = resets.Should().Be(1);
+         _ = database.User.Should().BeNull();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = AppServices.Session.Database.Should().BeNull();
+
+         clipboard.Clearing = null;
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
       private static Task<bool> _submitAsync(LoginViewModel viewModel, string passkey)
          => viewModel.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey });
 
-      private sealed class InterruptingVaultSourceFactory(Action interrupt) : IVaultSourceFactory
+      /// <summary>A closed vault with an unsaved service, so that the next login finds an autosave.</summary>
+      private static string[] _createVaultWithAutoSave(string testName)
       {
-         private readonly PathVaultSourceFactory _inner = new();
-
-         public Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default)
-         {
-            interrupt();
-            return _inner.OpenPathAsync(path, cancellationToken);
-         }
-
-         public Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default)
-            => _inner.CreatePathAsync(path, cancellationToken);
-
-         public Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default)
-            => _inner.CreateInteractiveAsync(suggestedFileName, cancellationToken);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase previous = UnitTestsHelper.CreateTestDatabase(passkeys, testName);
+         _ = previous.User!.AddService("PendingService");
+         previous.Close();
+         return passkeys;
       }
 
       private static FakeTimerFactory _configureIdleTimeout(int seconds)

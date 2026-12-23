@@ -1,12 +1,17 @@
 using FluentAssertions;
+using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace UnitTests.Presentation
 {
    [TestClass]
+   [DoNotParallelize]
    public sealed class FoundationTests
    {
+      [TestCleanup]
+      public void Cleanup() => AppServices.Reset();
+
       [TestMethod]
       /*
        * While an execution is pending the command reports CanExecute = false
@@ -110,6 +115,44 @@ namespace UnitTests.Presentation
             {
                Directory.Delete(directory, recursive: true);
             }
+         }
+      }
+
+      [TestMethod]
+      /*
+       * A teardown runs its steps in order, and a step that fails skips no other.
+       * The first failure is thrown once all of them ran; each later one is logged,
+       * without its message.
+      */
+      public void Case06_Teardown_RunsEveryStep_ThrowsTheFirstFailure_LogsTheOthers()
+      {
+         RecordingLog log = new();
+         AppServices.Log = log;
+         List<int> ran = [];
+
+         Teardown.RunAll();
+         Teardown.RunAll(() => ran.Add(1), () => ran.Add(2));
+
+         _ = ran.Should().Equal(1, 2);
+
+         ran.Clear();
+         Action failing = () => Teardown.RunAll(
+            () => fail(1),
+            () => ran.Add(2),
+            () => fail(3),
+            () => ran.Add(4),
+            () => fail(5));
+
+         _ = failing.Should().Throw<InvalidOperationException>().WithMessage("secret 1");
+         _ = ran.Should().Equal(1, 2, 3, 4, 5);
+         _ = log.Messages.Should().HaveCount(2).And.OnlyContain(
+            m => m.StartsWith("ERROR Another teardown step failed: InvalidOperationException", StringComparison.Ordinal)
+               && !m.Contains("secret", StringComparison.Ordinal));
+
+         void fail(int step)
+         {
+            ran.Add(step);
+            throw new InvalidOperationException($"secret {step}");
          }
       }
    }

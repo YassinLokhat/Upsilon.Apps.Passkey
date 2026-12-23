@@ -52,7 +52,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
             prompt.Owner = settings;
             promptResult = prompt.ShowDialog();
          });
-         _onLoaded(prompt, () => vault.DatabaseClosed(false));
+         _onLoaded(prompt, () => vault.CloseModal(false));
 
          bool? vaultResult = _showDialog(vault, out bool timedOut);
 
@@ -78,6 +78,47 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = _closing.Should().Equal("prompt", "singleton");
          _ = promptResult.Should().BeFalse();
          _ = dialogs.GetSingleton<SingletonWindow>().Should().BeNull();
+      }
+
+      [TestMethod]
+      public void WindowThatFailsToClose_KeepsNoOtherOpen()
+      {
+         Window owner = _track(new Window(), "owner");
+         owner.Show();
+         Window failing = _track(new Window { Owner = owner }, "failing");
+         _ = _track(new Window { Owner = owner }, "other");
+         failing.Closing += static (_, _) => throw new NotSupportedException();
+
+         Action close = owner.CloseWithOwnedWindows;
+
+         _ = close.Should().Throw<NotSupportedException>("the failure is still reported");
+         _ = _closing.Should().Equal("failing", "other", "owner");
+      }
+
+      [TestMethod]
+      public void CloseModal_BeforeTheWindowLoads_DoesNothing()
+      {
+         Window vault = _track(new Window(), "vault");
+
+         vault.CloseModal(isClosing: false);
+
+         _ = _closing.Should().BeEmpty("WPF refuses a dialog result then");
+      }
+
+      [TestMethod]
+      public void CloseModal_OnceTheWindowCloses_LeavesItsResultAlone()
+      {
+         Window vault = _track(new Window(), "vault");
+         _onLoaded(vault, () =>
+         {
+            vault.CloseModal(isClosing: true);
+            vault.Close();
+         });
+
+         bool? result = _showDialog(vault, out bool timedOut);
+
+         _ = timedOut.Should().BeFalse();
+         _ = result.Should().BeFalse("only the user's close ended the dialog");
       }
 
       private TWindow _track<TWindow>(TWindow window, string name) where TWindow : Window
