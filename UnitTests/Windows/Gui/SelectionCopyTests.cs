@@ -1,8 +1,10 @@
 using FluentAssertions;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 
@@ -17,6 +19,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
    [DoNotParallelize]
    public sealed class SelectionCopyTests
    {
+      private const int WM_APPCOMMAND = 0x0319;
+
       [TestInitialize]
       public void Initialize()
       {
@@ -196,6 +200,34 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = GuiTestServices.Clipboard.Texts.Should().BeEmpty();
          _ = box.Text.Should().Be("my secret");
       }
+
+      [TestMethod]
+      /*
+       * Each window with the app's chrome takes these keys before WPF does. The window
+       * has its handle but is not shown, so nothing has the focus and nothing is copied.
+      */
+      public void WindowWithTheChrome_TakesTheDedicatedKeys()
+      {
+         Window window = new();
+         StrataChrome.SetUseSystemCommands(window, true);
+
+         try
+         {
+            IntPtr handle = new WindowInteropHelper(window).EnsureHandle();
+
+            _ = _sendMessage(handle, WM_APPCOMMAND, IntPtr.Zero, new IntPtr(36 << 16)).ToInt64().Should().Be(1);
+         }
+         finally
+         {
+            window.Close();
+         }
+
+         _ = GuiTestServices.Clipboard.Texts.Should().BeEmpty();
+      }
+
+      [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+      [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+      private static extern IntPtr _sendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
       /// <summary>A box that holds "my secret", with "secret" selected.</summary>
       private static TextBox _box()

@@ -66,7 +66,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
             Log.Error(ex, "Failed to flush the clipboard");
          }
 
-         return _digest(text);
+         return Digest(text);
       }
 
       public bool TryClear(object copy)
@@ -87,7 +87,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
                return !Clipboard.ContainsData(OWN_FORMAT);
             }
 
-            if (CryptographicOperations.FixedTimeEquals(_digest(text), (byte[])copy))
+            if (CryptographicOperations.FixedTimeEquals(Digest(text), (byte[])copy))
             {
                Clipboard.Clear();
             }
@@ -131,8 +131,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
          return removed;
       }
 
-      // A text ends at its first NUL on the clipboard: what follows is never read back.
-      private byte[] _digest(string text)
+      /// <summary>
+      /// What names a copy. A text ends at its first NUL on the clipboard: what follows is
+      /// never read back, so it does not count.
+      /// </summary>
+      internal byte[] Digest(string text)
       {
          int end = text.IndexOf('\0', StringComparison.Ordinal);
          return HMACSHA256.HashData(_digestKey, MemoryMarshal.AsBytes(text.AsSpan(0, end < 0 ? text.Length : end)));

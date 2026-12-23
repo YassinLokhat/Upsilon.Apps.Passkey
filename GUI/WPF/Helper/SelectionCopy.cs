@@ -52,7 +52,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       /// </summary>
       public static void AddKeys(Window window)
       {
-         if (PresentationSource.FromVisual(window) is HwndSource source)
+         IntPtr handle = new WindowInteropHelper(window).Handle;
+         if (handle != IntPtr.Zero && HwndSource.FromHwnd(handle) is HwndSource source)
          {
             source.AddHook(_onWindowMessage);
          }
