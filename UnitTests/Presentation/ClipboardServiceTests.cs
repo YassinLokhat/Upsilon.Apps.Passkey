@@ -344,9 +344,10 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * A platform that fails instead of refusing does not lose the clear: the failure
-       * is reported and the next try is already armed.
+       * is reported, then counts as a refusal. The copy is marked as blocked, asking
+       * again at once does not fail again, and the next try is armed.
       */
-      public void Case13_PlatformFails_TheClearStaysPending()
+      public void Case13_PlatformFails_CountsAsARefusal()
       {
          _clipboard.SetText("secret", _delay);
          _platform.Clearing = static () => throw new InvalidOperationException("platform");
@@ -354,7 +355,9 @@ namespace UnitTests.Presentation
          Action clear = _clipboard.ClearIfStillOwned;
 
          _ = clear.Should().Throw<InvalidOperationException>().WithMessage("platform");
-         _ = _clipboard.PendingClear.Should().NotBeNull();
+         _ = _clipboard.PendingClear!.IsBlocked.Should().BeTrue();
+         _ = clear.Should().NotThrow();
+         _ = _platform.ClearCount.Should().Be(1);
 
          _platform.Clearing = null;
          _time.Advance(TimeSpan.FromSeconds(5));
@@ -426,6 +429,88 @@ namespace UnitTests.Presentation
 
          _ = _platform.ClearCount.Should().Be(1);
          _ = _platform.Content.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * The waits between two tries grow up to a minute. "Clear now" tries at once and
+       * starts them over: once refused, the next try comes after 5 seconds again, not
+       * after a minute.
+      */
+      public void Case18_ClearNow_StartsTheWaitsOver()
+      {
+         _clipboard.SetText("secret", _delay);
+         _platform.IsHeld = true;
+         _time.Advance(_delay + TimeSpan.FromSeconds(5 + 10 + 20 + 40));
+         _ = _platform.ClearCount.Should().Be(5);
+
+         _time.Advance(TimeSpan.FromSeconds(2));
+         _clipboard.ClearIfStillOwned();
+         _ = _platform.ClearCount.Should().Be(6);
+
+         _time.Advance(TimeSpan.FromSeconds(5));
+         _ = _platform.ClearCount.Should().Be(7);
+
+         _time.Advance(TimeSpan.FromSeconds(10));
+         _ = _platform.ClearCount.Should().Be(8);
+
+         _platform.IsHeld = false;
+         _time.Advance(TimeSpan.FromSeconds(20));
+         _ = _platform.Content.Should().BeNull();
+         _ = _platform.ClearCount.Should().Be(9);
+      }
+
+      [TestMethod]
+      /*
+       * A refused try can last: Windows waits for a program that does not answer. The
+       * wait before the next one starts when it ends. Counted from its start, it would
+       * be over by then, and the tries would follow each other with the UI frozen.
+      */
+      public void Case19_LongRefusedTry_TheNextOneStillWaits()
+      {
+         _clipboard.SetText("secret", _delay);
+         _platform.IsHeld = true;
+         _platform.Clearing = () =>
+         {
+            _platform.Clearing = null;
+            _time.Advance(TimeSpan.FromSeconds(30));
+         };
+
+         _clipboard.ClearIfStillOwned();
+         _ = _platform.ClearCount.Should().Be(1, "nothing else is tried meanwhile");
+
+         _time.Advance(TimeSpan.FromSeconds(5) - TimeSpan.FromMilliseconds(1));
+         _ = _platform.ClearCount.Should().Be(1);
+
+         _time.Advance(TimeSpan.FromMilliseconds(1));
+         _ = _platform.ClearCount.Should().Be(2);
+      }
+
+      [TestMethod]
+      /*
+       * Nothing tries again once the app is gone: the last try does not wait for a
+       * second after a refusal, as the other requests do. When no copy waits for a
+       * clear, the clipboard is not touched.
+      */
+      public void Case20_ClearBeforeExit_TriesRightAfterARefusal()
+      {
+         _clipboard.SetText("plain");
+         _clipboard.ClearBeforeExit();
+         _ = _platform.ClearCount.Should().Be(0);
+         _ = _platform.Content.Should().Be("plain");
+
+         _clipboard.SetText("secret", _delay);
+         _platform.IsHeld = true;
+         _clipboard.ClearIfStillOwned();
+         _platform.IsHeld = false;
+         _clipboard.ClearIfStillOwned();
+         _ = _platform.Content.Should().Be("secret", "it was refused just before");
+
+         _clipboard.ClearBeforeExit();
+
+         _ = _platform.ClearCount.Should().Be(2);
+         _ = _platform.Content.Should().BeNull();
+         _ = _clipboard.PendingClear.Should().BeNull();
       }
 
       /// <summary>A UI thread that finishes <paramref name="before"/> ahead of each call.</summary>

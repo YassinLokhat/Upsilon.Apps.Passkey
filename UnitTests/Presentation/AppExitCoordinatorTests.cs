@@ -481,29 +481,38 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
       /*
-       * Another program holds the clipboard as the process ends. The end of the session
-       * and the exit ask for a clear, which costs one try, and the exit asks once more
-       * after the wait for the update: the copy does not outlive the app.
+       * Another program holds the clipboard as the process ends, or did until just
+       * before. Right after a refusal, the end of the session and the exit do not try
+       * again. The clock stands still here, as when there is no update to wait for: the
+       * exit still tries one last time at its very end, so that the copy does not
+       * outlive the app.
       */
-      public void Case19_ProcessExit_ClearsTheClipboardAgainAfterTheWait()
+      public void Case19_ProcessExit_TriesTheClearOneLastTime(bool refusedBefore)
       {
          FakeClipboardPlatform platform = new();
-         ManualTimeProvider time = new();
-         ClipboardService clipboard = new(platform, time);
+         ClipboardService clipboard = new(platform, new ManualTimeProvider());
          AppServices.Clipboard = clipboard;
          _ = _startSession();
          clipboard.SetText("secret", TimeSpan.FromSeconds(30));
          platform.IsHeld = true;
+         if (refusedBefore)
+         {
+            clipboard.ClearIfStillOwned();
+            platform.IsHeld = false;
+         }
+
          _job.Waiting = () =>
          {
             _ = platform.ClearCount.Should().Be(1);
             platform.IsHeld = false;
-            time.Advance(TimeSpan.FromSeconds(2));
          };
 
          AppExitCoordinator.OnProcessExit(_job);
 
+         _ = platform.ClearCount.Should().Be(2);
          _ = platform.Content.Should().BeNull();
       }
 

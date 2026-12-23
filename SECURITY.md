@@ -345,17 +345,20 @@ login:
   **wall-clock deadlines** in Core (`User`), so a suspended process does
   not freeze those countdowns: the first tick after resume ends an expired
   session. The visible clipboard is cleared by the shared clipboard service on
-  its own delay timer; ending the session clears an owned clip at once.
-- **Clipboard cleaning**: copied passwords, identifiers and activity messages
-  are removed from the clipboard (and clipboard history, via the host's
-  `IClipboardManager`) after a configurable delay
+  its own delay timer; ending the session clears an owned clip at once, unless
+  another program holds the clipboard.
+- **Clipboard cleaning**: passwords, identifiers and activity messages copied
+  with the client's buttons and shortcuts are removed from the clipboard (and
+  clipboard history) by the shared clipboard service, over the host's
+  `IClipboardPlatform`, after a configurable delay
   (`ISettings.CleaningClipboardTimeout`). When the system refuses the clear,
-  because another program holds the clipboard, the vault window says so and the
-  clear is tried again after 5, 10, 20 and 40 seconds, then every minute, until
-  the copy is gone; what someone else copied meanwhile is left alone. To tell
-  the two apart, the clipboard service keeps a keyed digest of the copy
-  (HMAC-SHA256), not its text. Once the vault is closed, its windows copy
-  nothing more: no setting would say when to clear it. History scrub
+  because another program holds the clipboard, the strip under the password says
+  so and the clear is tried again after 5, 10, 20 and 40 seconds, then every
+  minute, until the copy is gone; what someone else copied meanwhile is left
+  alone. To tell the two apart, the clipboard service keeps a keyed digest of the
+  copy (HMAC-SHA256), not its text. Once the vault is closed, its passwords,
+  identifiers and activity messages are no longer copied: no setting would say
+  when to clear them. History scrub
   targets only secrets registered through `IUser.RememberClipboardSecret`
   (the shared session service records auto-cleared copies); it does not reveal
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
@@ -479,7 +482,8 @@ login:
   `HibpBloomCorruptException` (logged and skipped — never a silent scratch
   rebuild). When the user closes the WPF client and lets a running refresh
   finish, no window stays on screen, the vault session ends and the owned
-  clipboard is cleared at once: only the refresh goes on. A vault still being
+  clipboard is cleared at once, or as soon as the program that holds it lets go:
+  only the refresh goes on. A vault still being
   opened, unlocked or created at that moment closes as soon as that is done.
   Application logs still live under `%LocalAppData%\Passkey\logs` —
   that path is unrelated to the Bloom filter.
@@ -528,10 +532,15 @@ These are conscious trade-offs, documented for transparency:
   autosave. The stack is capped, session-only, and cleared on close; it is not
   a durable audit or recovery log.
 - **Clipboard held by another program**: nothing can clear the clipboard until
-  that program lets go of it. The client goes on trying while it runs, and again
-  as it exits; a copy still blocked then stays in the clipboard, as does one left
-  by a process that was killed. A program that read the clipboard before the
-  clear keeps what it read.
+  that program lets go of it. The client goes on trying while it runs, and one
+  last time as it exits; a copy still blocked then stays in the clipboard, as does
+  one left by a process that was killed. A program that read the clipboard before
+  the clear keeps what it read.
+- **Ctrl+C on selected text**: in the WPF client, a password selected in the
+  generator, an identifier or a row of the Activities list copied with Ctrl+C or
+  the field's own menu does not go through the clipboard service. That copy gets
+  no auto-clear, and nothing keeps it out of the clipboard history or the cloud
+  clipboard. The Copy buttons and Ctrl+Shift+L / Ctrl+Shift+P do go through it.
 - **On-screen QR codes**: identifiers and passwords can be shown as a QR code
   (generated in-process, no network). That puts the secret on the display until
   the window closes or the configured `ShowPasswordDelay` elapses.

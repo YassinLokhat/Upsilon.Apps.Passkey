@@ -110,5 +110,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void ClearIfStillOwned()
       {
       }
+
+      public void ClearBeforeExit()
+      {
+      }
    }
 }

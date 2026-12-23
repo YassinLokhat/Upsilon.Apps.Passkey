@@ -6,8 +6,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// The app's clipboard, on top of the host's <see cref="IClipboardPlatform"/>.
    /// A copy with a delay waits for its clear (<see cref="PendingClear"/>) until the
    /// clipboard no longer holds it: when the platform refuses the clear, it is tried
-   /// again after 5, 10, 20 and 40 seconds, then every minute. The wait grows because
-   /// a refused try can freeze the UI (about a second on Windows).
+   /// again after 5, 10, 20 and 40 seconds, then every minute. A refused try can
+   /// freeze the UI (about a second on Windows, or longer), so the waits grow and each
+   /// counts from the end of the try before it. They start over when someone asks for
+   /// the clear (<see cref="ClearIfStillOwned"/>).
    /// <para>
    /// The state changes on the UI thread only, so no lock is held while the platform
    /// or a listener runs. The clear does not go through <see cref="AppServices.Timers"/>:
@@ -29,8 +31,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private object? _copy;
       private ITimer? _timer;
 
-      // Numbers the timers: a clear queued by an earlier one, or a try during which
-      // another copy or try came in, no longer decides anything.
+      // Numbers the timers and the tries: a clear queued by an earlier timer, or a try
+      // during which another copy or try came in, no longer decides anything.
       private int _arming;
       private TimeSpan _retryDelay;
       private long? _refusedAt;
@@ -70,6 +72,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
+      public void ClearBeforeExit()
+      {
+         if (_pending is not null)
+         {
+            UiThread.Send(_tryClear);
+         }
+      }
+
       private void _write(string text, TimeSpan? clearAfter)
       {
          // Not written: the clipboard keeps what it held, and an earlier copy its clear.
@@ -86,7 +96,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             _copy = copy;
             _retryDelay = _firstRetryDelay;
             _pending = new PendingClipboardClear(_time.GetUtcNow() + delay, IsBlocked: false);
-            _ = _arm(delay);
+            _arm(delay);
 
             // Once the clear is armed: a listener that fails cannot leave a copy without it.
             SecretCopied?.Invoke(this, new ClipboardSecretCopiedEventArgs(text));
@@ -97,9 +107,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       private void _clearNow()
       {
-         // An exit asks several times in a row: one refusal is enough.
+         // An exit asks several times in a row before its last try: one refusal is enough.
          if (_refusedAt is not { } refusedAt || _time.GetElapsedTime(refusedAt) >= _restAfterRefusal)
          {
+            _retryDelay = _firstRetryDelay;
             _tryClear();
          }
       }
@@ -119,18 +130,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             return;
          }
 
-         // The next try is armed first: whatever happens in this one, the clear stays pending.
-         int arming = _arm(_retryDelay);
-         TimeSpan longer = _retryDelay + _retryDelay;
-         _retryDelay = longer < _longestRetryDelay ? longer : _longestRetryDelay;
+         int arming = _disarm();
 
-         bool isGone = _platform.TryClear(copy);
-
-         // The platform can let other work in while it runs: a newer copy, or another
-         // try, then stands.
-         if (arming == _arming)
+         // A failure counts as a refusal, and still reaches the caller.
+         bool isGone = false;
+         try
          {
-            _settle(isGone);
+            isGone = _platform.TryClear(copy);
+         }
+         finally
+         {
+            // The platform can let other work in while it runs: a newer copy, or
+            // another try, then stands.
+            if (arming == _arming)
+            {
+               _settle(isGone);
+            }
          }
       }
 
@@ -145,6 +160,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          else
          {
             _refusedAt = _time.GetTimestamp();
+            _arm(_retryDelay);
+            TimeSpan longer = _retryDelay + _retryDelay;
+            _retryDelay = longer < _longestRetryDelay ? longer : _longestRetryDelay;
 
             if (before is { IsBlocked: false })
             {
@@ -158,23 +176,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       // The timer runs on a pool thread and never waits for the UI thread, which may
       // be closing.
-      private int _arm(TimeSpan delay)
+      private void _arm(TimeSpan delay)
       {
-         int arming = ++_arming;
-         _timer?.Dispose();
+         int arming = _disarm();
          _timer = _time.CreateTimer(
             _ => UiThread.Post(() => _clearWhenDue(arming)),
             state: null,
             delay,
             Timeout.InfiniteTimeSpan);
-         return arming;
+      }
+
+      // Returns the number of what comes next, a timer or a try.
+      private int _disarm()
+      {
+         _timer?.Dispose();
+         _timer = null;
+         return ++_arming;
       }
 
       private void _forget()
       {
-         _arming++;
-         _timer?.Dispose();
-         _timer = null;
+         _ = _disarm();
          _copy = null;
          _refusedAt = null;
          _pending = null;

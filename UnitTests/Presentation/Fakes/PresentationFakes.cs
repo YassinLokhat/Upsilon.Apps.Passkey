@@ -338,5 +338,7 @@ namespace UnitTests.Presentation.Fakes
          ClearCount++;
          Clearing?.Invoke();
       }
+
+      public void ClearBeforeExit() => ClearIfStillOwned();
    }
 }

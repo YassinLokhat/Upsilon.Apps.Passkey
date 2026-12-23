@@ -28,17 +28,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <summary>
       /// Clears the copy that waits for its auto-clear now, if the clipboard still
       /// holds it. Tries once: when the system refuses, the copy goes on waiting and
-      /// the clear is tried again on its own. Does nothing right after such a refusal,
-      /// so that asking several times in a row costs one try.
+      /// the clear is tried again on its own, a few seconds later at first. Does
+      /// nothing right after such a refusal, so that asking several times in a row
+      /// costs one try.
       /// </summary>
       void ClearIfStillOwned();
+
+      /// <summary>
+      /// Like <see cref="ClearIfStillOwned"/>, but for the last time: the app ends and
+      /// nothing tries again after it. So it also tries right after a refusal.
+      /// </summary>
+      void ClearBeforeExit();
    }
 
    /// <summary>A copy that waits for its auto-clear.</summary>
    /// <param name="DueUtc">When the clear is, or was, due: a newer copy has its own.</param>
    /// <param name="IsBlocked">
    /// The system refused the clear, for example because another program holds the
-   /// clipboard. The copy is still there, and the clear is tried again until it works.
+   /// clipboard. The copy may still be there, and the clear is tried again until it is
+   /// gone.
    /// </param>
    internal sealed record PendingClipboardClear(DateTimeOffset DueUtc, bool IsBlocked);
 

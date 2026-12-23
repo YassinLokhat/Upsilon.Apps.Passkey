@@ -4,8 +4,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 {
    /// <summary>
    /// Copies and shows the secrets of the open vault, for the delays of its settings.
-   /// Does nothing once the vault is closed: without its settings, a copy would never
-   /// be cleared and a QR code would stay until closed.
+   /// Without a delay, a copy would never be cleared and a QR code would stay until
+   /// closed: once the vault is closed, nothing is copied, and nothing is shown unless
+   /// the caller read the delay before.
    /// </summary>
    internal static class ClipboardPolicy
    {

@@ -8,7 +8,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    {
       /// <summary>
       /// Puts <paramref name="text"/> on the clipboard, marked as sensitive where the
-      /// platform allows it (out of its history, cloud sync and previews). UI thread.
+      /// platform allows it (out of its history, cloud sync and previews). UI thread,
+      /// synchronous, and without letting another copy in while it runs: one of the two
+      /// would stay without its clear.
       /// </summary>
       /// <param name="text">The text to copy; never logged.</param>
       /// <param name="clearAfter">
@@ -17,7 +19,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </param>
       /// <returns>
       /// What names this copy for <see cref="TryClear"/>, without holding its text;
-      /// <see langword="null"/> when the clipboard was not written.
+      /// <see langword="null"/> only when the clipboard is sure not to hold it. In
+      /// doubt, the name, and no exception: without it, the copy is never cleared.
       /// </returns>
       object? Write(string text, TimeSpan? clearAfter);
 
@@ -27,10 +30,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </summary>
       /// <param name="copy">What <see cref="Write"/> returned.</param>
       /// <returns>
-      /// <see langword="true"/> when the copy is gone: cleared here, or already replaced
-      /// by something else, which is left alone. <see langword="false"/> when the
-      /// platform refuses for now, for example because another program holds the
-      /// clipboard: a refusal is not thrown.
+      /// <see langword="true"/> only when the copy is sure to be gone: cleared here, or
+      /// already replaced by something else, which is left alone.
+      /// <see langword="false"/> while it may still be there: another program holds the
+      /// clipboard, or its content cannot be read. That includes a clipboard that only
+      /// looks empty, as Android shows it to an app without the focus. A refusal is not
+      /// thrown.
       /// </returns>
       bool TryClear(object copy);
 
