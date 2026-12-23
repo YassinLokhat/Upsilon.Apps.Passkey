@@ -103,6 +103,6 @@ An `autosave` entry the session cannot read is deleted at login instead: a damag
 
 ## Related offline format (not part of `.pku`)
 
-Leak checks may use a separate application-level HIBP Bloom filter (`.pkbf` + `.pkbf.ranges` sidecar) next to the executable (`pwned-ntlm.pkbf` in the WPF host). That file is **not** inside the vault ZIP. See [[Security]] and [[WPF Client]].
+Leak checks may use a separate application-level HIBP Bloom filter (`.pkbf` + `.pkbf.ranges` sidecar) next to the app's `config.json` (`pwned-ntlm.pkbf` in the WPF host). That file is **not** inside the vault ZIP. See [[Security]] and [[WPF Client]].
 
 Related API: [[Core API]], [[Usage Cookbook]].

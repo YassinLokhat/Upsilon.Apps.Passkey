@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
 
 namespace UnitTests.Presentation
@@ -309,6 +311,28 @@ namespace UnitTests.Presentation
          _ = SpinWait.SpinUntil(() => _log.Messages.Any(m => m.StartsWith("ERROR", StringComparison.Ordinal) || m.Contains("skipped (already", StringComparison.Ordinal)), TimeSpan.FromSeconds(30)).Should().BeTrue();
          _ = service.WaitUntilIdle(TimeSpan.FromSeconds(10)).Should().BeTrue();
          _ = File.Exists(_filterPath).Should().BeTrue("auto-update never deletes or rebuilds the filter");
+      }
+
+      [TestMethod]
+      /*
+       * A running build or update detaches the filter. The alert about a missing filter
+       * waits for its end.
+      */
+      public async Task Case09_RunningUpdate_HidesTheMissingFilterAlert()
+      {
+         File.WriteAllBytes(_filterPath, new byte[16]);
+         OfflineLeakFilterUpdateService service = AppServices.OfflineLeakFilterUpdate;
+         AlertBroker alerts = AppServices.Session.Alerts;
+         List<int> shown = [];
+         service.BusyChanged += (_, _) =>
+         {
+            alerts.RefreshHostAlerts();
+            shown.Add(alerts.GetAllAlerts(AlertKinds.HostSecuritySettings).Count);
+         };
+
+         _ = await service.RunAsync(HibpBloomBuildMode.BuildIfMissing);
+
+         _ = shown.Should().Equal(0, 1);
       }
 
       private sealed class ManualProgress : IProgress<HibpBloomBuildProgress>

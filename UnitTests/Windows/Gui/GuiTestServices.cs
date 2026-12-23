@@ -37,7 +37,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
             Dialogs = new FakeDialogService();
             Navigation = new FakeNavigationService();
 
-            Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Info = new GUI.WPF.Adapters.WpfAppInfo();
+            Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Info = new GUI.Presentation.Services.AssemblyAppInfo(typeof(GUI.WPF.App).Assembly);
             Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices.Timers = new GUI.WPF.Adapters.WpfUiTimerFactory();
             AppServices.Clipboard = new ClipboardServiceAdapter(Clipboard);
             AppServices.Session = Session;

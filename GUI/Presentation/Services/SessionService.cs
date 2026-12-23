@@ -14,7 +14,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private readonly Lock _gate = new();
       private readonly Lock _writeBackGate = new();
       private Task _writeBackTail = Task.CompletedTask;
-      private readonly Func<bool> _isOfflineFilterBusy;
       private readonly Dictionary<IDatabase, IVaultSource> _sources = new(ReferenceEqualityComparer.Instance);
       private readonly Dictionary<IDatabase, TaskCompletionSource<bool>> _deleting = new(ReferenceEqualityComparer.Instance);
       private readonly Dictionary<IDatabase, (string FileName, TaskCompletionSource<VaultRenameOutcome> Done)> _renaming = new(ReferenceEqualityComparer.Instance);
@@ -24,13 +23,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private bool _disposed;
 
       /// <summary>Creates the session service and its alert broker.</summary>
-      /// <param name="isOfflineFilterBusy">
-      /// Host hook: an offline <c>.pkbf</c> build is running, so a missing filter
-      /// is not reported as a posture issue yet.
-      /// </param>
-      public SessionService(Func<bool>? isOfflineFilterBusy = null)
+      public SessionService()
       {
-         _isOfflineFilterBusy = isOfflineFilterBusy ?? (static () => false);
          Alerts = new AlertBroker(_evaluateHostPosture);
       }
 
@@ -526,9 +520,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             issues |= HostSecurityIssue.IdleLoginDisabled;
          }
 
+         // No alert while a build or an update runs: the filter is detached, or not
+         // built yet.
          if (AppServices.Capabilities.SupportsOfflineLeakFilter
             && !AppServices.PasswordFactory.HasLocalFilter
-            && !_isOfflineFilterBusy())
+            && !AppServices.OfflineLeakFilterUpdate.IsBusy)
          {
             issues |= HostSecurityIssue.OfflineLeakFilterUnavailable;
          }
