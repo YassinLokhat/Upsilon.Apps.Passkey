@@ -480,6 +480,42 @@ namespace UnitTests.Presentation
          _ = withoutDispatcher.Should().Throw<InvalidOperationException>();
       }
 
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * Another program holds the clipboard as the process ends, or did until just
+       * before. Right after a refusal, the end of the session and the exit do not try
+       * again. The clock stands still here, as when there is no update to wait for: the
+       * exit still tries one last time at its very end, so that the copy does not
+       * outlive the app.
+      */
+      public void Case19_ProcessExit_TriesTheClearOneLastTime(bool refusedBefore)
+      {
+         FakeClipboardPlatform platform = new();
+         ClipboardService clipboard = new(platform, new ManualTimeProvider());
+         AppServices.Clipboard = clipboard;
+         _ = _startSession();
+         clipboard.SetText("secret", TimeSpan.FromSeconds(30));
+         platform.IsHeld = true;
+         if (refusedBefore)
+         {
+            clipboard.ClearIfStillOwned();
+            platform.IsHeld = false;
+         }
+
+         _job.Waiting = () =>
+         {
+            _ = platform.ClearCount.Should().Be(1);
+            platform.IsHeld = false;
+         };
+
+         AppExitCoordinator.OnProcessExit(_job);
+
+         _ = platform.ClearCount.Should().Be(2);
+         _ = platform.Content.Should().BeNull();
+      }
+
       private async Task _openVaultHalfwayAsync()
       {
          UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), TEST_USERNAME).Close();

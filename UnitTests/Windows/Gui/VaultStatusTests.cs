@@ -2,7 +2,6 @@
 using System.Windows.Threading;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
@@ -13,8 +12,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
 {
    /// <summary>
    /// What the vault shows besides the Alerts menu: the title-bar "add a passkey"
-   /// offer, the per-service "needs attention" dots and filter, and the clipboard
-   /// countdown strip.
+   /// offer, and the per-service "needs attention" dots and filter.
    /// </summary>
    [TestClass]
    [DoNotParallelize]
@@ -101,30 +99,6 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = vm.AttentionOnly.Should().BeFalse();
          vm.RefreshFilters();
          _ = vm.Services.Should().HaveCount(user.Services.Count());
-      }
-
-      [TestMethod]
-      public void ClipboardStrip_CountsDownThenHides()
-      {
-         DateTime now = new(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
-         DateTime? pending = now.AddSeconds(8.5);
-         ClipboardStatusViewModel vm = new(() => pending, () => now);
-         int started = 0;
-         vm.CountdownStarted += (_, _) => started++;
-
-         vm.Refresh();
-         _ = vm.IsActive.Should().BeTrue();
-         _ = vm.Text.Should().Be(Strings.Format(nameof(Strings.Msg_ClipboardClears), 9));
-
-         now = now.AddSeconds(3);
-         vm.Refresh();
-         _ = vm.Text.Should().Be(Strings.Format(nameof(Strings.Msg_ClipboardClears), 6));
-         _ = started.Should().Be(1, "the same copy keeps its countdown");
-
-         pending = null;
-         vm.Refresh();
-         _ = vm.IsActive.Should().BeFalse();
-         vm.Stop();
       }
 
       private sealed class FakeInsufficient(int count) : IInsufficientPasskeysAlert

@@ -538,7 +538,7 @@
          </Grid>
       </GroupBox>
 
-      <!-- Depth bar: where you are in the layers, the paste shortcuts, where the
+      <!-- Depth bar: where you are in the layers, the copy shortcuts, where the
            vault lives. -->
       <Border Grid.Row="2"
               Padding="16,0"
@@ -574,6 +574,7 @@
                           VerticalAlignment="Center"
                           FontSize="12"
                           Foreground="{DynamicResource MutedForegroundBrush}"
+                          Visibility="{Binding ShowHotkeysHint, Converter={StaticResource BooleanToVisibility}}"
                           Text="{loc:Loc Msg_PasteHotkeysShort}"/>
             </StackPanel>
             <TextBlock DockPanel.Dock="Right"

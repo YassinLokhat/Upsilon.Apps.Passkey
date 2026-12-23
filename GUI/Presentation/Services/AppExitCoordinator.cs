@@ -136,13 +136,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// The process ends, by an exit or a system sign-out: closes what is still open
       /// and clears a copy that waits for its auto-clear, then waits for the update,
       /// which it cancels unless the user let it finish. Secrets first: the wait can
-      /// be long, and the system may not let it run to its end.
+      /// be long, and the system may not let it run to its end. A clear refused so far
+      /// is tried one last time at the very end, wait or not.
       /// </summary>
       public static void OnProcessExit(IOfflineLeakFilterJob job)
       {
          ArgumentNullException.ThrowIfNull(job);
 
-         Teardown.RunAll(_endSession, _clearClipboard, () => _waitForUpdate(job));
+         Teardown.RunAll(
+            _endSession,
+            _clearClipboard,
+            () => _waitForUpdate(job),
+            static () => AppServices.Clipboard?.ClearBeforeExit());
       }
 
       /// <summary>The main view closed: an answer or an update that ends later changes nothing.</summary>
@@ -175,9 +180,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          _job.ContinueThroughExit = continues;
          Phase = continues ? AppExitPhase.ContinuingInBackground : AppExitPhase.Exiting;
 
-         // Nothing is awaited from here on: neither a session nor a copy that waits
-         // for its auto-clear outlives the last view. The views go first, so that an
-         // open generator drops the copy it has not made yet.
+         // Nothing is awaited from here on: no session outlives the last view, nor does
+         // a copy that waits for its auto-clear, unless the clipboard refuses the clear.
+         // The views go first, so that an open generator drops the copy it has not made
+         // yet.
          Teardown.RunAll(
             () =>
             {

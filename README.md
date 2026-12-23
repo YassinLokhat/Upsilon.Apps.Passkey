@@ -49,8 +49,9 @@ Core talks to the OS for clipboard only through an injected port
 `ISecretMemoryProtector` (Utils ships `SecretMemoryProtector`). File I/O uses the BCL in Core.
 Opt-in HTTP leak checks and the optional offline HIBP Bloom filter live in Utils
 (`PasswordFactory`, `Utils/LeakFilter/`). The client (WPF) supplies
-the clipboard implementation and its platform ports; dialogs, session, and navigation sit behind the
-shared Presentation `AppServices` locator so ViewModels stay testable without a window.
+its platform ports, the Windows clipboard included; the clipboard service on top of it, dialogs,
+session, and navigation sit behind the shared Presentation `AppServices` locator so ViewModels stay
+testable without a window.
 
 **Security**
 ------------
@@ -1017,6 +1018,8 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 5.  Export JSON or CSV: confirm the **plaintext warning**, then pick the file (no second credentials prompt).
 6.  Delete vault: after the two Yes dialogs, confirm **old** credentials (cancel skips delete).
 7.  Copy an account password; confirm the clipboard clears after the configured timeout.
+    When another program holds the clipboard at that moment, the strip under the
+    password says so, and the clipboard clears within a minute after its release.
 8.  Idle until auto-logout; confirm the session closes and the vault file is released.
     Repeat while the User settings credentials prompt is open, then while the
     Delete prompt is open over User settings: all of them close with the vault

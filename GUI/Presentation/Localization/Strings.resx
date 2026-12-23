@@ -1749,11 +1749,17 @@ This affects all vault users. Disabling the option alone does not delete the fil
   <data name="Msg_ClipboardClears" xml:space="preserve">
     <value>Copied. Clears in {0} s, also from Windows clipboard history.</value>
   </data>
+  <data name="Msg_ClipboardClearsMobile" xml:space="preserve">
+    <value>Copied. Clears in {0} s.</value>
+  </data>
+  <data name="Msg_ClipboardClearBlocked" xml:space="preserve">
+    <value>Still in the clipboard: another program is using it. Trying again…</value>
+  </data>
   <data name="Label_ClearNow" xml:space="preserve">
     <value>Clear now</value>
   </data>
   <data name="Msg_PasteHotkeysShort" xml:space="preserve">
-    <value>Ctrl Shift L paste identifier · Ctrl Shift P paste password</value>
+    <value>Ctrl Shift L copy identifier · Ctrl Shift P copy password</value>
   </data>
   <data name="Label_StoredLocally" xml:space="preserve">
     <value>Stored only on this PC · AES-256-GCM · PBKDF2-SHA512 ×1,000,000</value>

@@ -8,6 +8,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
 {
@@ -44,6 +45,40 @@ namespace UnitTests.Presentation
 
          activity.NeedsReview.Should().BeFalse();
          vm.NeedsReviewString.Should().Be(Strings.Label_Reviewed);
+      }
+
+      [TestMethod]
+      /*
+       * A message can quote identifiers: like them, its copy is cleared after the
+       * vault's delay, and nothing is copied once the vault is closed.
+      */
+      public void Activity_Copy_IsClearedAfterTheVaultsDelay()
+      {
+         const string username = nameof(Activity_Copy_IsClearedAfterTheVaultsDelay);
+         ViewModelTestServices.Install();
+         UnitTestsHelper.ClearTestEnvironment(username);
+         try
+         {
+            IDatabase database = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), username);
+            database.User!.Settings.CleaningClipboardTimeout = 17;
+            AppServices.Session.StartSession(database);
+            ActivityViewModel vm = new(new FakeActivity(DateTime.Now, "id", ActivityEventType.DatabaseOpened, needsReview: false));
+
+            vm.CopyCommand.Execute(null);
+
+            ViewModelTestServices.Clipboard.Texts.Should().Equal(vm.Message);
+            ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(17));
+
+            AppServices.Session.EndSession();
+            vm.CopyCommand.Execute(null);
+
+            ViewModelTestServices.Clipboard.Texts.Should().ContainSingle();
+         }
+         finally
+         {
+            ViewModelTestServices.Reset();
+            UnitTestsHelper.ClearTestEnvironment(username);
+         }
       }
 
       [TestMethod]

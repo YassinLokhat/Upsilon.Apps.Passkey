@@ -284,6 +284,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Msg_ChangeMany => Get(nameof(Msg_ChangeMany));
       public static string Msg_ChangeOne => Get(nameof(Msg_ChangeOne));
       public static string Msg_ClipboardClears => Get(nameof(Msg_ClipboardClears));
+      public static string Msg_ClipboardClearsMobile => Get(nameof(Msg_ClipboardClearsMobile));
+      public static string Msg_ClipboardClearBlocked => Get(nameof(Msg_ClipboardClearBlocked));
       public static string Msg_PasteHotkeysShort => Get(nameof(Msg_PasteHotkeysShort));
       public static string Msg_PlaceholderIdentifier => Get(nameof(Msg_PlaceholderIdentifier));
       public static string Msg_PlaceholderNotes => Get(nameof(Msg_PlaceholderNotes));

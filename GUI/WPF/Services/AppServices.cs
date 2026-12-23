@@ -1,7 +1,7 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
-using Upsilon.Apps.Passkey.GUI.WPF.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.Utils;
 using SharedServices = Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices;
@@ -80,7 +80,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
 
       public static IClipboardService Clipboard
       {
-         get => SharedServices.Clipboard ??= new ClipboardManager();
+         get => SharedServices.Clipboard ??= new ClipboardService(new WpfClipboardPlatform());
          set => SharedServices.Clipboard = value;
       }
 
@@ -110,7 +110,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          Cryptography = new CryptographyCenter();
          Serialization = new JsonSerializationCenter();
          PasswordFactory = new PasswordFactory(AppInfo.AppSettings.LeakFilterConfig);
-         Clipboard = new ClipboardManager();
+         Clipboard = new ClipboardService(new WpfClipboardPlatform());
          SecretProtector = new SecretMemoryProtector();
          OfflineLeakFilterUpdate = new OfflineLeakFilterUpdateService();
       }

@@ -294,13 +294,22 @@ namespace UnitTests.Presentation.Fakes
    {
       public event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;
 
+      /// <summary>Never raised: nothing copied here waits for a clear.</summary>
+      public event EventHandler? PendingClearChanged
+      {
+         add { }
+         remove { }
+      }
+
+      public PendingClipboardClear? PendingClear => null;
+
       public List<string> Texts { get; } = [];
 
       public string? LastText => Texts.LastOrDefault();
 
       /// <summary>
       /// Auto-clear delay of the last copy: <see langword="null"/> when it is
-      /// never cleared (a delay of 0 seconds or less, as in the WPF clipboard).
+      /// never cleared (a delay of 0 seconds or less, as in the real service).
       /// </summary>
       public TimeSpan? LastAutoClearAfter { get; private set; }
 
@@ -329,5 +338,7 @@ namespace UnitTests.Presentation.Fakes
          ClearCount++;
          Clearing?.Invoke();
       }
+
+      public void ClearBeforeExit() => ClearIfStillOwned();
    }
 }

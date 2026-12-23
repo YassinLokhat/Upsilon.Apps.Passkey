@@ -29,13 +29,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
       public string NeedsReviewString => NeedsReview ? Strings.Label_NeedsReview : Strings.Label_Reviewed;
 
       public ICommand GoToCommand { get; }
+
+      /// <summary>
+      /// Copies <see cref="Message"/>, cleared after the vault's clipboard delay: it can
+      /// quote identifiers.
+      /// </summary>
       public ICommand CopyCommand { get; }
 
       public ActivityViewModel(IActivity activity)
       {
          Activity = activity;
          GoToCommand = new RelayCommand(() => AppServices.Navigation.RequestItem(Activity.ItemId));
-         CopyCommand = new RelayCommand(() => AppServices.Clipboard?.SetText(Message));
+         CopyCommand = new RelayCommand(() => ClipboardPolicy.Copy(Message));
       }
 
       public bool MeetsConditions(DateTime fromDateFilter, DateTime toDateFilter, ActivityEventType eventType, string searchCriteria, bool needsReview)

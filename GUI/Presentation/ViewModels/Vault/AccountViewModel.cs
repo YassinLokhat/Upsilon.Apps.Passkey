@@ -30,7 +30,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          MoveIdentifierUpCommand = new RelayCommand(_moveIdentifierUp);
          MoveIdentifierDownCommand = new RelayCommand(_moveIdentifierDown);
          DeleteIdentifierCommand = new RelayCommand(_deleteIdentifier);
-         CopyIdentifierCommand = new RelayCommand(_copyIdentifier);
+         CopyIdentifierCommand = new RelayCommand(() => ClipboardPolicy.Copy(SelectedIdentifier?.Identifier));
          ShowQrCodeIdentifierCommand = new AsyncRelayCommand(() => ClipboardPolicy.ShowQrCodeAsync(SelectedIdentifier?.Identifier));
          CopyPasswordCommand = new RelayCommand(_copyPassword);
          ShowQrCodePasswordCommand = new AsyncRelayCommand(_showQrCodePasswordAsync);
@@ -662,16 +662,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
                ? null
                : Identifiers[index < Identifiers.Count ? index : Identifiers.Count - 1];
          }
-      }
-
-      private void _copyIdentifier()
-      {
-         if (SelectedIdentifier is null)
-         {
-            return;
-         }
-
-         AppServices.Clipboard?.SetText(SelectedIdentifier.Identifier, ClipboardPolicy.AutoClearAfter);
       }
 
       private void _copyPassword()

@@ -114,10 +114,12 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public void HostCapabilities_PresetsDifferOnOfflineFilter()
+      public void HostCapabilities_PresetsDifferOnOfflineFilterAndClipboardHistory()
       {
          HostCapabilities.Desktop.SupportsOfflineLeakFilter.Should().BeTrue();
          HostCapabilities.Mobile.SupportsOfflineLeakFilter.Should().BeFalse();
+         HostCapabilities.Desktop.SupportsClipboardHistoryScrub.Should().BeTrue();
+         HostCapabilities.Mobile.SupportsClipboardHistoryScrub.Should().BeFalse();
          AppServices.Capabilities.Should().Be(HostCapabilities.Desktop);
       }
    }
