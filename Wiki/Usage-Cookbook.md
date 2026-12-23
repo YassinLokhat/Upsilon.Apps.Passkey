@@ -171,7 +171,7 @@ database.ClipboardManager.SetText(
    autoClearAfter: user.Settings.CleaningClipboardTimeout);
 ```
 
-`SetText` only clears later if the clipboard still holds that same text, so an unrelated copy the user made afterwards is left alone. The copy shortcuts of the WPF client (`Ctrl+Shift+L` / `Ctrl+Shift+P`, and `Ctrl+C` / `Ctrl+X` in its fields) go through this same path; they copy only and do not paste. `Ctrl+Shift+P`, like the password's Copy button, first commits an edit in progress, then copies the stored password.
+`SetText` only clears later if the clipboard still holds that same text, so an unrelated copy the user made afterwards is left alone. The copy shortcuts of the WPF client (`Ctrl+Shift+L` / `Ctrl+Shift+P`, and `Ctrl+C` / `Ctrl+X` in its fields and lists) go through this same path; none of them pastes. `Ctrl+Shift+P`, like the password's Copy button, first commits an edit in progress, then copies the stored password.
 
 ## Check whether a candidate is leaked
 

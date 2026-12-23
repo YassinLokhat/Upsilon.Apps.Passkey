@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
@@ -14,13 +15,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
    /// clipboard history and the cloud clipboard.
    /// <para>
    /// The handlers run before WPF's, for the keyboard (Ctrl+C, Ctrl+X, Ctrl+Insert,
-   /// Shift+Delete) and for the field's menu. <see cref="TextBoxBase.Copy"/> and
-   /// <see cref="TextBoxBase.Cut"/>, called from code, do not go through a command: do
+   /// Shift+Delete) and for the field's menu. The Copy and Cut keys that some keyboards
+   /// have come through each window (<see cref="AddKeys"/>). <see cref="TextBoxBase.Copy"/>
+   /// and <see cref="TextBoxBase.Cut"/>, called from code, do not go through a command: do
    /// not use them. A password box copies nothing.
    /// </para>
    /// </summary>
    internal static class SelectionCopy
    {
+      private const int WM_APPCOMMAND = 0x0319;
+      private const int APPCOMMAND_COPY = 36;
+      private const int APPCOMMAND_CUT = 37;
+
       private static int _installed;
 
       /// <summary>Covers every text box and grid of the app. Calling it again changes nothing.</summary>
@@ -37,6 +43,44 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
                CommandManager.PreviewExecutedEvent,
                new ExecutedRoutedEventHandler(_onDataGridCommand));
          }
+      }
+
+      /// <summary>
+      /// Covers the Copy and Cut keys that some keyboards have, in <paramref name="window"/>.
+      /// They come as a window message, for which WPF runs its own commands without the
+      /// event that the other handlers wait for. Call on SourceInitialized.
+      /// </summary>
+      public static void AddKeys(Window window)
+      {
+         if (PresentationSource.FromVisual(window) is HwndSource source)
+         {
+            source.AddHook(_onWindowMessage);
+         }
+      }
+
+      /// <summary>
+      /// Runs the command of a Copy or Cut key on <paramref name="focused"/>, as its
+      /// shortcut does. <see langword="false"/> for any other key.
+      /// </summary>
+      internal static bool TryRunKey(IntPtr lParam, IInputElement? focused)
+      {
+         // The key is in the high word, below four bits that name the device.
+         RoutedUICommand? command = ((lParam.ToInt64() >> 16) & 0x0FFF) switch
+         {
+            APPCOMMAND_COPY => ApplicationCommands.Copy,
+            APPCOMMAND_CUT => ApplicationCommands.Cut,
+            _ => null,
+         };
+
+         command?.Execute(null, focused);
+         return command is not null;
+      }
+
+      private static IntPtr _onWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+      {
+         // Handled even when nothing is copied: WPF would run its own command.
+         handled = msg == WM_APPCOMMAND && TryRunKey(lParam, Keyboard.FocusedElement);
+         return handled ? 1 : 0;
       }
 
       private static void _onTextBoxCommand(object sender, ExecutedRoutedEventArgs e)

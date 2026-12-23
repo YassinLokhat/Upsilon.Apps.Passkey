@@ -161,10 +161,52 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
          _ = GuiTestServices.Clipboard.Texts.Should().BeEmpty();
       }
 
+      [TestMethod]
+      [DataRow(36, "my secret", DisplayName = "Copy")]
+      [DataRow(37, "my ", DisplayName = "Cut")]
+      [DataRow(0x8000 + 37, "my ", DisplayName = "Cut, from a mouse")]
+      /*
+       * The Copy and Cut keys that some keyboards have: WPF would run its own command for
+       * them, without the event that the handlers wait for.
+      */
+      public void DedicatedKey_ActsAsItsShortcut(int key, string left)
+      {
+         TextBox box = _box();
+         Func<int> wpfCommands = _countWpfCommands(box);
+
+         _ = SelectionCopy.TryRunKey(new IntPtr(key << 16), box).Should().BeTrue();
+
+         _ = GuiTestServices.Clipboard.Texts.Should().Equal("secret");
+         _ = box.Text.Should().Be(left);
+         _ = wpfCommands().Should().Be(0);
+      }
+
+      [TestMethod]
+      /*
+       * The other keys of that kind, Paste here, go on to WPF. A Copy key does not, even
+       * when nothing has the focus.
+      */
+      public void OtherKeys_ReachWpf()
+      {
+         TextBox box = _box();
+
+         _ = SelectionCopy.TryRunKey(new IntPtr(38 << 16), box).Should().BeFalse();
+         _ = SelectionCopy.TryRunKey(new IntPtr(36 << 16), focused: null).Should().BeTrue();
+
+         _ = GuiTestServices.Clipboard.Texts.Should().BeEmpty();
+         _ = box.Text.Should().Be("my secret");
+      }
+
       /// <summary>A box that holds "my secret", with "secret" selected.</summary>
       private static TextBox _box()
       {
          TextBox box = new() { Text = "my secret" };
+
+         // WPF records an undo only in a box that has its template, as on screen.
+         box.BeginInit();
+         box.EndInit();
+         _ = box.ApplyTemplate();
+
          box.Select(3, 6);
          return box;
       }
