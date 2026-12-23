@@ -10,6 +10,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// </summary>
    internal sealed class DesktopAppPaths : IAppPaths
    {
+      /// <summary>
+      /// Folders of this process and user. Set <see cref="AppServices.Log"/> first: a
+      /// program folder that is not writable is logged.
+      /// </summary>
       public DesktopAppPaths()
          : this(
             Path.GetDirectoryName(Environment.ProcessPath),

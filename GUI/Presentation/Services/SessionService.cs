@@ -520,7 +520,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             issues |= HostSecurityIssue.IdleLoginDisabled;
          }
 
-         // A running build or update detaches the filter: it is not missing then.
+         // No alert while a build or an update runs: the filter is detached, or not
+         // built yet.
          if (AppServices.Capabilities.SupportsOfflineLeakFilter
             && !AppServices.PasswordFactory.HasLocalFilter
             && !AppServices.OfflineLeakFilterUpdate.IsBusy)

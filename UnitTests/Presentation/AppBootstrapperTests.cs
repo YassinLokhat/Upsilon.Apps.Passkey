@@ -121,10 +121,10 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * A filter older than the config allows is updated from the start. This one stops
-       * at once: an update needs the file that goes with the filter, missing here.
+       * A filter older than the config allows is due for an update from the start. This
+       * one goes no further: an update needs the file that goes with it, missing here.
       */
-      public void Case06_OldOfflineFilter_IsUpdated()
+      public void Case06_OldOfflineFilter_IsCheckedForAnUpdate()
       {
          File.WriteAllBytes(_filterPath, new byte[64]);
          File.SetLastWriteTimeUtc(_filterPath, DateTime.UtcNow.AddDays(-30));

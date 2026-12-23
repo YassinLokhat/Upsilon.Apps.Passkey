@@ -865,8 +865,8 @@ When HIBP and XposedOrNot are both unreachable, Passkey can fall back to a
 local Bloom filter built from the HIBP NTLM corpus:
 
 *   File: `<exe>/pwned-ntlm.pkbf` (size depends on quality: ~2.4 GiB Balanced,
-    ~3.5 GiB Strict, ~4.7 GiB Paranoid) — path fixed in the WPF host (not stored
-    in `config.json`); in `%LocalAppData%\Passkey` when the program's folder is
+    ~3.5 GiB Strict, ~4.7 GiB Paranoid) — path fixed in code (not stored in
+    `config.json`); in `%LocalAppData%\Passkey` when the program's folder is
     not writable
 *   Sidecar: `<filter>.pkbf.ranges` (~32 MiB), one fixed-width record per hash-range prefix holding the `ETag` already folded into the filter
 *   Config in `config.json`: `LocalLeakDatabaseEnabled`,
@@ -960,7 +960,7 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     still auto-clears). Like the password's **Copy** and QR buttons,
     Ctrl+Shift+P first commits an edit in progress in the password box.
 *   **Offline leak database**: App Settings can build / update / enable / delete
-    the local `.pkbf` Bloom filter next to the executable, and schedule
+    the local `.pkbf` Bloom filter, and schedule
     auto-refresh of an existing file at startup
     (`LocalLeakDatabaseAutoUpdateFrequency` days; see Offline leak database above).
     Closing while a build/update is running prompts Yes / No / Cancel (finish

@@ -593,7 +593,7 @@ These are conscious trade-offs, documented for transparency:
   zero inserted hashes is refused. Residual risk of a convincing forged
   non-empty "clean" answer remains accepted for this local-only tool (no
   certificate pinning).
-- **Unsigned offline Bloom (`.pkbf`)**: the filter file beside the executable
+- **Unsigned offline Bloom (`.pkbf`)**: the filter file
   has no cryptographic authenticity (format checks only). Whoever can replace
   it on disk can induce false negatives (Bloom miss ⇒ not leaked). That
   overlaps host compromise / local write access, which is out of scope for vault
