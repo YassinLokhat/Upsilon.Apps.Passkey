@@ -131,7 +131,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
          return removed;
       }
 
+      // A text ends at its first NUL on the clipboard: what follows is never read back.
       private byte[] _digest(string text)
-         => HMACSHA256.HashData(_digestKey, MemoryMarshal.AsBytes(text.AsSpan()));
+      {
+         int end = text.IndexOf('\0', StringComparison.Ordinal);
+         return HMACSHA256.HashData(_digestKey, MemoryMarshal.AsBytes(text.AsSpan(0, end < 0 ? text.Length : end)));
+      }
    }
 }
