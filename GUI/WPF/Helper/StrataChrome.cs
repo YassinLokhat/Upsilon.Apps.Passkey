@@ -92,8 +92,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       public static string VersionLabel { get; } = $"v{_assemblyName.Version?.ToString(3) ?? "0.0.0"}";
 
       /// <summary>
-      /// Prefix of every main window title (<see cref="AppInfo.Title"/> without forcing
-      /// its config-file load): the title bar draws it as "PASSKEY vX.Y.Z" instead.
+      /// Prefix of every main window title (<see cref="Presentation.Ports.IAppInfo.Title"/>):
+      /// the title bar draws it as "PASSKEY vX.Y.Z" instead.
       /// </summary>
       internal static string TitlePrefix { get; } = $"{_assemblyName.Name} {VersionLabel}";
 

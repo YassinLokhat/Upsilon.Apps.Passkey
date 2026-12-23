@@ -6,7 +6,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 {
    /// <summary>
    /// Composition root locator shared by hosts. Hosts assign platform ports at
-   /// startup; tests replace properties then call <see cref="Reset"/>.
+   /// startup, then call <see cref="AppBootstrapper.Start"/>; tests replace
+   /// properties then call <see cref="Reset"/>.
    /// </summary>
    internal static class AppServices
    {

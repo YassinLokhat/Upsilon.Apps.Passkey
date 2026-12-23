@@ -1,7 +1,6 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
-using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.Utils;
 using SharedServices = Upsilon.Apps.Passkey.GUI.Presentation.Services.AppServices;
@@ -69,9 +68,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          set => SharedServices.Serialization = value;
       }
 
-      // Created parameterless by the shared locator: AppInfo.AppSettings is still
-      // the default instance at that point (config deserialize triggers it).
-      // AppInfo attaches the real .pkbf after config.json is loaded.
+      // Created by the shared locator without its .pkbf: AppBootstrapper attaches it
+      // once config.json is loaded.
       public static IPasswordFactory PasswordFactory
       {
          get => SharedServices.PasswordFactory;
@@ -91,28 +89,19 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       }
 
       /// <summary>
-      /// Shared offline leak-filter build/update runner (manual settings + startup auto-update).
-      /// </summary>
-      public static OfflineLeakFilterUpdateService OfflineLeakFilterUpdate
-      {
-         get => SharedServices.OfflineLeakFilterUpdate;
-         set => SharedServices.OfflineLeakFilterUpdate = value;
-      }
-
-      /// <summary>
       /// Restores production defaults. Intended for unit-test cleanup only.
       /// </summary>
       internal static void Reset()
       {
          Dialogs = new DialogService();
-         Session = new SessionService(() => OfflineLeakFilterUpdate.IsBusy);
+         Session = new SessionService();
          Navigation = new NavigationService();
          Cryptography = new CryptographyCenter();
          Serialization = new JsonSerializationCenter();
-         PasswordFactory = new PasswordFactory(AppInfo.AppSettings.LeakFilterConfig);
+         PasswordFactory = new PasswordFactory();
          Clipboard = new ClipboardService(new WpfClipboardPlatform());
          SecretProtector = new SecretMemoryProtector();
-         OfflineLeakFilterUpdate = new OfflineLeakFilterUpdateService();
+         SharedServices.OfflineLeakFilterUpdate = new OfflineLeakFilterUpdateService();
       }
 
       private static IWindowDialogService _shareDialogs(IWindowDialogService dialogs)

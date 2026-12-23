@@ -46,7 +46,7 @@ Yes. Build `Upsilon.Apps.Passkey.Linux.slnx` (Interfaces + Utils + Core + Presen
 
 ## Where is my vault file in the WPF app?
 
-New users are created under **App Settings → Default database directory** (default `<exe>/raw`), as `{GetHash(username)}.pku`. You can decline that folder and pick another path in the save dialog. `GetHash` is fast SHA-512, Base64 with `/` replaced by `-`.
+New users are created under **App Settings → Default database directory** (default `<exe>/raw`, or `%LocalAppData%\Passkey\raw` when the program's folder is not writable), as `{GetHash(username)}.pku`. You can decline that folder and pick another path in the save dialog. `GetHash` is fast SHA-512, Base64 with `/` replaced by `-`.
 
 Opening by username alone (empty path, type username then Enter) resolves `{DefaultDatabaseDirectory}/{GetHash(username)}.pku` (same folder as new users). Prefer `Ctrl+O` or a command-line `.pku` path when the vault is elsewhere. Logs: `%LocalAppData%\Passkey\logs`.
 

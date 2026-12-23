@@ -866,7 +866,8 @@ local Bloom filter built from the HIBP NTLM corpus:
 
 *   File: `<exe>/pwned-ntlm.pkbf` (size depends on quality: ~2.4 GiB Balanced,
     ~3.5 GiB Strict, ~4.7 GiB Paranoid) — path fixed in the WPF host (not stored
-    in `config.json`)
+    in `config.json`); in `%LocalAppData%\Passkey` when the program's folder is
+    not writable
 *   Sidecar: `<filter>.pkbf.ranges` (~32 MiB), one fixed-width record per hash-range prefix holding the `ETag` already folded into the filter
 *   Config in `config.json`: `LocalLeakDatabaseEnabled`,
     `LocalLeakDatabaseQuality` (`Balanced` / `Strict` / `Paranoid`; default
@@ -930,7 +931,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 *   **Localization**: English + French, picked per vault in User settings; `System` follows the OS UI language when a satellite ships, otherwise English. With no vault open (login screen) the client uses `System`. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
 *   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). Success and failure dialogs are generic; the localized reason appears in the Activities grid.
 *   **Vault files**: new users go under **App Settings → Default database directory**
-    (`DefaultDatabaseDirectory`, default `<exe>/raw`) as `{GetHash(username)}.pku`,
+    (`DefaultDatabaseDirectory`, default `<exe>/raw`, or `%LocalAppData%\Passkey\raw`
+    when the program's folder is not writable) as `{GetHash(username)}.pku`,
     or another path chosen in the save dialog. Opening by username alone resolves
     the same `{DefaultDatabaseDirectory}/{hash}.pku` — prefer `Ctrl+O` or a
     command-line path when the vault is elsewhere.

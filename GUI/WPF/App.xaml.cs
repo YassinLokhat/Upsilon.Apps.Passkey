@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Threading;
-using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
@@ -27,31 +26,23 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          // Touch so CA1812 sees BAML-created types as used (factories are never invoked).
          _ = XamlBamlCreatedTypeAnchors.Factories.Length;
 
-         AppServices.Info = new WpfAppInfo();
+         AppServices.Info = new AssemblyAppInfo(typeof(App).Assembly);
          AppServices.Log = new WpfAppLog();
          AppServices.Ui = new WpfUiDispatcher();
          AppServices.Timers = new WpfUiTimerFactory();
-         AppServices.Paths = new WpfAppPaths();
+         AppServices.Paths = new DesktopAppPaths();
          AppServices.Launcher = new WpfLauncher();
          AppServices.VaultSources = new PathVaultSourceFactory();
          AppServices.Theme = new WpfThemePlatform();
-         AppServices.Session = new SessionService(() => WpfAppServices.OfflineLeakFilterUpdate.IsBusy);
          AppServices.Clipboard = new ClipboardService(new WpfClipboardPlatform());
 
          // Publishes the WPF DialogService as the shared one: without it the login
          // commands (Open, New user, App settings, Generate) and the autosave
          // prompt find no dialog service and silently do nothing.
          WpfAppServices.Install();
-
-         _ = AppInfo.ConfigFile;
          LanguageAwareNotify.Install();
-         // No vault open yet: Windows' language (English when it is not shipped)
-         // and theme, with the default accent. A vault's own replace them on login.
-         _ = LocalizationService.Apply(LocalizationService.SystemCode);
-         _ = ThemeService.Apply(ThemeService.SystemCode, AccentPreferences.DefaultCode);
 
-         // Refresh an existing .pkbf only — never a first full build (too heavy).
-         WpfAppServices.OfflineLeakFilterUpdate.TryStartAutoUpdate();
+         AppBootstrapper.Start();
 
          // Animations off in Windows: zero every motion duration up front.
          Motion.Initialize(this);

@@ -55,7 +55,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          this.PostLoadSetup();
          _focusCredential();
 
-         if (AppInfo.TryConsumeConfigLoadError())
+         if (AppBootstrapper.TryConsumeConfigLoadError())
          {
             AppServices.Dialogs.Warn(Strings.Msg_ConfigFileError, Strings.Title_ConfigFileError);
          }
