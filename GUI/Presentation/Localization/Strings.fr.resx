@@ -1749,11 +1749,17 @@ Cela concerne tous les utilisateurs du coffre. Désactiver l'option ne supprime 
   <data name="Msg_ClipboardClears" xml:space="preserve">
     <value>Copié. Effacé dans {0} s, aussi de l'historique du presse-papiers Windows.</value>
   </data>
+  <data name="Msg_ClipboardClearsMobile" xml:space="preserve">
+    <value>Copié. Effacé dans {0} s.</value>
+  </data>
+  <data name="Msg_ClipboardClearBlocked" xml:space="preserve">
+    <value>Toujours dans le presse-papiers : un autre programme l'utilise. Nouvel essai…</value>
+  </data>
   <data name="Label_ClearNow" xml:space="preserve">
     <value>Effacer maintenant</value>
   </data>
   <data name="Msg_PasteHotkeysShort" xml:space="preserve">
-    <value>Ctrl Shift L coller l'identifiant · Ctrl Shift P coller le mot de passe</value>
+    <value>Ctrl Shift L copier l'identifiant · Ctrl Shift P copier le mot de passe</value>
   </data>
   <data name="Label_StoredLocally" xml:space="preserve">
     <value>Stocké uniquement sur ce PC · AES-256-GCM · PBKDF2-SHA512 ×1 000 000</value>

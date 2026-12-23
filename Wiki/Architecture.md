@@ -9,8 +9,8 @@ Upsilon.Apps.Passkey is four layers and three solution files. The only **OS-spec
 | `Interfaces/` | Public contracts (`IDatabase`, `IUser`, `IIdentifier` / `Identifier`, crypto, serialization, clipboard, `IProtectedSecret`, `ISecretMemoryProtector`, `PlaintextSecret`). |
 | `Utils/` | Default implementations: `CryptographyCenter`, `JsonSerializationCenter`, `PasswordFactory`, `SecretMemoryProtector` / `ProtectedSecret`, and `LeakFilter/` (`.pkbf` Bloom file, builder, config). **Zero NuGet packages** (BCL only). |
 | `Core/` | Vault implementation: onion encryption, `.pku` I/O, alerts, import/export. **Zero NuGet packages** (BCL only). Depends on Interfaces only. Vault-internal helpers stay under `Core/Utils/` (`QrCode`, file lock, activity, import/export). |
-| `GUI/Presentation/` | Shared ports / ViewModels (`net10.0`, zero NuGet) host-agnostic. |
-| `GUI/WPF/` | Windows desktop client (MVVM + a small `AppServices` locator). Composes Utils defaults and supplies `IClipboardManager`. |
+| `GUI/Presentation/` | Shared ports / ViewModels (`net10.0`, zero NuGet) host-agnostic. Its `ClipboardService` is the clients' `IClipboardManager`, over the host's `IClipboardPlatform`. |
+| `GUI/WPF/` | Windows desktop client (MVVM + a small `AppServices` locator). Composes Utils defaults and supplies the Windows clipboard (`IClipboardPlatform`). |
 | `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (an empty host for now). Shares `GUI/Presentation` with WPF. |
 | `UnitTests/Multiplateform/` | OS-independent Core/Utils tests (`net10.0`). |
 | `UnitTests/Presentation/` | Presentation ports, services and shared ViewModels (`net10.0`). |
@@ -22,7 +22,7 @@ Upsilon.Apps.Passkey is four layers and three solution files. The only **OS-spec
 | `Upsilon.Apps.Passkey.Linux.slnx` | Interfaces, Utils, Core, Presentation, Multiplateform + Presentation tests |
 | `Upsilon.Apps.Passkey.MAUI.slnx` | Interfaces, Utils, Core, Presentation, MAUI host (needs the MAUI workloads) |
 
-The WPF app supplies `IClipboardManager` and `ISecretMemoryProtector`, and hosts dialogs, session, and navigation behind `AppServices` so ViewModels stay unit-testable without a window.
+The WPF app gives Core the shared `ClipboardService` (over its own `IClipboardPlatform`) as `IClipboardManager`, and `ISecretMemoryProtector`; it hosts dialogs, session, and navigation behind `AppServices` so ViewModels stay unit-testable without a window.
 
 ## Domain graph
 

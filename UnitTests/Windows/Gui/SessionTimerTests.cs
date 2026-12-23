@@ -1,7 +1,6 @@
 ﻿using FluentAssertions;
 using System.Reflection;
 using System.Windows.Threading;
-using Upsilon.Apps.Passkey.GUI.WPF.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Models;

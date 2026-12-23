@@ -480,6 +480,33 @@ namespace UnitTests.Presentation
          _ = withoutDispatcher.Should().Throw<InvalidOperationException>();
       }
 
+      [TestMethod]
+      /*
+       * Another program holds the clipboard as the process ends. The end of the session
+       * and the exit ask for a clear, which costs one try, and the exit asks once more
+       * after the wait for the update: the copy does not outlive the app.
+      */
+      public void Case19_ProcessExit_ClearsTheClipboardAgainAfterTheWait()
+      {
+         FakeClipboardPlatform platform = new();
+         ManualTimeProvider time = new();
+         ClipboardService clipboard = new(platform, time);
+         AppServices.Clipboard = clipboard;
+         _ = _startSession();
+         clipboard.SetText("secret", TimeSpan.FromSeconds(30));
+         platform.IsHeld = true;
+         _job.Waiting = () =>
+         {
+            _ = platform.ClearCount.Should().Be(1);
+            platform.IsHeld = false;
+            time.Advance(TimeSpan.FromSeconds(2));
+         };
+
+         AppExitCoordinator.OnProcessExit(_job);
+
+         _ = platform.Content.Should().BeNull();
+      }
+
       private async Task _openVaultHalfwayAsync()
       {
          UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), TEST_USERNAME).Close();

@@ -297,5 +297,37 @@ namespace UnitTests.Presentation
          _ = AppServices.Session.User.Should().BeNull();
          _ = ViewModelTestServices.Dialogs.ShownRequests.Should().Equal(new ShowQrCodeRequest("stored", 4000));
       }
+
+      [TestMethod]
+      /*
+       * Like the password's (Case07), Copy and QR of an identifier and of an old
+       * password work while the vault is open and do nothing once it is closed.
+      */
+      public async Task Case10_AfterTheSessionEnded_IdentifierAndOldPassword_DoNothing()
+      {
+         IAccount account = _database!.User!.AddService("Ended").AddAccount("A", UnitTestsHelper.Ids("a@test"), "old");
+         account.Password = "new";
+         using AccountViewModel vm = new(account);
+         vm.LoadIdentifiers();
+         vm.SelectedIdentifier = vm.Identifiers[0];
+         PasswordViewModel old = vm.Passwords.Single(p => p.Password == "old");
+
+         await copyAndShowAsync();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().Equal("a@test", "old");
+         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().HaveCount(2);
+
+         AppServices.Session.EndSession();
+         await copyAndShowAsync();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().HaveCount(2);
+         _ = ViewModelTestServices.Dialogs.ShownRequests.Should().HaveCount(2);
+
+         async Task copyAndShowAsync()
+         {
+            vm.CopyIdentifierCommand.Execute(null);
+            await ((AsyncRelayCommand)vm.ShowQrCodeIdentifierCommand).ExecuteAsync(null);
+            old.CopyCommand.Execute(null);
+            old.ShowQrCodeCommand.Execute(null);
+         }
+      }
    }
 }

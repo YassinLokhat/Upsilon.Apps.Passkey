@@ -22,8 +22,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       {
          UpdateDate = updateDate;
          Password = password;
-         CopyCommand = new RelayCommand(() =>
-            AppServices.Clipboard?.SetText(Password, ClipboardPolicy.AutoClearAfter));
+         CopyCommand = new RelayCommand(() => ClipboardPolicy.Copy(Password));
          ShowQrCodeCommand = new RelayCommand(() =>
             _ = ClipboardPolicy.ShowQrCodeAsync(Password));
       }

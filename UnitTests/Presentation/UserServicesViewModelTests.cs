@@ -5,6 +5,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
@@ -551,6 +552,17 @@ namespace UnitTests.Presentation
          await vm.WarnIfNoAlertsToNotifyAsync();
 
          _ = ViewModelTestServices.Dialogs.Warnings.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      public void Case25_ShowHotkeysHint_OnlyWhereKeyboardShortcutsExist()
+      {
+         using UserServicesViewModel desktop = new("Test");
+         _ = desktop.ShowHotkeysHint.Should().BeTrue();
+
+         AppServices.Capabilities = HostCapabilities.Mobile;
+         using UserServicesViewModel mobile = new("Test");
+         _ = mobile.ShowHotkeysHint.Should().BeFalse();
       }
 
       private sealed class FakeAccountsAlert(params IAccount[] accounts) : IAccountsAlert

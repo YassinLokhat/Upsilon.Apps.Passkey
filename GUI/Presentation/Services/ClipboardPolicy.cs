@@ -2,27 +2,38 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 {
-   /// <summary>User-setting driven delays for secrets shown or copied from vault editors.</summary>
+   /// <summary>
+   /// Copies and shows the secrets of the open vault, for the delays of its settings.
+   /// Does nothing once the vault is closed: without its settings, a copy would never
+   /// be cleared and a QR code would stay until closed.
+   /// </summary>
    internal static class ClipboardPolicy
    {
-      /// <summary>Clipboard auto-clear delay in seconds from the user settings; 0 disables it.</summary>
-      public static int AutoClearAfter
-         => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
+      /// <summary>
+      /// Copies <paramref name="secret"/>, cleared after the vault's clipboard delay (0
+      /// keeps it). An empty secret is not copied.
+      /// </summary>
+      public static void Copy(string? secret)
+      {
+         if (!string.IsNullOrEmpty(secret) && AppServices.Session.User is { } user)
+         {
+            AppServices.Clipboard?.SetText(secret, user.Settings.CleaningClipboardTimeout);
+         }
+      }
 
-      /// <summary>QR display delay in milliseconds from the user settings; 0 keeps it until closed.</summary>
-      public static int ShowSecretDelay
-         => AppServices.Session.User?.Settings.ShowPasswordDelay ?? 0;
-
-      /// <summary>Shows <paramref name="secret"/> as a QR code through the host dialogs.</summary>
+      /// <summary>
+      /// Shows <paramref name="secret"/> as a QR code through the host dialogs, for the
+      /// vault's display delay. An empty secret shows nothing.
+      /// </summary>
       public static Task ShowQrCodeAsync(string? secret)
-         => string.IsNullOrEmpty(secret)
-            ? Task.CompletedTask
-            : ShowQrCodeAsync(secret, ShowSecretDelay);
+         => !string.IsNullOrEmpty(secret) && AppServices.Session.User is { } user
+            ? ShowQrCodeAsync(secret, user.Settings.ShowPasswordDelay)
+            : Task.CompletedTask;
 
       /// <summary>
       /// Shows <paramref name="secret"/> as a QR code through the host dialogs, for
-      /// <paramref name="delay"/> milliseconds (0 keeps it until closed). An empty
-      /// secret shows nothing.
+      /// <paramref name="delay"/> milliseconds (0 keeps it until closed), which the
+      /// caller read while the vault was open. An empty secret shows nothing.
       /// </summary>
       public static async Task ShowQrCodeAsync(string? secret, int delay)
       {

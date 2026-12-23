@@ -3,10 +3,9 @@ using Upsilon.Apps.Passkey.Interfaces.Utils;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 {
    /// <summary>
-   /// Host clipboard façade. Extends Core's <see cref="IClipboardManager"/> with
-   /// platform-specific clear-if-owned behaviour. Implementations must mark
-   /// copied values as sensitive where the platform allows it, and must be
-   /// callable from any thread.
+   /// The app's clipboard. Extends Core's <see cref="IClipboardManager"/> with the
+   /// clear a copy waits for. Copied values are marked as sensitive where the
+   /// platform allows it. Callable from any thread.
    /// </summary>
    internal interface IClipboardService : IClipboardManager
    {
@@ -17,9 +16,31 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </summary>
       event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;
 
-      /// <summary>Clear the clipboard when it still holds the last secret we wrote.</summary>
+      /// <summary>
+      /// The copy that waits for its auto-clear, or <see langword="null"/> when none
+      /// does. Drives the "Clears in N s" strip.
+      /// </summary>
+      PendingClipboardClear? PendingClear { get; }
+
+      /// <summary>Raised on the UI thread when <see cref="PendingClear"/> changes.</summary>
+      event EventHandler? PendingClearChanged;
+
+      /// <summary>
+      /// Clears the copy that waits for its auto-clear now, if the clipboard still
+      /// holds it. Tries once: when the system refuses, the copy goes on waiting and
+      /// the clear is tried again on its own. Does nothing right after such a refusal,
+      /// so that asking several times in a row costs one try.
+      /// </summary>
       void ClearIfStillOwned();
    }
+
+   /// <summary>A copy that waits for its auto-clear.</summary>
+   /// <param name="DueUtc">When the clear is, or was, due: a newer copy has its own.</param>
+   /// <param name="IsBlocked">
+   /// The system refused the clear, for example because another program holds the
+   /// clipboard. The copy is still there, and the clear is tried again until it works.
+   /// </param>
+   internal sealed record PendingClipboardClear(DateTimeOffset DueUtc, bool IsBlocked);
 
    internal sealed class ClipboardSecretCopiedEventArgs(string text) : EventArgs
    {

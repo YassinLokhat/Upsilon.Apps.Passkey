@@ -136,13 +136,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// The process ends, by an exit or a system sign-out: closes what is still open
       /// and clears a copy that waits for its auto-clear, then waits for the update,
       /// which it cancels unless the user let it finish. Secrets first: the wait can
-      /// be long, and the system may not let it run to its end.
+      /// be long, and the system may not let it run to its end. A clear refused before
+      /// the wait is tried once more after it.
       /// </summary>
       public static void OnProcessExit(IOfflineLeakFilterJob job)
       {
          ArgumentNullException.ThrowIfNull(job);
 
-         Teardown.RunAll(_endSession, _clearClipboard, () => _waitForUpdate(job));
+         Teardown.RunAll(_endSession, _clearClipboard, () => _waitForUpdate(job), _clearClipboard);
       }
 
       /// <summary>The main view closed: an answer or an update that ends later changes nothing.</summary>

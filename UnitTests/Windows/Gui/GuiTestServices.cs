@@ -83,6 +83,15 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
    {
       public event EventHandler<ClipboardSecretCopiedEventArgs>? SecretCopied;
 
+      /// <summary>Never raised: the fake clears nothing on its own.</summary>
+      public event EventHandler? PendingClearChanged
+      {
+         add { }
+         remove { }
+      }
+
+      public PendingClipboardClear? PendingClear => null;
+
       public void SetText(string text, TimeSpan? autoClearAfter = null)
       {
          inner.SetText(text, autoClearAfter);

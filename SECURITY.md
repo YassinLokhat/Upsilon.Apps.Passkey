@@ -344,11 +344,18 @@ login:
 - **Session timers**: auto-logout and the clipboard-history scrub use
   **wall-clock deadlines** in Core (`User`), so a suspended process does
   not freeze those countdowns: the first tick after resume ends an expired
-  session. The visible clipboard is cleared by the host clipboard service on its
-  own delay timer; ending the session clears an owned clip at once.
-- **Clipboard cleaning**: copied passwords are removed from the clipboard (and
-  clipboard history, via the OS-specific `IClipboardManager`) after a
-  configurable delay (`ISettings.CleaningClipboardTimeout`). History scrub
+  session. The visible clipboard is cleared by the shared clipboard service on
+  its own delay timer; ending the session clears an owned clip at once.
+- **Clipboard cleaning**: copied passwords, identifiers and activity messages
+  are removed from the clipboard (and clipboard history, via the host's
+  `IClipboardManager`) after a configurable delay
+  (`ISettings.CleaningClipboardTimeout`). When the system refuses the clear,
+  because another program holds the clipboard, the vault window says so and the
+  clear is tried again after 5, 10, 20 and 40 seconds, then every minute, until
+  the copy is gone; what someone else copied meanwhile is left alone. To tell
+  the two apart, the clipboard service keeps a keyed digest of the copy
+  (HMAC-SHA256), not its text. Once the vault is closed, its windows copy
+  nothing more: no setting would say when to clear it. History scrub
   targets only secrets registered through `IUser.RememberClipboardSecret`
   (the shared session service records auto-cleared copies); it does not reveal
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
@@ -520,6 +527,11 @@ These are conscious trade-offs, documented for transparency:
   passwords) as JSON strings, in addition to live `IProtectedSecret` fields and
   autosave. The stack is capped, session-only, and cleared on close; it is not
   a durable audit or recovery log.
+- **Clipboard held by another program**: nothing can clear the clipboard until
+  that program lets go of it. The client goes on trying while it runs, and again
+  as it exits; a copy still blocked then stays in the clipboard, as does one left
+  by a process that was killed. A program that read the clipboard before the
+  clear keeps what it read.
 - **On-screen QR codes**: identifiers and passwords can be shown as a QR code
   (generated in-process, no network). That puts the secret on the display until
   the window closes or the configured `ShowPasswordDelay` elapses.

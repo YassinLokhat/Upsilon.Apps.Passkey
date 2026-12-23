@@ -113,7 +113,8 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * Password history lists the newest first, skips the trailing empty entry
-       * and its rows copy / show the secret; Clear empties a row.
+       * and its rows copy / show the secret; Clear empties a row, which then has
+       * nothing to copy nor show.
       */
       public void Case02_PasswordHistory_CopiesAndShowsSecrets()
       {
@@ -138,6 +139,8 @@ namespace UnitTests.Presentation
 
          passwords[0].Clear();
          _ = passwords[0].Password.Should().BeEmpty();
+         passwords[0].CopyCommand.Execute(null);
+         _ = ViewModelTestServices.Clipboard.Texts.Should().ContainSingle("an empty secret is not copied");
          passwords[0].ShowQrCodeCommand.Execute(null);
          _ = ViewModelTestServices.Dialogs.ShownRequests.OfType<ShowQrCodeRequest>().Should().ContainSingle("an empty secret is not shown");
       }

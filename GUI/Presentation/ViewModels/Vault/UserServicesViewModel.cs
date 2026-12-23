@@ -134,6 +134,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// <summary>Vault (user) name shown in the custom title bar.</summary>
       public string VaultName => _userDisplayName;
 
+      /// <summary>Whether the bottom bar recalls the copy shortcuts: only where they exist.</summary>
+      public bool ShowHotkeysHint { get; } = AppServices.Capabilities.SupportsKeyboardShortcuts;
+
       /// <summary>Session state for the title bar ("Session: no time limit" / time left).</summary>
       public string SessionText
       {

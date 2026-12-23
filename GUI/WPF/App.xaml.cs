@@ -6,7 +6,6 @@ using Upsilon.Apps.Passkey.GUI.WPF.Adapters;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
-using Upsilon.Apps.Passkey.GUI.WPF.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using WpfAppServices = Upsilon.Apps.Passkey.GUI.WPF.Services.AppServices;
 
@@ -37,7 +36,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          AppServices.VaultSources = new PathVaultSourceFactory();
          AppServices.Theme = new WpfThemePlatform();
          AppServices.Session = new SessionService(() => WpfAppServices.OfflineLeakFilterUpdate.IsBusy);
-         AppServices.Clipboard = new ClipboardManager();
+         AppServices.Clipboard = new ClipboardService(new WpfClipboardPlatform());
 
          // Publishes the WPF DialogService as the shared one: without it the login
          // commands (Open, New user, App settings, Generate) and the autosave
