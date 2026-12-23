@@ -346,11 +346,13 @@ login:
   not freeze those countdowns: the first tick after resume ends an expired
   session. The visible clipboard is cleared by the shared clipboard service on
   its own delay timer; ending the session clears an owned clip at once, unless
-  another program holds the clipboard.
+  another program holds the clipboard. Opening a vault does not: what was copied
+  before the login keeps its own delay.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
-  with the client's buttons and shortcuts are removed from the clipboard (and
-  clipboard history) by the shared clipboard service, over the host's
-  `IClipboardPlatform`, after a configurable delay
+  with the client's buttons and shortcuts, and whatever the user selects in its
+  fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are
+  removed from the clipboard (and clipboard history) by the shared clipboard
+  service, over the host's `IClipboardPlatform`, after a configurable delay
   (`ISettings.CleaningClipboardTimeout`). When the system refuses the clear,
   because another program holds the clipboard, the strip under the password says
   so and the clear is tried again after 5, 10, 20 and 40 seconds, then every
@@ -358,7 +360,11 @@ login:
   alone. To tell the two apart, the clipboard service keeps a keyed digest of the
   copy (HMAC-SHA256), not its text. Once the vault is closed, its passwords,
   identifiers and activity messages are no longer copied: no setting would say
-  when to clear them. History scrub
+  when to clear them. Text selected in a field with no vault open (login, app
+  settings) still is, and is cleared after a fixed 30 s
+  (`ClipboardPolicy.NoVaultAutoClearAfter`). The WPF client handles Copy and Cut
+  before WPF, whose own commands write the clipboard with no clear, and without the
+  formats that keep a text out of the history. History scrub
   targets only secrets registered through `IUser.RememberClipboardSecret`
   (the shared session service records auto-cleared copies); it does not reveal
   every stored password on each tick. The WPF client's Ctrl+Shift+L /
@@ -371,7 +377,7 @@ login:
   through the same path. While a vault whose `CleaningClipboardTimeout` is
   above `0` is open, the copy is cleared after that vault's delay as read when
   the generation started; with no vault open (login screen), after a fixed
-  30 s (`PasswordGeneratorViewModel.LoginAutoClearAfter`). The password shown on
+  30 s (`ClipboardPolicy.NoVaultAutoClearAfter`). The password shown on
   opening is copied when the window is first activated if it lands before;
   opening the generator therefore replaces the clipboard, and a password
   copied earlier can no longer be pasted into it straight away to be checked.
@@ -379,9 +385,9 @@ login:
   for changed (a vault closed or opened: nothing would clear it with the right
   delay) or once the generator is no longer the active window (it would
   replace what the user copied elsewhere). With a vault that never clears the
-  clipboard, the generator copies only on **Copy**. **Copy** with no vault open
-  is not auto-cleared and stays in the clipboard after the application exits;
-  an automatic copy still pending is cleared on exit.
+  clipboard, the generator copies only on **Copy**. With no vault open, **Copy**
+  is cleared after the same 30 s. A copy that still waits for its clear is
+  cleared on exit.
 - **Service URL storage (Core)**: `IService.Url` refuses absolute URIs that are
   not `http`/`https` (same allowlist as import/`ServiceUrlHelper`). Relative
   values may still be stored while typing; shell open re-validates.
@@ -536,12 +542,6 @@ These are conscious trade-offs, documented for transparency:
   last time as it exits; a copy still blocked then stays in the clipboard, as does
   one left by a process that was killed. A program that read the clipboard before
   the clear keeps what it read.
-- **Ctrl+C on selected text**: in the WPF client, what is selected in a field or a
-  list and copied with Ctrl+C or the field's own menu does not go through the
-  clipboard service: a password in the generator, an identifier, notes, rows of
-  the Activities and alert lists. That copy gets no auto-clear, and nothing keeps
-  it out of the clipboard history or the cloud clipboard. The Copy buttons and
-  Ctrl+Shift+L / Ctrl+Shift+P do go through it.
 - **On-screen QR codes**: identifiers and passwords can be shown as a QR code
   (generated in-process, no network). That puts the secret on the display until
   the window closes or the configured `ShowPasswordDelay` elapses.

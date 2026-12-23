@@ -204,6 +204,49 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
+       * What was copied with no vault open, in the generator or in a field, keeps its
+       * own delay when a vault opens. The end of a session clears it at once.
+      */
+      public void Session_Start_LeavesAnEarlierCopyToItsDelay()
+      {
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+         using SessionService session = new();
+
+         session.StartSession(_createDatabase());
+
+         _ = clipboard.ClearCount.Should().Be(0);
+
+         session.EndSession();
+
+         _ = clipboard.ClearCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * A vault that opens while another one is open takes its place: the first one
+       * closes, and what was copied from it is cleared at once.
+      */
+      public void Session_StartOverAnother_EndsTheFirst()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+         using SessionService session = new();
+         IDatabase first = _createDatabase();
+         IDatabase second = UnitTestsHelper.CreateTestDatabase();
+         session.StartSession(first);
+
+         session.StartSession(second);
+
+         _ = first.User.Should().BeNull();
+         _ = clipboard.ClearCount.Should().Be(1);
+         _ = session.Database.Should().BeSameAs(second);
+
+         session.EndSession();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
        * What fails on the way, the clipboard here, does not keep the vault open: the
        * session ends as usual, then the failure is thrown.
       */

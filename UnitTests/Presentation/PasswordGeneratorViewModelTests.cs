@@ -96,7 +96,7 @@ namespace UnitTests.Presentation
 
          _ = ViewModelTestServices.Clipboard.LastText.Should().Be(password);
          _ = ViewModelTestServices.Clipboard.Texts.Should().ContainSingle().Which.Should().Be(password);
-         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().BeNull("no vault is open to clear it");
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(ClipboardPolicy.NoVaultAutoClearAfter), "no vault says when to clear it");
       }
 
       [TestMethod]
@@ -122,10 +122,10 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * With no vault open (login screen), a generated password is copied at
-       * once, cleared after the fixed login delay. Copy still copies it, with
-       * no auto-clear.
+       * once, cleared after a fixed delay. Copy copies it again, for the same
+       * delay: the countdown starts over.
       */
-      public void Case06_NoVault_GeneratedPasswordIsCopiedAtOnce_WithTheLoginDelay()
+      public void Case06_NoVault_GeneratedPasswordIsCopiedAtOnce_WithTheFixedDelay()
       {
          AppServices.PasswordFactory = _factory;
          PasswordGeneratorViewModel vm = new() { IsActive = true };
@@ -135,12 +135,13 @@ namespace UnitTests.Presentation
 
          _ = vm.GeneratedPassword.Should().HaveLength(12);
          _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
-         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(PasswordGeneratorViewModel.LoginAutoClearAfter));
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(ClipboardPolicy.NoVaultAutoClearAfter));
 
+         ViewModelTestServices.Clipboard.Texts.Clear();
          vm.CopyCommand.Execute(null);
 
-         _ = ViewModelTestServices.Clipboard.LastText.Should().Be(vm.GeneratedPassword);
-         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().BeNull();
+         _ = ViewModelTestServices.Clipboard.Texts.Should().Equal(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().Be(TimeSpan.FromSeconds(ClipboardPolicy.NoVaultAutoClearAfter));
       }
 
       [TestMethod]
@@ -187,7 +188,8 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * A vault that never clears the clipboard gets no automatic copy either:
-       * the password would stay there after the generator closes.
+       * the password would stay there after the generator closes. Copy still
+       * copies it, and it is not cleared.
       */
       public void Case08_VaultWithoutAutoClear_GeneratedPasswordIsCopiedWithCopyOnly()
       {
@@ -198,6 +200,11 @@ namespace UnitTests.Presentation
 
          _ = vm.GeneratedPassword.Should().NotBeEmpty();
          _ = ViewModelTestServices.Clipboard.Texts.Should().BeEmpty();
+
+         vm.CopyCommand.Execute(null);
+
+         _ = ViewModelTestServices.Clipboard.Texts.Should().Equal(vm.GeneratedPassword);
+         _ = ViewModelTestServices.Clipboard.LastAutoClearAfter.Should().BeNull();
       }
 
       [TestMethod]

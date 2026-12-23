@@ -959,6 +959,8 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     the selected password to the clipboard (no automatic paste; the clipboard
     still auto-clears). Like the password's **Copy** and QR buttons,
     Ctrl+Shift+P first commits an edit in progress in the password box.
+    What `Ctrl+C` or `Ctrl+X` takes from a field or a list auto-clears the same
+    way, after 30 s with no vault open.
 *   **Offline leak database**: App Settings can build / update / enable / delete
     the local `.pkbf` Bloom filter, and schedule
     auto-refresh of an existing file at startup
@@ -1039,7 +1041,11 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 12. Password generator (`Ctrl+P`) with a vault open: the password shown on
     opening is in the clipboard, and **Regenerate** replaces it; each one is
     absent from `Win+V` history and cleared after the vault's timeout. With no
-    vault open, the same happens with a 30 s timeout.
+    vault open, the same happens with a 30 s timeout, **Copy** included.
+13. In a field of the vault, select text and press Ctrl+C, then Ctrl+X: each time
+    the text is absent from `Win+V` history and cleared after the vault's timeout;
+    Ctrl+Z then brings the cut text back. Do the same with rows selected in
+    Activities (Ctrl+C), and with the username on the login window (30 s timeout).
 
 **CI**
 ------

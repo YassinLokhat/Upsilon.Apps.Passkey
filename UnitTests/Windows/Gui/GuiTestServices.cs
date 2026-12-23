@@ -104,6 +104,20 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void SetText(string text, int autoClearAfter)
          => SetText(text, autoClearAfter > 0 ? TimeSpan.FromSeconds(autoClearAfter) : null);
 
+      /// <summary>Another program holds the clipboard: <see cref="TrySetText"/> writes nothing.</summary>
+      public bool IsHeld { get; set; }
+
+      public bool TrySetText(string text, int autoClearAfter)
+      {
+         if (IsHeld)
+         {
+            return false;
+         }
+
+         SetText(text, autoClearAfter);
+         return true;
+      }
+
       public Task<int> RemoveAllOccurrenceAsync(IEnumerable<string> removeList, CancellationToken cancellationToken = default)
          => inner.RemoveAllOccurrenceAsync(removeList, cancellationToken);
 

@@ -739,7 +739,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * CleaningClipboardTimeout scrubs only secrets registered via
-       * RememberClipboardSecret (recently copied), not the full vault.
+       * RememberClipboardSecret (recently copied), not the full vault. One copied
+       * twice is kept once.
       */
       public void Case17_ClipboardTimeoutScrubsPasswords()
       {
@@ -765,6 +766,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          User user = (User)database.User;
          user.Settings.CleaningClipboardTimeout = 1;
          database.User.RememberClipboardSecret("clipboard-secret");
+         database.User.RememberClipboardSecret("clipboard-secret");
          user.ResetTimer();
          _ = user.Settings.CleaningClipboardTimeout.Should().Be(1);
 
@@ -775,8 +777,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          }
 
          _ = clipboard.RemoveAllOccurrenceCallCount.Should().BeGreaterThan(0);
-         _ = clipboard.LastRemoveList.Should().Contain("clipboard-secret");
-         _ = clipboard.LastRemoveList.Should().NotContain("never-copied-secret");
+         _ = clipboard.LastRemoveList.Should().Equal("clipboard-secret");
 
          database.Close();
          UnitTestsHelper.ClearTestEnvironment();

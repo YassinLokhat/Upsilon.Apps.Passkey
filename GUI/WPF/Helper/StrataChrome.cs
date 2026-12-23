@@ -130,6 +130,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
             }
          };
 
+         // Every window has this chrome: the Copy and Cut keys of a keyboard work in all.
+         window.SourceInitialized += static (sender, _) => SelectionCopy.AddKeys((Window)sender!);
+
          _ = window.CommandBindings.Add(new CommandBinding(
             SystemCommands.CloseWindowCommand,
             (_, _) => SystemCommands.CloseWindow(window)));

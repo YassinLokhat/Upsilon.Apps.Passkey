@@ -224,7 +224,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       {
          ArgumentNullException.ThrowIfNull(database);
 
-         EndSession();
+         // With none open, nothing to end: a copy made before the login keeps its delay.
+         if (Database is not null)
+         {
+            EndSession();
+         }
 
          lock (_gate)
          {

@@ -113,7 +113,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
          lock (_recentClipboardSecretsGate)
          {
-            _recentClipboardSecrets.Add(text);
+            _ = _recentClipboardSecrets.Add(text);
          }
       }
 
@@ -198,7 +198,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // a second scrub while one is still enumerating history.
       private int _clipboardScrubRunning;
 
-      private readonly List<string> _recentClipboardSecrets = [];
+      private readonly HashSet<string> _recentClipboardSecrets = [];
       private readonly Lock _recentClipboardSecretsGate = new();
 
       public User()

@@ -26,6 +26,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       event EventHandler? PendingClearChanged;
 
       /// <summary>
+      /// Same as <see cref="IClipboardManager.SetText(string, int)"/>, and tells whether
+      /// the clipboard holds the text: what is cut may leave its field only then.
+      /// </summary>
+      /// <returns>
+      /// False when the text is empty, or refused by the system, for example because
+      /// another program holds the clipboard.
+      /// </returns>
+      bool TrySetText(string text, int autoClearAfter);
+
+      /// <summary>
       /// Clears the copy that waits for its auto-clear now, if the clipboard still
       /// holds it. Tries once: when the system refuses, the copy goes on waiting and
       /// the clear is tried again on its own, a few seconds later at first. Right after
