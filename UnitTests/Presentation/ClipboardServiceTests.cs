@@ -517,6 +517,28 @@ namespace UnitTests.Presentation
          _ = _clipboard.PendingClear.Should().BeNull();
       }
 
+      [TestMethod]
+      /*
+       * A copy that must be known to be written, such as a cut, says so, with or without
+       * a delay. A refused one, or an empty text, leaves the clipboard as it was.
+      */
+      public void Case21_TrySetText_TellsWhetherTheTextWasWritten()
+      {
+         _ = _clipboard.TrySetText("kept", 0).Should().BeTrue();
+         _ = _platform.Content.Should().Be("kept");
+         _ = _clipboard.PendingClear.Should().BeNull();
+
+         _ = _clipboard.TrySetText("secret", 30).Should().BeTrue();
+         _ = _platform.Content.Should().Be("secret");
+         _ = _platform.LastClearAfter.Should().Be(TimeSpan.FromSeconds(30));
+         _ = _clipboard.PendingClear.Should().NotBeNull();
+
+         _ = _clipboard.TrySetText(string.Empty, 30).Should().BeFalse();
+         _platform.IsHeld = true;
+         _ = _clipboard.TrySetText("another secret", 30).Should().BeFalse();
+         _ = _platform.Content.Should().Be("secret");
+      }
+
       /// <summary>A UI thread that finishes <paramref name="before"/> ahead of each call.</summary>
       private sealed class BusyUiDispatcher(Action before) : IUiDispatcher
       {

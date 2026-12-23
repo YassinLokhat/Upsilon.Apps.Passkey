@@ -10,13 +10,13 @@ using Upsilon.Apps.Passkey.Interfaces.Utils;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 {
    /// <summary>
-   /// Password generator shared by hosts. While a vault with a clipboard
-   /// auto-clear is open, a password generated on request (Regenerate or an
-   /// option change) is copied to the clipboard as soon as it is shown, if the
-   /// generator is still the active window; otherwise it is copied with Copy
-   /// only. Results that arrive after a newer request, or after
-   /// <see cref="Close"/>, are dropped. Insert copies the password shown and
-   /// closes the view with it as <see cref="Result"/>.
+   /// Password generator shared by hosts. A generated password is copied to the
+   /// clipboard as soon as it is shown, if the generator is still the active
+   /// window; with a vault that never clears the clipboard, it is copied with
+   /// Copy only. Every copy is cleared after
+   /// <see cref="ClipboardPolicy.AutoClearAfter"/>. Results that arrive after a
+   /// newer request, or after <see cref="Close"/>, are dropped. Insert copies
+   /// the password shown and closes the view with it as <see cref="Result"/>.
    /// </summary>
    internal sealed class PasswordGeneratorViewModel : ObservableObject, IDialogViewModel<string>, IActivationAware, ILanguageRefreshable, IThemeRefreshable
    {
@@ -138,9 +138,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       public static bool IsInsertAvailable => AppServices.Session.User is not null;
 
-      public static int ClipboardAutoClearAfter
-         => AppServices.Session.User?.Settings.CleaningClipboardTimeout ?? 0;
-
       /// <summary>
       /// Whether the generator is the active window, kept by the host. A
       /// generated password is copied at once only while it is: a result that
@@ -168,12 +165,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             _pendingCopy = null;
          }
       }
-
-      /// <summary>
-      /// Clipboard auto-clear delay in seconds for a password generated with no
-      /// vault open (the login screen), where no user setting applies.
-      /// </summary>
-      public const int LoginAutoClearAfter = 30;
 
       public ICommand RegenerateCommand { get; }
       public ICommand CopyCommand { get; }
@@ -232,9 +223,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       /// <summary>
       /// With no vault open (login screen), the copy is cleared after
-      /// <see cref="LoginAutoClearAfter"/>. With a vault that never clears the
-      /// clipboard, nothing is copied without Copy: an automatic copy would
-      /// stay in the clipboard after the generator closes, and after the app exits.
+      /// <see cref="ClipboardPolicy.NoVaultAutoClearAfter"/>. With a vault that
+      /// never clears the clipboard, nothing is copied without Copy: an automatic
+      /// copy would stay in the clipboard after the generator closes, and after
+      /// the app exits.
       /// </summary>
       private static AutoCopy? _autoCopyTarget()
       {
@@ -242,7 +234,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          if (user is null)
          {
-            return new AutoCopy(null, LoginAutoClearAfter);
+            return new AutoCopy(null, ClipboardPolicy.NoVaultAutoClearAfter);
          }
 
          int autoClearAfter = user.Settings.CleaningClipboardTimeout;
@@ -278,7 +270,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       }
 
       private void _copy()
-         => _copy(ClipboardAutoClearAfter);
+         => _copy(ClipboardPolicy.AutoClearAfter);
 
       private void _copy(int autoClearAfter)
       {

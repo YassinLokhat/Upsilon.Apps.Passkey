@@ -44,15 +44,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public PendingClipboardClear? PendingClear => _pending;
 
       public void SetText(string text, TimeSpan? autoClearAfter = null)
-      {
-         if (!string.IsNullOrEmpty(text))
-         {
-            UiThread.Send(() => _write(text, autoClearAfter > TimeSpan.Zero ? autoClearAfter : null));
-         }
-      }
+         => _ = _trySetText(text, autoClearAfter);
 
       public void SetText(string text, int autoClearAfter)
-         => SetText(text, autoClearAfter > 0 ? TimeSpan.FromSeconds(autoClearAfter) : null);
+         => _ = TrySetText(text, autoClearAfter);
+
+      public bool TrySetText(string text, int autoClearAfter)
+         => _trySetText(text, TimeSpan.FromSeconds(autoClearAfter));
 
       public Task<int> RemoveAllOccurrenceAsync(IEnumerable<string> removeList, CancellationToken cancellationToken = default)
       {
@@ -80,12 +78,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
-      private void _write(string text, TimeSpan? clearAfter)
+      private bool _trySetText(string text, TimeSpan? autoClearAfter)
+      {
+         bool isWritten = false;
+
+         if (!string.IsNullOrEmpty(text))
+         {
+            UiThread.Send(() => isWritten = _write(text, autoClearAfter > TimeSpan.Zero ? autoClearAfter : null));
+         }
+
+         return isWritten;
+      }
+
+      private bool _write(string text, TimeSpan? clearAfter)
       {
          // Not written: the clipboard keeps what it held, and an earlier copy its clear.
          if (_platform.Write(text, clearAfter) is not { } copy)
          {
-            return;
+            return false;
          }
 
          PendingClipboardClear? before = _pending;
@@ -103,6 +113,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          _raiseIfChanged(before);
+         return true;
       }
 
       private void _clearNow()

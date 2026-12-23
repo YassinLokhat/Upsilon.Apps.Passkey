@@ -41,6 +41,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          // prompt find no dialog service and silently do nothing.
          WpfAppServices.Install();
          LanguageAwareNotify.Install();
+         SelectionCopy.Install();
 
          AppBootstrapper.Start();
 
