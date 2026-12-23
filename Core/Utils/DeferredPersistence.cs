@@ -1,9 +1,13 @@
-﻿namespace Upsilon.Apps.Passkey.Core.Utils
+﻿using Upsilon.Apps.Passkey.Interfaces.Utils;
+
+namespace Upsilon.Apps.Passkey.Core.Utils
 {
    /// <summary>
    /// Coalesces rapid dirty marks into a single disk write after a short delay.
    /// <see cref="Flush"/> forces an immediate write of any pending work; call it
    /// before Close/Dispose so nothing is left sitting in the timer.
+   /// <see cref="Flush"/> and <see cref="Dispose"/> wait for a write the timer
+   /// has already started: never call them under a lock that write takes.
    /// </summary>
    internal sealed class DeferredPersistence : IDisposable
    {
@@ -13,6 +17,15 @@
       private static readonly TimeSpan _defaultDelay = TimeSpan.FromMilliseconds(500);
 
       private readonly Lock _gate = new();
+
+      // Held during a whole write, and by Dispose. The dirty mark is cleared
+      // before the write starts: without this lock, a Close in between would
+      // find nothing pending and tear the vault down under the running write.
+      // Schedule and Cancel take _gate only: they never wait for a write. Lock
+      // order: _persisting, then _gate or the locks _persist takes (AutoSave or
+      // ActivityCenter, then FileLocker).
+      private readonly Lock _persisting = new();
+
       private readonly Action _persist;
       private readonly TimeSpan _delay;
       private Timer? _timer;
@@ -44,45 +57,44 @@
 
       /// <summary>
       /// Writes immediately if anything is pending, and cancels the debounce timer.
-      /// Safe to call when nothing is dirty. If <c>_persist</c> throws, dirty is
-      /// re-armed so a later Flush (or timer) can retry.
+      /// Safe to call when nothing is dirty. When it returns, everything that was
+      /// pending is written, by this call or by the timer. If <c>_persist</c>
+      /// throws, dirty is re-armed so a later Flush (or timer) can retry.
       /// </summary>
       internal void Flush()
       {
-         bool shouldPersist;
-
-         lock (_gate)
-         {
-            if (_disposed)
-            {
-               return;
-            }
-
-            _cancelTimer_NoLock();
-            shouldPersist = _dirty;
-            _dirty = false;
-         }
-
-         if (!shouldPersist)
-         {
-            return;
-         }
-
-         try
-         {
-            _persist();
-         }
-         catch
+         lock (_persisting)
          {
             lock (_gate)
             {
-               if (!_disposed)
+               if (_disposed)
+               {
+                  return;
+               }
+
+               _cancelTimer_NoLock();
+
+               if (!_dirty)
+               {
+                  return;
+               }
+
+               _dirty = false;
+            }
+
+            try
+            {
+               _persist();
+            }
+            catch
+            {
+               lock (_gate)
                {
                   _dirty = true;
                }
-            }
 
-            throw;
+               throw;
+            }
          }
       }
 
@@ -104,24 +116,34 @@
          }
       }
 
+      /// <summary>
+      /// Drops any pending write, once a write already running has ended:
+      /// nothing is written after it returns.
+      /// </summary>
       public void Dispose()
       {
-         lock (_gate)
+         lock (_persisting)
          {
-            if (_disposed)
+            lock (_gate)
             {
-               return;
-            }
+               if (_disposed)
+               {
+                  return;
+               }
 
-            _disposed = true;
-            _dirty = false;
-            _cancelTimer_NoLock();
+               _disposed = true;
+               _dirty = false;
+               _cancelTimer_NoLock();
+            }
          }
       }
 
       // Runs on a ThreadPool thread: an escaping exception would terminate the
       // process. Flush re-arms dirty on failure, so the next explicit Flush
-      // (Save / Close) retries and surfaces the error to the host.
+      // (Save / Close) retries and surfaces the error to the host. The write can
+      // fail on the disk, on a vault deleted meanwhile (ObjectDisposedException,
+      // an InvalidOperationException), or on an archive damaged or over its
+      // size limit.
       private void _onTimer(object? state)
       {
          try
@@ -129,7 +151,10 @@
             Flush();
          }
          catch (Exception ex) when (ex is IOException
-            or UnauthorizedAccessException)
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or CorruptedSourceException
+            or InvalidDataException)
          {
             System.Diagnostics.Trace.TraceWarning($"Deferred persistence failed: {ex.GetType().Name}");
          }

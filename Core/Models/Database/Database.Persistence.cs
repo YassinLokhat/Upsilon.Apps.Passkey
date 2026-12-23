@@ -16,12 +16,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private void _saveDatabase(bool logSaveEvent, bool refreshAlerts = true)
       {
-         if (User is null)
-         {
-            throw new NullValueException(nameof(User));
-         }
-
-         User user = User;
+         User user = User ?? throw new NullValueException(nameof(User));
          Username = user.Username;
 
          // Anchor the activity log's seal inside the (tamper-proof) database so a
@@ -96,7 +91,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             _queueAlertScan();
          }
 
-         User.ResetTimer();
+         // The local, not the property: another thread may have closed the vault.
+         user.ResetTimer();
 
          DatabaseSaved?.Invoke(this, EventArgs.Empty);
       }
@@ -202,6 +198,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
+            // First: each waits for a deferred write already running, which still
+            // needs the keys and the file released below.
             AutoSave.Dispose();
             ActivityCenter.Dispose();
 

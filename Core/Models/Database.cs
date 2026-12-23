@@ -42,11 +42,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
             throw new NullValueException(nameof(User));
          }
 
-         // Drop any debounced write before erasing the file so a late timer
-         // cannot recreate entries on a path that no longer exists.
-         AutoSave.Clear(deleteFile: false);
-         ActivityCenter.CancelPending();
-
+         // First: when the file cannot be deleted, the session goes on, with its
+         // pending changes. Once deleted, the file is released: a late timer
+         // cannot write it again.
          FileLocker.Delete();
 
          Close(logCloseEvent: false, loginTimeoutReached: false);

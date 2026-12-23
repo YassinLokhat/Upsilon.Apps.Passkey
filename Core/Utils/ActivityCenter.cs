@@ -48,7 +48,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       // Protects Activities, ActivityList, Signature, SealedCount, and the
       // PublicKey reads used while mutating those collections. Lock order when
-      // nested: AutoSave → ActivityCenter → FileLocker.
+      // nested: AutoSave → ActivityCenter → FileLocker. A deferred write takes
+      // its own lock before this one: never call _deferred.Flush or Dispose while
+      // holding it.
       private readonly Lock _gate = new();
 
       // Each AddActivity used to rewrite the ZIP activity entry (and RSA-sign it
@@ -383,15 +385,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// while the user is still available so the seal can be (re)computed
       /// (database save, logout).
       /// </summary>
-      internal void Flush()
-      {
-         // Cancel the debounce timer without writing: in-memory Activities already
-         // hold every AddActivity. Persist once with seal so Close/Save do not
-         // leave an unsealed tail that a deferred (no-seal) write would have
-         // produced.
-         _deferred.Cancel();
-         _persist(rebuildStringActivities: false, seal: true);
-      }
+      internal void Flush() => Save(rebuildStringActivities: false);
 
       /// <summary>
       /// Drops a pending debounced write without touching the disk.
@@ -404,11 +398,28 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// </summary>
       internal void FlushPending() => _deferred.Flush();
 
+      /// <summary>
+      /// Writes and seals the log now, in place of any debounced write. When it
+      /// cannot be written, its entries stay pending: the timer, or the next
+      /// flush, tries again.
+      /// </summary>
       internal void Save(bool rebuildStringActivities)
       {
-         // An explicit save supersedes any pending debounce.
+         // Cancel the debounce timer without writing: in-memory Activities already
+         // hold every AddActivity. Persist once with seal so Close/Save do not
+         // leave an unsealed tail that a deferred (no-seal) write would have
+         // produced.
          _deferred.Cancel();
-         _persist(rebuildStringActivities, seal: true);
+
+         try
+         {
+            _persist(rebuildStringActivities, seal: true);
+         }
+         catch
+         {
+            _deferred.Schedule();
+            throw;
+         }
       }
 
       public void Dispose() => _deferred.Dispose();

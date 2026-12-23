@@ -1,11 +1,15 @@
 using FluentAssertions;
 using Upsilon.Apps.Passkey.Core.Utils;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
 {
    [TestClass]
    public sealed class DeferredPersistenceUnitTests
    {
+      // Only reached by a test that fails: long enough for a loaded machine.
+      private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(60);
+
       [TestMethod]
       /*
        * Multiple Schedule calls coalesce into a single persist when Flush runs.
@@ -128,11 +132,19 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       }
 
       [TestMethod]
+      [DataRow(typeof(IOException))]
+      [DataRow(typeof(UnauthorizedAccessException))]
+      [DataRow(typeof(ObjectDisposedException))]
+      [DataRow(typeof(InvalidOperationException))]
+      [DataRow(typeof(CorruptedSourceException))]
+      [DataRow(typeof(InvalidDataException))]
       /*
-       * An I/O failure on the debounce timer (ThreadPool) must not escape and
-       * kill the process; dirty is re-armed so the next explicit Flush retries.
+       * A failure on the debounce timer (ThreadPool) must not escape and kill
+       * the process: a disk that refuses the write, a vault deleted meanwhile,
+       * an archive damaged or too large. Dirty is re-armed so the next explicit
+       * Flush retries.
       */
-      public void Case08_TimerIoFailureIsSwallowedAndRetriedOnFlush()
+      public void Case08_TimerFailureIsSwallowedAndRetriedOnFlush(Type failure)
       {
          int persistCount = 0;
          using ManualResetEventSlim timerAttempted = new(false);
@@ -141,23 +153,93 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             if (Interlocked.Increment(ref persistCount) == 1)
             {
                timerAttempted.Set();
-               throw new IOException("simulated locked file");
+               throw (Exception)Activator.CreateInstance(failure, "simulated failure")!;
             }
          }, TimeSpan.FromMilliseconds(20));
 
          deferred.Schedule();
 
-         _ = timerAttempted.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+         _ = timerAttempted.Wait(_timeout).Should().BeTrue();
 
-         // The timer re-arms dirty just after the throw; poll until it has.
-         DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-         while (Volatile.Read(ref persistCount) < 2 && DateTime.UtcNow < deadline)
-         {
-            deferred.Flush();
-            Thread.Sleep(10);
-         }
+         // Waits for the timer's failed write, which re-arms dirty.
+         deferred.Flush();
 
          _ = Volatile.Read(ref persistCount).Should().Be(2);
+      }
+
+      [TestMethod]
+      /*
+       * A Flush that comes while the timer is writing returns once that write
+       * has ended, and does not write a second time.
+      */
+      public void Case09_FlushWaitsForTheTimersWrite()
+      {
+         int persistCount = 0;
+         using ManualResetEventSlim writing = new(false);
+         using ManualResetEventSlim release = new(false);
+         using DeferredPersistence deferred = new(() =>
+         {
+            writing.Set();
+            _ = release.Wait(_timeout);
+            _ = Interlocked.Increment(ref persistCount);
+         }, TimeSpan.FromMilliseconds(20));
+
+         deferred.Schedule();
+         _ = writing.Wait(_timeout).Should().BeTrue();
+
+         Task flush = _start(deferred.Flush);
+         bool returnedDuringTheWrite = flush.Wait(TimeSpan.FromMilliseconds(200));
+
+         release.Set();
+         _ = returnedDuringTheWrite.Should().BeFalse();
+         _ = flush.Wait(_timeout).Should().BeTrue();
+         _ = Volatile.Read(ref persistCount).Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * Dispose returns once the timer's write has ended: the vault is torn
+       * down right after it, and nothing may still be writing to it.
+      */
+      public void Case10_DisposeWaitsForTheTimersWrite()
+      {
+         int persistCount = 0;
+         using ManualResetEventSlim writing = new(false);
+         using ManualResetEventSlim release = new(false);
+         using DeferredPersistence deferred = new(() =>
+         {
+            writing.Set();
+            _ = release.Wait(_timeout);
+            _ = Interlocked.Increment(ref persistCount);
+         }, TimeSpan.FromMilliseconds(20));
+
+         deferred.Schedule();
+         _ = writing.Wait(_timeout).Should().BeTrue();
+
+         Task dispose = _start(deferred.Dispose);
+         bool returnedDuringTheWrite = dispose.Wait(TimeSpan.FromMilliseconds(200));
+
+         release.Set();
+         _ = returnedDuringTheWrite.Should().BeFalse();
+         _ = dispose.Wait(_timeout).Should().BeTrue();
+         _ = Volatile.Read(ref persistCount).Should().Be(1);
+      }
+
+      /// <summary>
+      /// Runs <paramref name="action"/> on another thread and returns once it has
+      /// begun, so that a check that it is still waiting means something.
+      /// </summary>
+      private static Task _start(Action action)
+      {
+         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+         Task running = Task.Run(() =>
+         {
+            started.SetResult();
+            action();
+         });
+         _ = started.Task.Wait(_timeout).Should().BeTrue();
+
+         return running;
       }
    }
 }

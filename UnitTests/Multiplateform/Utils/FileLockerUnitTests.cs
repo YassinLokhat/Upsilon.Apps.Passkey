@@ -1,5 +1,6 @@
 using FluentAssertions;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
@@ -77,11 +78,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          {
             using FileLocker locker = _createLocker(path, FileMode.CreateNew);
             locker.Save(new Payload { Value = "one" }, "header");
-            locker.Save(new Payload { Value = "two" }, "database");
+            locker.Save(new Payload { Value = "two" }, "activity");
             locker.Save(new Payload { Value = "ONE" }, "header");
 
             _ = locker.Open<Payload>("header").Value.Should().Be("ONE");
-            _ = locker.Open<Payload>("database").Value.Should().Be("two");
+            _ = locker.Open<Payload>("activity").Value.Should().Be("two");
          }
          finally
          {
@@ -98,7 +99,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          {
             using FileLocker locker = _createLocker(path, FileMode.CreateNew);
             locker.Save(new Payload { Value = "header" }, "header");
-            locker.Save(new Payload { Value = "autosave" }, "autosave");
+            locker.Save(new Payload { Value = "autosave" }, "autosave", ["p1", "p2"]);
 
             locker.Delete("autosave");
 
@@ -380,12 +381,13 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       public void Case15_FailedCommit_ChangesNoEntry()
       {
          string path = _preparePath();
+         string[] passkeys = ["p1", "p2"];
 
          try
          {
             using FileLocker locker = _createLocker(path, FileMode.CreateNew);
             locker.Save(new Payload { Value = "header" }, "header");
-            locker.Save(new Payload { Value = "autosave" }, "autosave");
+            locker.Save(new Payload { Value = "autosave" }, "autosave", passkeys);
 
             File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(-5));
 
@@ -396,7 +398,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             _ = commit.Should().Throw<ExternalVaultReplacedException>();
 
             _ = locker.Open<Payload>("header").Value.Should().Be("header");
-            _ = locker.Open<Payload>("autosave").Value.Should().Be("autosave");
+            _ = locker.Open<Payload>("autosave", passkeys).Value.Should().Be("autosave");
          }
          finally
          {
@@ -429,6 +431,148 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          {
             _cleanup(path);
          }
+      }
+
+      [TestMethod]
+      /*
+       * The database and the autosave are never written without a key, alone or
+       * in a commit: the archive keeps its previous content.
+      */
+      public void Case17_DatabaseAndAutosave_AreRefusedWithoutAKey()
+      {
+         string path = _preparePath();
+         string[] passkeys = ["p1", "p2"];
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "header" }, "header");
+            locker.Save(new Payload { Value = "autosave" }, "autosave", passkeys);
+
+            Action save = () => locker.Save(new Payload { Value = "secret" }, "autosave", []);
+            _ = save.Should().Throw<InvalidOperationException>();
+
+            Action commit = () => locker.Commit([
+               new("header", _json("HEADER"), []),
+               new("database", _json("secret"), []),
+               new("autosave", null, []),
+            ]);
+            _ = commit.Should().Throw<InvalidOperationException>();
+
+            _ = locker.Open<Payload>("header").Value.Should().Be("header");
+            _ = locker.Exists("database").Should().BeFalse();
+            _ = locker.Open<Payload>("autosave", passkeys).Value.Should().Be("autosave");
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * A file that cannot be deleted stays open: still read, still written, and
+       * still kept from a second session. Once deleted, nothing writes it again.
+      */
+      public void Case18_RefusedDelete_KeepsTheFileOpen()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "before" }, "header");
+            Action delete = locker.Delete;
+
+            using (UnitTestsHelper.RefuseDeletion(path))
+            {
+               _ = delete.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
+            }
+
+            Action save = () => locker.Save(new Payload { Value = "after" }, "header");
+            _ = save.Should().NotThrow();
+            _ = locker.Open<Payload>("header").Value.Should().Be("after");
+
+            Action secondSession = () => _createLocker(path, FileMode.Open).Dispose();
+            _ = secondSession.Should().Throw<IOException>();
+
+            _ = delete.Should().NotThrow();
+            _ = save.Should().Throw<ObjectDisposedException>();
+            _ = Directory.GetFiles(Path.GetDirectoryName(path)!).Should().BeEmpty();
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * A scanner can hold the file right after a replace for longer than the
+       * retries: the write is done, but the session is left without a handle.
+       * The next use reopens the file.
+      */
+      public void Case19_LostHandle_IsReopenedAtTheNextUse()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "first" }, "header");
+
+            _loseHandle(locker);
+            _ = locker.Open<Payload>("header").Value.Should().Be("first");
+
+            _loseHandle(locker);
+            locker.Save(new Payload { Value = "second" }, "header");
+            _ = locker.Open<Payload>("header").Value.Should().Be("second");
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * A file changed while the session had no handle on it is no longer the
+       * one it wrote: it is neither read nor overwritten.
+      */
+      public void Case20_LostHandle_DoesNotAdoptAFileChangedMeanwhile()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "ours" }, "header");
+
+            _loseHandle(locker);
+            File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(-5));
+            byte[] content = File.ReadAllBytes(path);
+
+            Action open = () => locker.Open<Payload>("header");
+            _ = open.Should().Throw<ExternalVaultReplacedException>();
+            Action save = () => locker.Save(new Payload { Value = "again" }, "header");
+            _ = save.Should().Throw<ExternalVaultReplacedException>();
+            _ = File.ReadAllBytes(path).Should().Equal(content);
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      /// <summary>
+      /// Leaves the locker as a reopen refused after a replace does. No test can
+      /// take the file at that instant, so the handle is dropped directly.
+      /// </summary>
+      private static void _loseHandle(FileLocker locker)
+      {
+         FieldInfo handle = typeof(FileLocker).GetField("_stream", BindingFlags.Instance | BindingFlags.NonPublic)!;
+         ((FileStream)handle.GetValue(locker)!).Dispose();
+         handle.SetValue(locker, null);
       }
 
       private static string _json(string value)

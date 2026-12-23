@@ -24,7 +24,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // Serializes access to Changes across the UI thread (edits) and the
       // DeferredPersistence timer / Flush path (disk writes). Lock order when
       // nested with ActivityCenter is always AutoSave → ActivityCenter →
-      // FileLocker; never the reverse.
+      // FileLocker; never the reverse. A deferred write takes its own lock before
+      // this one: never call _deferred.Flush or Dispose while holding it.
       private readonly Lock _gate = new();
 
       // Field edits often arrive in bursts (typing, multi-property forms). Writing
