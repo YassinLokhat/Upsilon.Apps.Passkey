@@ -10,12 +10,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
    {
       public ImportExportError ImportFromFile(string filePath)
       {
-         if (User is null)
+         if (_loggedInUser is null)
          {
             throw new NullValueException(nameof(User));
          }
 
-         if (User.HasChanged())
+         if (_loggedInUser.HasChanged())
          {
             _save(logSaveEvent: true);
          }
@@ -105,12 +105,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public ImportExportError ExportToFile(string filePath)
       {
-         if (User is null)
+         if (_loggedInUser is null)
          {
             throw new NullValueException(nameof(User));
          }
 
-         if (User.HasChanged())
+         if (_loggedInUser.HasChanged())
          {
             _save(logSaveEvent: true);
          }
@@ -177,12 +177,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          ArgumentNullException.ThrowIfNull(stream);
          ArgumentException.ThrowIfNullOrWhiteSpace(formatExtension);
 
-         if (User is null)
+         if (_loggedInUser is null)
          {
             throw new NullValueException(nameof(User));
          }
 
-         if (User.HasChanged())
+         if (_loggedInUser.HasChanged())
          {
             _save(logSaveEvent: true);
          }
@@ -276,12 +276,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          ArgumentNullException.ThrowIfNull(stream);
          ArgumentException.ThrowIfNullOrWhiteSpace(formatExtension);
 
-         if (User is null)
+         if (_loggedInUser is null)
          {
             throw new NullValueException(nameof(User));
          }
 
-         if (User.HasChanged())
+         if (_loggedInUser.HasChanged())
          {
             _save(logSaveEvent: true);
          }

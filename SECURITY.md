@@ -192,8 +192,10 @@ login:
   in its place.
 - If any check fails, login is **not** blocked; instead a reviewable
   `ActivityLogTampered` activity is recorded so the user is alerted. A log that
-  cannot be loaded at all (for example one over the resource budgets) makes
-  login fail instead, and is left unsealed.
+  cannot be loaded at all (for example one over the resource budgets) makes the
+  opening or the login fail instead, and is left unsealed. So is the log of a
+  vault closed during a login, or after one that failed: it may not have been
+  checked yet.
 
 ### Storage format (`.pku`)
 
@@ -264,10 +266,14 @@ login:
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
-  and on `Close`. `Close` also waits for a Save, a deferred write or another
-  `Close` that has already started: once it returns, nothing is still writing to
-  the vault. Pre-login events (open, failed login) still write immediately so the
-  audit trail survives a crash before the session starts.
+  and on `Close`. When field edits are undone and nothing is left to save, the
+  next of these writes removes the `autosave` entry. `Close` also waits for a
+  Save, a deferred write or another `Close` that has already started: once it
+  returns, nothing is still writing to the vault. It does not wait for a login:
+  nobody is logged in, and nothing can be saved, until one succeeds. A vault
+  closed before that keeps its unsaved changes for the next login. Pre-login
+  events (open, failed login) still write immediately so the audit trail survives
+  a crash before the session starts.
   The `.pku` handle is held open for the whole session
   (`FileShare.Read | FileShare.Delete`), except during the brief atomic replace
   and after a refused reopen or deletion (see above); other processes may still

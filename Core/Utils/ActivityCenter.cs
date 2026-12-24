@@ -63,6 +63,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // crash before the session starts.
       private readonly DeferredPersistence _deferred;
 
+      // Protected by _gate.
+      private bool _disposed;
+
       public ActivityCenter()
       {
          // Deferred ZIP writes must not seal: sealing after ~500 ms idle mid-typing
@@ -150,6 +153,8 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          bool flushImmediately;
          lock (_gate)
          {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             // Live field bindings fire ItemUpdated on every keystroke. Mirror
             // AutoSave._mergeChanges: keep a single unsealed row per (item, field)
             // so the audit log does not grow with typing. Sealed entries are never
@@ -200,6 +205,8 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
          lock (_gate)
          {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             removed = _removeUnsealedItemUpdated_NoLock(itemId, fieldName);
          }
 
@@ -282,6 +289,8 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
          lock (_gate)
          {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             Activities = decrypted;
          }
       }
@@ -481,7 +490,20 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          }
       }
 
-      public void Dispose() => _deferred.Dispose();
+      /// <summary>
+      /// Drops the decrypted rows, once a write already running has ended: the
+      /// log only stays in the file, encrypted. Every later row is refused.
+      /// </summary>
+      public void Dispose()
+      {
+         _deferred.Dispose();
+
+         lock (_gate)
+         {
+            _disposed = true;
+            Activities.Clear();
+         }
+      }
 
       private void _persist(bool rebuildStringActivities, bool seal)
       {

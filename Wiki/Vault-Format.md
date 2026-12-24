@@ -83,7 +83,7 @@ What a session writes stays within these limits, so the next one can read it: a 
 
 ### Deferred persistence
 
-While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started, and `Close` for a `Save` or another `Close` running on another thread. Pre-login events still write immediately.
+While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. When field edits are undone and nothing is left to save, the next of these writes removes the `autosave` entry. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started, and `Close` for a `Save` or another `Close` running on another thread. `Close` does not wait for a login: a vault closed during one, or after one that failed, keeps its `autosave` entry for the next login, and its activity log is not sealed. Pre-login events still write immediately.
 
 ## Concrete scenario: crash during edits
 

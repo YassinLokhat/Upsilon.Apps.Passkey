@@ -133,6 +133,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             {
                service.User = this;
             }
+
+            _timer.Start();
          }
       }
 
@@ -174,10 +176,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public Settings Settings { get; set; } = new();
 
+      // Started once the user joins its vault: a running timer keeps its user in
+      // memory, so one that is only read from the file must not have any.
       private readonly System.Timers.Timer _timer = new()
       {
          AutoReset = true,
-         Enabled = true,
          Interval = 1000,
       };
 

@@ -112,7 +112,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * A vault closed while the timer is writing its autosave waits for that
-       * write: the next login finds the edit.
+       * write: the next login finds the edit, which is only in the file by then.
       */
       public void Case05_Close_WaitsForAWriteAlreadyStarted()
       {
@@ -124,6 +124,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _runDuringTheWrite<AutoSave>(serializationCenter,
             edit: () => _ = database.User!.AddService("Pending"),
             action: database.Close);
+         _ = ((Database)database).AutoSave.Changes.Should().BeEmpty();
 
          IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
          _ = reopened.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
@@ -165,6 +166,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          _ = core.User.Should().BeNull();
          _ = core.Passkeys.Should().BeEmpty();
+         _ = core.ActivityCenter.Activities.Should().BeEmpty();
          UnitTestsHelper.ClearTestEnvironment();
       }
 

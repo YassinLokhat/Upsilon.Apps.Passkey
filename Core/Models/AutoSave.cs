@@ -381,7 +381,20 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
       }
 
-      public void Dispose() => _deferred.Dispose();
+      /// <summary>
+      /// Ends the deferred writes, once one already running is done, and drops
+      /// the changes: they hold values in clear, passwords included. Every later
+      /// edit is refused.
+      /// </summary>
+      public void Dispose()
+      {
+         _deferred.Dispose();
+
+         lock (_gate)
+         {
+            Changes.Clear();
+         }
+      }
 
       private void _writeToDisk()
       {

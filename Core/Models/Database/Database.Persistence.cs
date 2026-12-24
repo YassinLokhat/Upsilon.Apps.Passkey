@@ -18,6 +18,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // timer's included. Host code (events) never runs under it.
       private readonly Lock _sessionGate = new();
 
+      // Written under _sessionGate, once the vault is created. The first one is the
+      // user the host gets: nobody until a login has checked the log and read the
+      // unsaved changes, so that nothing is edited, saved or sealed before. The
+      // login itself works on User, set as soon as the passkeys unlock the vault.
+      private User? _loggedInUser;
+      private bool _isTornDown;
+
       private void _save(bool logSaveEvent, bool refreshAlerts = true, AutoSaveMergeBehavior? merged = null)
       {
          lock (_sessionGate)
@@ -190,6 +197,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private void _flushOnClose(bool logCloseEvent)
       {
+         if (_loggedInUser is null)
+         {
+            // A login may be running on another thread: the file keeps its unsaved
+            // changes, and its log is not sealed.
+            _logOut_NoLock();
+         }
+
          if (logCloseEvent)
          {
             if (User is not null)
@@ -228,7 +242,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                eventType: ActivityEventType.DatabaseClosed,
                needsReview: false);
 
-            if (User is null)
+            if (_loggedInUser is null)
             {
                _ = _writeIfRoom(ActivityCenter.Flush);
             }
@@ -248,25 +262,68 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private void _teardownSession()
       {
+         _isTornDown = true;
+
          // Stop the session timer before tearing down the file handle: this waits
          // for a tick that is recording the timeout, and the later ones do
          // nothing, so that none of them meets the disposed FileLocker.
          User?.StopTimer();
 
-         // First: each waits for a deferred write already running, which still
-         // needs the keys and the file released below.
+         // First: waits for a deferred write already running, which still needs
+         // the keys released below.
          AutoSave.Dispose();
-         ActivityCenter.Dispose();
 
-         User = null;
+         _logOut_NoLock();
          Username = string.Empty;
          Passkeys = [];
+
+         // An alert holds the accounts it is about: a scan still running must not
+         // publish any from here on.
          lock (_alertScanGate)
          {
+            _ = Interlocked.Increment(ref _alertScanGeneration);
             _coreAlerts.Clear();
          }
 
+         // Waits for a write of the log already running, which still needs the
+         // file released below.
+         ActivityCenter.Dispose();
+
          FileLocker.Dispose();
+      }
+
+      private void _beginSession(User user)
+      {
+         lock (_sessionGate)
+         {
+            ObjectDisposedException.ThrowIf(_isTornDown, this);
+
+            User = user;
+         }
+      }
+
+      private void _endLogin(bool hasSucceeded)
+      {
+         lock (_sessionGate)
+         {
+            if (_isTornDown)
+            {
+               // A close does not wait for a login running on another thread: drop
+               // what this one left in the closed vault.
+               _teardownSession();
+            }
+            else if (hasSucceeded)
+            {
+               _loggedInUser = User;
+            }
+            else if (_loggedInUser is null)
+            {
+               // The unsaved changes may not have been read, nor the log checked:
+               // leave the session logged out, so that nothing is saved over the
+               // changes, and that Close neither records a logout nor seals the log.
+               _logOut_NoLock();
+            }
+         }
       }
 
       // Only a logged-in user can make room in a full vault, by shortening its log:
@@ -284,6 +341,14 @@ namespace Upsilon.Apps.Passkey.Core.Models
             System.Diagnostics.Trace.TraceWarning($"The vault took no more data: {ex.Message}");
             return false;
          }
+      }
+
+      // Caller must hold _sessionGate.
+      private void _logOut_NoLock()
+      {
+         User?.StopTimer();
+         User = null;
+         _loggedInUser = null;
       }
 
       // Runs host code, possibly on the session timer thread (auto-logout), once
