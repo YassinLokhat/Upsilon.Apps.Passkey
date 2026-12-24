@@ -19,33 +19,33 @@ namespace Upsilon.Apps.Passkey.Core.Models
       int ISettings.LogoutTimeout
       {
          get => _read(LogoutTimeout);
-         set => LogoutTimeout = _write(nameof(LogoutTimeout), needsReview: false, LogoutTimeout, _checked(value, ISettings.MaxLogoutTimeout), $"{value}");
+         set => _write(nameof(LogoutTimeout), needsReview: false, LogoutTimeout, _checked(value, ISettings.MaxLogoutTimeout), $"{value}", x => LogoutTimeout = x);
       }
 
       int ISettings.CleaningClipboardTimeout
       {
          get => _read(CleaningClipboardTimeout);
-         set => CleaningClipboardTimeout = _write(nameof(CleaningClipboardTimeout), needsReview: false, CleaningClipboardTimeout, _checked(value, ISettings.MaxCleaningClipboardTimeout), $"{value}");
+         set => _write(nameof(CleaningClipboardTimeout), needsReview: false, CleaningClipboardTimeout, _checked(value, ISettings.MaxCleaningClipboardTimeout), $"{value}", x => CleaningClipboardTimeout = x);
       }
 
       int ISettings.ShowPasswordDelay
       {
          get => _read(ShowPasswordDelay);
-         set => ShowPasswordDelay = _write(nameof(ShowPasswordDelay), needsReview: false, ShowPasswordDelay, _checked(value, ISettings.MaxShowPasswordDelay), $"{value}");
+         set => _write(nameof(ShowPasswordDelay), needsReview: false, ShowPasswordDelay, _checked(value, ISettings.MaxShowPasswordDelay), $"{value}", x => ShowPasswordDelay = x);
       }
 
       int ISettings.NumberOfOldPasswordToKeep
       {
          get => _read(NumberOfOldPasswordToKeep);
-         set
+         set => _write(nameof(NumberOfOldPasswordToKeep), needsReview: true, NumberOfOldPasswordToKeep, _checked(value, ISettings.MaxNumberOfOldPasswordToKeep), $"{value}", x =>
          {
-            NumberOfOldPasswordToKeep = _write(nameof(NumberOfOldPasswordToKeep), needsReview: true, NumberOfOldPasswordToKeep, _checked(value, ISettings.MaxNumberOfOldPasswordToKeep), $"{value}");
+            NumberOfOldPasswordToKeep = x;
 
             if (NumberOfOldPasswordToKeep > 0)
             {
                _trimOldPasswords();
             }
-         }
+         });
       }
 
       int ISettings.NumberOfMonthActivitiesToKeep
@@ -53,7 +53,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => _read(NumberOfMonthActivitiesToKeep);
          set
          {
-            NumberOfMonthActivitiesToKeep = _write(nameof(NumberOfMonthActivitiesToKeep), needsReview: true, NumberOfMonthActivitiesToKeep, _checked(value, ISettings.MaxNumberOfMonthActivitiesToKeep), $"{value}");
+            _write(nameof(NumberOfMonthActivitiesToKeep), needsReview: true, NumberOfMonthActivitiesToKeep, _checked(value, ISettings.MaxNumberOfMonthActivitiesToKeep), $"{value}", x => NumberOfMonthActivitiesToKeep = x);
             _host.PersistActivityLog(rebuildStringActivities: true);
          }
       }
@@ -61,25 +61,25 @@ namespace Upsilon.Apps.Passkey.Core.Models
       AlertKindList ISettings.AlertsToNotify
       {
          get => _read(AlertsToNotify);
-         set => AlertsToNotify = _write(nameof(AlertsToNotify), needsReview: true, AlertsToNotify, value ?? AlertKindList.Default, (value ?? AlertKindList.Default).ToString());
+         set => _write(nameof(AlertsToNotify), needsReview: true, AlertsToNotify, value ?? AlertKindList.Default, (value ?? AlertKindList.Default).ToString(), x => AlertsToNotify = x);
       }
 
       string ISettings.Language
       {
          get => _read(Language);
-         set => Language = _write(nameof(Language), needsReview: false, Language, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+         set => _write(nameof(Language), needsReview: false, Language, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value, x => Language = x);
       }
 
       string ISettings.Theme
       {
          get => _read(Theme);
-         set => Theme = _write(nameof(Theme), needsReview: false, Theme, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+         set => _write(nameof(Theme), needsReview: false, Theme, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value, x => Theme = x);
       }
 
       string ISettings.Accent
       {
          get => _read(Accent);
-         set => Accent = _write(nameof(Accent), needsReview: false, Accent, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value);
+         set => _write(nameof(Accent), needsReview: false, Accent, value ?? string.Empty, string.IsNullOrEmpty(value) ? ISettings.FollowAppCode : value, x => Accent = x);
       }
 
       #endregion
@@ -178,14 +178,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// <summary>Marks vault activity and returns <paramref name="value"/>.</summary>
       private T _read<T>(T value) => _host.Touch(value);
 
-      /// <summary>Records the change in autosave and returns the value to store.</summary>
-      private T _write<T>(string fieldName, bool needsReview, T oldValue, T newValue, string readableValue) where T : notnull
+      /// <summary>Stores the value through <paramref name="apply"/> and records the change in autosave.</summary>
+      private void _write<T>(string fieldName, bool needsReview, T oldValue, T newValue, string readableValue, Action<T> apply) where T : notnull
          => _host.AutoSave.UpdateValue(User.ItemId,
             fieldName: fieldName,
             needsReview: needsReview,
             oldValue: oldValue,
             newValue: newValue,
-            readableValue: readableValue);
+            readableValue: readableValue,
+            apply: apply);
 
       /// <summary>Drops the oldest passwords of every account beyond <see cref="NumberOfOldPasswordToKeep"/>.</summary>
       private void _trimOldPasswords()

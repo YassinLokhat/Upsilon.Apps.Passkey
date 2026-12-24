@@ -238,9 +238,12 @@ login:
   newly derived passkeys only once that replace succeeds. A crash therefore
   never leaves a `database` sealed with new passkeys next to an `autosave`
   sealed with the previous ones, and a Save that fails before the replace
-  keeps the current keys and the unsaved changes. Known limit: the activity
-  log is written after that replace, and when that write fails, Save reports a
-  failure although the file already holds the new passkeys. At login, an
+  keeps the current keys and the unsaved changes. An edit made on another
+  thread during a Save is either in the saved `database` or still an unsaved
+  change: it is never dropped. The activity log is written again after the
+  replace. When only that write fails, the Save succeeds and the entries stay
+  pending, unless another program has just replaced the file: the Save then
+  fails, since the file no longer holds what it wrote. At login, an
   `autosave` the session cannot read (damaged, left sealed with other
   passkeys by an earlier version, or in a form this version does not read)
   is deleted instead of blocking the login, once a reviewable
@@ -248,10 +251,10 @@ login:
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
-  and on `Close`. `Close` also waits for a deferred write that has already
-  started, so nothing is still writing to a closed vault. Pre-login events (open,
-  failed login) still write immediately so the audit trail survives a crash
-  before the session starts.
+  and on `Close`. `Close` also waits for a Save or a deferred write that has
+  already started, so nothing is still writing to a closed vault. Pre-login
+  events (open, failed login) still write immediately so the audit trail survives
+  a crash before the session starts.
   The `.pku` handle is held open for the whole session
   (`FileShare.Read | FileShare.Delete`), except during the brief atomic replace
   and after a refused reopen or deletion (see above); other processes may still

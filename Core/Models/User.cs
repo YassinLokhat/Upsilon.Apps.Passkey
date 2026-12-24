@@ -22,12 +22,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       IEnumerable<IService> IUser.Services
       {
          get => Host.Touch(Services);
-         set => Services = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Services),
             needsReview: false,
             oldValue: Services,
             newValue: _toServiceList(value),
-            readableValue: $"({string.Join(", ", value.Select(x => x.ServiceName))})");
+            readableValue: $"({string.Join(", ", value.Select(x => x.ServiceName))})",
+            apply: x => Services = x);
       }
 
       string IUser.Username
@@ -35,12 +36,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => Host.Touch(Username);
          set
          {
-            _writeCredential(Username != value, () => Username = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Username != value, () => Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Username),
                needsReview: true,
                oldValue: Username,
                newValue: value,
-               readableValue: value));
+               readableValue: value,
+               apply: x => Username = x));
          }
       }
 
@@ -51,12 +53,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             IEnumerable<IProtectedSecret> newPasskeys = [.. value.Select(Host.SecretMemoryProtector.Protect)];
 
-            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Passkeys = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Passkeys),
                needsReview: true,
                oldValue: Passkeys,
                newValue: newPasskeys,
-               readableValue: string.Empty));
+               readableValue: string.Empty,
+               apply: x => Passkeys = x));
          }
       }
 
@@ -83,7 +86,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             ServiceName = serviceName
          };
 
-         Services.Add(Host.AutoSave.AddValue(ItemId, readableValue: service.ToString(), needsReview: false, value: service));
+         Host.AutoSave.AddValue(ItemId, readableValue: service.ToString(), needsReview: false, value: service, apply: x => Services.Add(x));
 
          return service;
       }
@@ -93,7 +96,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Service serviceToRemove = Services.FirstOrDefault(x => x.ItemId == service.ItemId)
             ?? throw new KeyNotFoundException($"The {service} was not found into the {this}'s services list");
 
-         _ = Services.Remove(Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove));
+         Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove, apply: x => _ = Services.Remove(x));
       }
 
       void IUser.RememberClipboardSecret(string text)

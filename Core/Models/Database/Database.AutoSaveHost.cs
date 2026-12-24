@@ -95,9 +95,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       void IAutoSaveHost.NotifyEditHistory(Change change, ChangeMergeKind mergeKind, string readableValue, bool needsReview)
          => EditHistory.Record(change, mergeKind, readableValue, needsReview);
 
-      void IEditHistoryHost.ApplyChange(Change change) => User?.Apply(change);
-
-      void IEditHistoryHost.RecordReplay(Change change, string readableValue, bool needsReview)
-         => AutoSave.RecordReplay(change, readableValue, needsReview);
+      void IEditHistoryHost.Replay(Change change, string readableValue, bool needsReview)
+         => AutoSave.Replay(change, readableValue, needsReview, () => User?.Apply(change));
    }
 }
