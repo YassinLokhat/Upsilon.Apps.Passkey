@@ -9,12 +9,28 @@ namespace Upsilon.Apps.Passkey.Core.Utils
    /// </summary>
    internal static class ResourceBudgets
    {
-      internal const long MaxArchiveBytes = 64L * 1024 * 1024;
-      internal const long MaxEntryStoredBytes = 64L * 1024 * 1024;
-      internal const long MaxEntryDecodedBytes = 64L * 1024 * 1024;
+      // Checked when an archive is written too: whatever a session writes, the
+      // next one reads. A save stops at the first ceiling. The room above it is
+      // for what a session writes around its saves, the activity log and the
+      // unsaved changes: a full vault still opens, and its log can be shortened.
+      internal const long MaxSavedArchiveBytes = 64L * 1024 * 1024;
+      internal const long MaxArchiveBytes = 72L * 1024 * 1024;
+
+      // More than an archive of MaxArchiveBytes can hold: encrypted content does
+      // not compress, and an activity entry is mostly that. Only the content of
+      // the database or of the autosave could go further, so its size is checked
+      // when it is written too.
+      internal const long MaxEntryStoredBytes = 128L * 1024 * 1024;
+      internal const long MaxEntryDecodedBytes = 128L * 1024 * 1024;
+      internal const int MaxActivityEntries = 250_000;
+
+      // The header holds the key derivation settings, a few hundred bytes. It is
+      // neither encrypted nor sealed, and each write copies it: a longer one would
+      // take the room of the rest, and nothing would tell.
+      internal const long MaxHeaderStoredBytes = 4L * 1024;
+
       internal const long MaxImportFileBytes = 64L * 1024 * 1024;
       internal const int MaxZipEntries = 4;
-      internal const int MaxActivityEntries = 100_000;
 
       internal static readonly HashSet<string> AllowedZipEntryNames = new(StringComparer.Ordinal)
       {
@@ -26,6 +42,10 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       internal static bool IsAllowedZipEntryName(string name)
          => AllowedZipEntryNames.Contains(name);
+
+      /// <summary>The most bytes that an entry of the archive may take.</summary>
+      internal static long GetMaxStoredBytes(string entryName)
+         => entryName == "header" ? MaxHeaderStoredBytes : MaxEntryStoredBytes;
 
       /// <summary>
       /// Copies from <paramref name="input"/> to <paramref name="output"/> and

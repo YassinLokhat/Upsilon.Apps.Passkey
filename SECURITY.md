@@ -199,11 +199,21 @@ login:
 
 - A `.pku` file is a **ZIP archive** containing four entries: `header`,
   `database`, `autosave`, and `activity`. Unexpected entry names, more than
-  four entries, archives larger than **64 MiB**, or per-entry stored/decoded
-  payloads above **64 MiB** are refused (`CorruptedSourceException`) so a
-  forged file cannot zip-bomb the process. Activity decrypt also caps at
-  **100,000** entries. Plaintext import files are similarly capped at **64 MiB**
-  (`ImportFileTooLarge`).
+  four entries, archives larger than **72 MiB**, per-entry stored/decoded
+  payloads above **128 MiB**, or a `header` above **4 KiB** are refused
+  (`CorruptedSourceException`) so a forged file cannot zip-bomb the process. So
+  is an activity log of more than **250,000** entries, or one that would exceed
+  128 MiB once written again (JSON writes some characters in six). Plaintext
+  import files are similarly capped at **64 MiB** (`ImportFileTooLarge`).
+- What a session writes stays within these limits, so the next one can read it:
+  a write that would exceed them fails with an `IOException` and leaves the file
+  as it was. A `Save` stops earlier, at an archive of **64 MiB**, and keeps the
+  unsaved changes. The room above that is for what a session writes around its
+  saves (the activity log and the unsaved changes). A full vault still opens and
+  logs its user in, and saves again once its activity log is shorter. Meanwhile,
+  the changes recovered at login stay unsaved, and what does not fit stays in
+  memory (new unsaved changes, and activities, failed logins included): closing
+  the vault loses it.
 - The `header` entry holds the sticky `KdfParameters` (algorithm, iterations,
   output length, salt). It is not passkey-encrypted — only the shared
   JSON → GZip → Base64 pipeline applies — because those values must be readable
@@ -249,7 +259,8 @@ login:
   At login, an `autosave` the session cannot read (damaged, left sealed
   with other passkeys by an earlier version, or in a form this version does not
   read) is deleted instead of blocking the login, once a reviewable
-  `AutoSaveDiscarded` activity is written.
+  `AutoSaveDiscarded` activity is written (just before, in a full vault, which
+  only has room for it afterwards).
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`

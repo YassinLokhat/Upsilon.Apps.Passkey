@@ -1,4 +1,6 @@
-﻿using Upsilon.Apps.Passkey.Core.Models;
+﻿using System.Text.Encodings.Web;
+using System.Text.Json.Serialization;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
@@ -23,6 +25,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       // Serialized ciphertexts (and seal metadata below). Same gate as Activities
       // so a deferred persist never snapshots a torn list.
+      [JsonConverter(typeof(ActivityRowsConverter))]
       public List<string> ActivityList { get; set; } = [];
 
       // Deliberately no cleartext Username on this envelope: the activity ZIP
@@ -66,6 +69,50 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // would freeze partial ItemUpdated rows and break field coalescing. Seal
          // only on explicit Save / Flush (database save, logout).
          _deferred = new DeferredPersistence(() => _persist(rebuildStringActivities: false, seal: false));
+      }
+
+      /// <summary>
+      /// Refuses a stored log that would exceed the size limit once written again.
+      /// A session never writes one, but a forged file of a few KB can hold it:
+      /// opening the vault, which adds a row to the log, would take gigabytes.
+      /// </summary>
+      /// <exception cref="CorruptedSourceException">The log is over the limit.</exception>
+      internal void EnsureWithinBudget()
+      {
+         if (GetWrittenLength() > ResourceBudgets.MaxEntryDecodedBytes)
+         {
+            throw new CorruptedSourceException(
+               $"Activity log exceeds the maximum of {ResourceBudgets.MaxEntryDecodedBytes} bytes once written again.");
+         }
+      }
+
+      /// <summary>
+      /// Length of the log in the JSON a session writes, where a character such as
+      /// '+' takes six, and each row its own line.
+      /// </summary>
+      internal long GetWrittenLength()
+      {
+         Span<char> written = stackalloc char[1024];
+         long length = 0;
+
+         lock (_gate)
+         {
+            foreach (string text in ActivityList.Prepend(Signature).Prepend(PublicKey))
+            {
+               // A line break, four spaces, two quotes and a comma.
+               length += 8;
+
+               ReadOnlySpan<char> left = text;
+               while (!left.IsEmpty)
+               {
+                  _ = JavaScriptEncoder.Default.Encode(left, written, out int charsRead, out int charsWritten);
+                  left = left[charsRead..];
+                  length += charsWritten;
+               }
+            }
+         }
+
+         return length;
       }
 
       internal void AddActivity(string itemId,
@@ -125,7 +172,16 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          {
             // No session yet: flush now so the audit trail is on disk even if the
             // process dies before Login (failed attempts, DatabaseOpened, …).
-            Save(rebuildStringActivities: false);
+            try
+            {
+               Save(rebuildStringActivities: false);
+            }
+            catch (VaultFullException ex)
+            {
+               // The vault opens all the same: only a session can make room in it.
+               // The entry stays pending.
+               System.Diagnostics.Trace.TraceWarning($"An activity could not be written before the login: {ex.Message}");
+            }
          }
          else
          {
@@ -215,11 +271,14 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // unstable when several entries shared the same tick. Every stored entry
          // yields one row: index i of Activities must stay the row of index i of
          // ActivityList, which the unsealed-row coalescing and the NeedsReview
-         // rewrite rely on.
+         // rewrite rely on. FullyBuffered: a thread would otherwise stop after a
+         // few thousand rows to wait for the ones before them, and a long log
+         // would be read by one thread at a time.
          long foundTicks = DateTime.Now.Ticks;
          List<IActivity> decrypted = [.. encryptedSnapshot.AsParallel()
             .AsOrdered()
-            .Select(x => _tryRead(x) ?? Activity.Unreadable(x, username, foundTicks))];
+            .Select(x => _tryRead(x) ?? Activity.Unreadable(x, username, foundTicks))
+            .WithMergeOptions(ParallelMergeOptions.FullyBuffered)];
 
          lock (_gate)
          {

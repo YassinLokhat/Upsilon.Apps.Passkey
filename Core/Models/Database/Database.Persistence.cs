@@ -18,18 +18,18 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // timer's included. Host code (events) never runs under it.
       private readonly Lock _sessionGate = new();
 
-      private void _save(bool logSaveEvent, bool refreshAlerts = true)
+      private void _save(bool logSaveEvent, bool refreshAlerts = true, AutoSaveMergeBehavior? merged = null)
       {
          lock (_sessionGate)
          {
             _saveActivities(rebuildStringActivities: true);
-            _saveDatabase(logSaveEvent, refreshAlerts);
+            _saveDatabase(logSaveEvent, refreshAlerts, merged);
          }
 
          DatabaseSaved?.Invoke(this, EventArgs.Empty);
       }
 
-      private void _saveDatabase(bool logSaveEvent, bool refreshAlerts = true)
+      private void _saveDatabase(bool logSaveEvent, bool refreshAlerts, AutoSaveMergeBehavior? merged)
       {
          User user = User ?? throw new NullValueException(nameof(User));
          Username = user.Username;
@@ -98,6 +98,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
                parentName: null,
                eventType: ActivityEventType.DatabaseSaved,
                needsReview: false);
+         }
+
+         if (merged is { } mergeBehavior)
+         {
+            _logMerge(mergeBehavior);
          }
 
          _flushActivitiesOnceSaved();
@@ -223,9 +228,16 @@ namespace Upsilon.Apps.Passkey.Core.Models
                eventType: ActivityEventType.DatabaseClosed,
                needsReview: false);
 
-            // Seal + write while the private key is still available. Must run
-            // before User is cleared below.
-            ActivityCenter.Flush();
+            if (User is null)
+            {
+               _ = _writeIfRoom(ActivityCenter.Flush);
+            }
+            else
+            {
+               // Seal + write while the private key is still available. Must run
+               // before User is cleared below.
+               ActivityCenter.Flush();
+            }
          }
          else
          {
@@ -255,6 +267,23 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
 
          FileLocker.Dispose();
+      }
+
+      // Only a logged-in user can make room in a full vault, by shortening its log:
+      // a login, or a close without one, goes on when that is why a write is
+      // refused. Merged changes stay unsaved, and entries of the log pending.
+      private static bool _writeIfRoom(Action write)
+      {
+         try
+         {
+            write();
+            return true;
+         }
+         catch (VaultFullException ex)
+         {
+            System.Diagnostics.Trace.TraceWarning($"The vault took no more data: {ex.Message}");
+            return false;
+         }
       }
 
       // Runs host code, possibly on the session timer thread (auto-logout), once
@@ -295,62 +324,45 @@ namespace Upsilon.Apps.Passkey.Core.Models
                // Merged changes can rebuild services and accounts wholesale.
                User.NormalizeSettings();
                // Apply may rename the user; sync before logging so the merge
-               // activity carries the post-merge username. Log before _save so
-               // the event is sealed with that save and visible to Login's
-               // alert scan (skip mid-login refresh below).
+               // activity carries the post-merge username. _save logs it once the
+               // vault is written, sealed with that save and visible to Login's
+               // alert scan (skip mid-login refresh below): in a full vault, the
+               // changes stay unsaved, and the log says so.
                Username = User.Username;
-               ActivityCenter.AddActivity(itemId: string.Empty,
-                  Username,
-                  serviceName: null,
-                  accountName: null,
-                  fieldName: null,
-                  fieldValue: null,
-                  parentName: null,
-                  eventType: _toActivityEventType(mergeAutoSave),
-                  needsReview: true);
-               _save(logSaveEvent: false, refreshAlerts: false);
+               if (!_writeIfRoom(() => _save(logSaveEvent: false, refreshAlerts: false, mergeAutoSave)))
+               {
+                  _logMerge(AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
+               }
+
                break;
             case AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile:
                AutoSave.ApplyChanges(deleteFile: false);
                User.NormalizeSettings();
                Username = User.Username;
-               ActivityCenter.AddActivity(itemId: string.Empty,
-                  Username,
-                  serviceName: null,
-                  accountName: null,
-                  fieldName: null,
-                  fieldValue: null,
-                  parentName: null,
-                  eventType: _toActivityEventType(mergeAutoSave),
-                  needsReview: true);
-               _saveActivities(rebuildStringActivities: false);
+               _logMerge(mergeAutoSave);
+               _ = _writeIfRoom(() => _saveActivities(rebuildStringActivities: false));
                break;
             case AutoSaveMergeBehavior.DontMergeAndRemoveAutoSaveFile:
                AutoSave.Clear(deleteFile: true);
-               ActivityCenter.AddActivity(itemId: string.Empty,
-                  Username,
-                  serviceName: null,
-                  accountName: null,
-                  fieldName: null,
-                  fieldValue: null,
-                  parentName: null,
-                  eventType: _toActivityEventType(mergeAutoSave),
-                  needsReview: true);
+               _logMerge(mergeAutoSave);
                break;
             case AutoSaveMergeBehavior.DontMergeAndKeepAutoSaveFile:
             default:
-               ActivityCenter.AddActivity(itemId: string.Empty,
-                  Username,
-                  serviceName: null,
-                  accountName: null,
-                  fieldName: null,
-                  fieldValue: null,
-                  parentName: null,
-                  eventType: _toActivityEventType(mergeAutoSave),
-                  needsReview: true);
+               _logMerge(mergeAutoSave);
                break;
          }
       }
+
+      private void _logMerge(AutoSaveMergeBehavior mergeBehavior)
+         => ActivityCenter.AddActivity(itemId: string.Empty,
+            Username,
+            serviceName: null,
+            accountName: null,
+            fieldName: null,
+            fieldValue: null,
+            parentName: null,
+            eventType: _toActivityEventType(mergeBehavior),
+            needsReview: true);
 
       // Maps an auto-save handling outcome to the activity event that records it.
       // The two enums are deliberately independent: this explicit switch replaces

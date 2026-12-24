@@ -185,7 +185,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   // This session cannot read it: drop it, and leave a
                   // reviewable trace of the unsaved changes lost with it. The
                   // trace reaches the file first, so a crash in between
-                  // cannot lose both.
+                  // cannot lose both. A full vault only has room for it once
+                  // the entry is gone.
                   ActivityCenter.AddActivity(itemId: string.Empty,
                      username: Username,
                      serviceName: null,
@@ -195,8 +196,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      parentName: null,
                      eventType: ActivityEventType.AutoSaveDiscarded,
                      needsReview: true);
-                  ActivityCenter.FlushPending();
+                  _ = _writeIfRoom(ActivityCenter.FlushPending);
                   FileLocker.Delete(AutoSaveFileEntry);
+                  _ = _writeIfRoom(ActivityCenter.FlushPending);
                }
             }
 
@@ -315,6 +317,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   PublicKey = publicKey,
                }
                : FileLocker.Open<ActivityCenter>(ActivityFileEntry);
+
+            ActivityCenter.EnsureWithinBudget();
          }
          catch
          {

@@ -80,7 +80,7 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <summary>
       /// Persist the logged-in user. Throws <see cref="NullValueException"/> if not
       /// logged in, or when the vault closes first. When the vault cannot be
-      /// written, throws (<see cref="IOException"/>,
+      /// written, or would exceed its size limit, throws (<see cref="IOException"/>,
       /// <see cref="UnauthorizedAccessException"/>) and keeps the unsaved changes.
       /// When another program has replaced the file
       /// (<see cref="ExternalVaultReplacedException"/>), or when its archive no

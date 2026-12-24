@@ -4,6 +4,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Core.Utils;
@@ -128,6 +130,21 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
          _writeActivityNode(databaseFile, node);
       }
 
+      // Prepends one entry, its characters as they are: JSON reads a bare '+' as
+      // well as the \u002B a session writes.
+      public static void InjectUnescapedActivityLogEntry(string databaseFile, string entry)
+      {
+         JsonNode node = _readActivityNode(databaseFile);
+         node["ActivityList"]!.AsArray().Insert(0, entry);
+
+         WriteFileZipEntry(databaseFile, "activity", _compress(node.ToJsonString(_unescapedJson)));
+      }
+
+      private static readonly JsonSerializerOptions _unescapedJson = new()
+      {
+         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+      };
+
       public static string ReadActivityLogPublicKey(string databaseFile)
          => _readActivityNode(databaseFile)["PublicKey"]!.GetValue<string>();
 
@@ -158,6 +175,15 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
       {
          JsonNode node = JsonNode.Parse(_decompress(ReadFileZipEntry(databaseFile, "header")))!;
          node["Iterations"] = iterations;
+         WriteFileZipEntry(databaseFile, "header", _compress(node.ToJsonString()));
+      }
+
+      // Adds to the header random text that no session writes, and that reading it
+      // ignores: the header is neither encrypted nor sealed.
+      public static void PadHeader(string databaseFile, int byteCount)
+      {
+         JsonNode node = JsonNode.Parse(_decompress(ReadFileZipEntry(databaseFile, "header")))!;
+         node["Padding"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(byteCount));
          WriteFileZipEntry(databaseFile, "header", _compress(node.ToJsonString()));
       }
 

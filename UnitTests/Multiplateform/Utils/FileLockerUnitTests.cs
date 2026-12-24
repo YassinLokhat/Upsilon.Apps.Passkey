@@ -611,6 +611,84 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          }
       }
 
+      [TestMethod]
+      [DoNotParallelize]
+      /*
+       * A full vault refuses a save, which would go on filling it, and keeps its
+       * previous content. It still takes the activity log and the unsaved changes,
+       * up to a limit too, and a save again once its log is shorter. It takes
+       * memory: not at the same time as other tests.
+      */
+      public void Case22_FullArchive_RefusesASaveOnly()
+      {
+         string path = _preparePath();
+         string[] passkeys = ["p1", "p2"];
+
+         try
+         {
+            // Random bytes do not compress: the archive takes their size.
+            using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+               using StreamWriter writer = new(archive.CreateEntry("activity").Open());
+               writer.Write(_randomText(ResourceBudgets.MaxSavedArchiveBytes));
+            }
+
+            long size = new FileInfo(path).Length;
+            _ = size.Should().BeInRange(ResourceBudgets.MaxSavedArchiveBytes, ResourceBudgets.MaxArchiveBytes);
+
+            using FileLocker locker = _createLocker(path, FileMode.Open);
+            Action save = () => locker.Save(new Payload { Value = "database" }, "database", passkeys);
+            _ = save.Should().Throw<VaultFullException>();
+            _ = new FileInfo(path).Length.Should().Be(size);
+
+            Action keepTooManyChanges = () => locker.Save(new Payload { Value = _randomText(ResourceBudgets.MaxArchiveBytes - size) }, "autosave", passkeys);
+            _ = keepTooManyChanges.Should().Throw<VaultFullException>();
+            _ = new FileInfo(path).Length.Should().Be(size);
+
+            locker.Save(new Payload { Value = "autosave" }, "autosave", passkeys);
+            _ = locker.Open<Payload>("autosave", passkeys).Value.Should().Be("autosave");
+
+            locker.Save(new Payload { Value = "activity" }, "activity");
+            _ = save.Should().NotThrow();
+            _ = locker.Open<Payload>("database", passkeys).Value.Should().Be("database");
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      [TestMethod]
+      [DoNotParallelize]
+      /*
+       * Text compresses well: an entry can be short in the archive, and still be
+       * too long to be read again. It is not written. It takes memory: not at the
+       * same time as other tests.
+      */
+      public void Case23_EntryTooLongToBeReadAgain_IsRefused()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "header" }, "header");
+
+            // JSON writes this character in six.
+            Action save = () => locker.Save(new Payload { Value = new string('+', (int)(ResourceBudgets.MaxEntryDecodedBytes / 6)) }, "header");
+            _ = save.Should().Throw<VaultFullException>();
+
+            _ = locker.Open<Payload>("header").Value.Should().Be("header");
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
+      private static string _randomText(long byteCount)
+         => Convert.ToBase64String(RandomNumberGenerator.GetBytes((int)byteCount));
+
       /// <summary>
       /// Leaves the locker as a reopen refused after a replace does. No test can
       /// take the file at that instant, so the handle is dropped directly.
