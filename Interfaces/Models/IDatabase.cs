@@ -82,11 +82,14 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// logged in, or when the vault closes first. When the vault cannot be
       /// written, throws (<see cref="IOException"/>,
       /// <see cref="UnauthorizedAccessException"/>) and keeps the unsaved changes.
-      /// When another program has replaced the file, throws
-      /// <see cref="ExternalVaultReplacedException"/>: the changes are kept too,
-      /// unless this save had just written them to the file that was replaced. An
-      /// edit made on another thread during a save is either saved or still
-      /// unsaved.
+      /// When another program has replaced the file
+      /// (<see cref="ExternalVaultReplacedException"/>), or when its archive no
+      /// longer opens (<see cref="InvalidDataException"/>,
+      /// <see cref="CorruptedSourceException"/>), throws too: the changes are kept,
+      /// unless this save had just written them to that file. Throws
+      /// <see cref="InvalidOperationException"/> when another thread changes the
+      /// username or the passkeys meanwhile. Any other edit made on another thread
+      /// during a save is either saved or still unsaved.
       /// </summary>
       void Save();
 
@@ -125,9 +128,12 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
 
       /// <summary>
       /// End the session. Unsaved changes stay in the vault file, for the next login
-      /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> or
-      /// another close running on another thread. When the last write fails, throws
-      /// once the vault is closed. No effect on a closed vault.
+      /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> running
+      /// on another thread. When the last write fails, throws once the vault is
+      /// closed. When another thread is already closing the vault, only waits until
+      /// nothing is left to write: that thread is the one that gets a failure, and it
+      /// may raise <see cref="DatabaseClosed"/> after this returns. No effect on a
+      /// closed vault.
       /// </summary>
       void Close();
 

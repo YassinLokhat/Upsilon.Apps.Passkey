@@ -230,11 +230,11 @@ login:
   immediately afterwards. If `File.Move` still fails after retries (for example
   a sustained AV lock), the write **fails** and a complete sibling `.tmp` archive
   is left for recovery — the live `.pku` is not rewritten in place. A refused
-  write of the activity log alone leaves no `.tmp`: the `.pku` already holds
-  everything else. If the replace succeeds but the file cannot be reopened, the
-  write is done: the session reopens the file at its next use, provided it is
-  still the one it wrote. The same goes for a vault file that could not be
-  deleted.
+  write that only adds to the activity log, or only removes the `autosave` entry,
+  leaves no `.tmp`: the `.pku` already holds everything else. If the replace
+  succeeds but the file cannot be reopened, the write is done: the session
+  reopens the file at its next use, provided it is still the one it wrote. The
+  same goes for a vault file that could not be deleted.
 - **Save is one commit**: `Save` writes the `header` and `database` entries and
   removes the `autosave` entry in a single replace, and the session switches to
   newly derived passkeys only once that replace succeeds. A crash therefore
@@ -244,9 +244,9 @@ login:
   thread during a Save is either in the saved `database` or still an unsaved
   change: it is never dropped. The activity log is written again after the
   replace. When the disk refuses only that write, the Save succeeds and the
-  entries stay pending. When another program has just replaced the file, or the
-  file turns out to be damaged, the Save fails: what it wrote can no longer be
-  read. At login, an `autosave` the session cannot read (damaged, left sealed
+  entries stay pending. When another program has just replaced the file, or its
+  archive no longer opens, the Save fails: what it wrote can no longer be read.
+  At login, an `autosave` the session cannot read (damaged, left sealed
   with other passkeys by an earlier version, or in a form this version does not
   read) is deleted instead of blocking the login, once a reviewable
   `AutoSaveDiscarded` activity is written.
@@ -535,8 +535,9 @@ These are conscious trade-offs, documented for transparency:
 
 - **Atomic ZIP replace under file locks**: on Windows, antivirus or indexers can
   hold the `.pku` briefly during the unlocked replace window. Retries usually
-  succeed; if they do not, Save fails rather than rewriting the live file in
-  place. A complete sibling `.tmp` may remain for manual recovery.
+  succeed; if they do not, the write fails rather than rewriting the live file in
+  place, and Save with it, unless only its last write of the activity log is
+  refused. A complete sibling `.tmp` may remain for manual recovery.
 - **Secrets in managed memory**: long-lived fields hold `IProtectedSecret`
   ciphertext (default Utils `ProtectedSecret`), not plaintext, which shrinks the
   window compared to keeping passwords as `string` for the whole session.

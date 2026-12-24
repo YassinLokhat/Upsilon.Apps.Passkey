@@ -510,10 +510,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                $"Vault archive would exceed the maximum of {ResourceBudgets.MaxArchiveBytes} bytes.");
          }
 
-         // A refused write of the activity log alone leaves no copy: the vault
-         // file already holds everything else, and the copy would still open with
-         // the current passkeys once they have changed.
-         bool keepCopy = payloads.Keys.Any(static fileEntry => fileEntry != ACTIVITY_ENTRY);
+         // A refused write that only adds to the activity log, or only removes an
+         // entry, leaves no copy: the vault file already holds everything else, and
+         // the copy would still open with the current passkeys once they have
+         // changed.
+         bool keepCopy = payloads.Any(static x => x.Value is not null && x.Key != ACTIVITY_ENTRY);
          _commitArchiveAtomically(updated, keepCopy);
       }
 

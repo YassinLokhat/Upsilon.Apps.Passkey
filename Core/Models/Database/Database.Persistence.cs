@@ -112,8 +112,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // same: the vault is written, its changes are no longer pending, and a host
       // told otherwise would put back values, passkeys included, that the file no
       // longer holds. The entries stay pending (see ActivityCenter.Save). A file
-      // that another program has just put in place of ours, or that turns out to
-      // be damaged, is reported: what this save wrote can no longer be read.
+      // that another program has just put in place of ours, or whose archive no
+      // longer opens, is reported: what this save wrote can no longer be read.
       private void _flushActivitiesOnceSaved()
       {
          try
@@ -145,7 +145,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // would cut short what an auto-logout is still writing.
          if (Interlocked.Exchange(ref _closed, 1) != 0)
          {
-            _tornDown.Task.Wait();
+            // Unless this thread is the one they would wait for: the one that
+            // closes, or that saves while the close waits for it.
+            if (!_sessionGate.IsHeldByCurrentThread)
+            {
+               _tornDown.Task.Wait();
+            }
+
             return;
          }
 

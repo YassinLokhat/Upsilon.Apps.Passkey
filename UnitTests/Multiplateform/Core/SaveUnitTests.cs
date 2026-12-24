@@ -364,8 +364,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       /*
        * The vault is closed while another thread is already closing it, as when the
        * user quits during an auto-logout: the second close returns only once the
-       * first one has written everything. One made by a handler of DatabaseClosed
-       * returns at once.
+       * first one has written everything. One made by the thread that is closing the
+       * vault, or by a handler of DatabaseClosed, returns at once.
       */
       public void Case10_SecondClose_WaitsForTheFirst()
       {
@@ -392,6 +392,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
             second = Task.Run(database.Close);
             _ = second.Wait(_shortWait).Should().BeFalse();
+            database.Close();
          };
 
          _ = Task.Run(database.Close).Wait(_timeout).Should().BeTrue();

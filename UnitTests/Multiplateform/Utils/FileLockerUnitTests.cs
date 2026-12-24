@@ -567,11 +567,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
       [TestMethod]
       /*
        * The disk refuses to replace the file. A complete copy stays beside it when it
-       * holds something the file does not, such as unsaved changes. The activity log
-       * alone leaves none. A read-only directory (see RefuseDeletion) refuses the copy
-       * itself.
+       * holds something the file does not, such as unsaved changes. A write that only
+       * adds to the activity log, or only removes the unsaved changes, leaves none. A
+       * read-only directory (see RefuseDeletion) refuses the copy itself.
       */
-      public void Case21_RefusedReplace_LeavesNoCopyForTheActivityLogAlone()
+      public void Case21_RefusedReplace_LeavesACopyOnlyWhenItHoldsMore()
       {
          string path = _preparePath();
 
@@ -580,22 +580,29 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             using FileLocker locker = _createLocker(path, FileMode.CreateNew);
             locker.Save(new Payload { Value = "header" }, "header");
 
-            foreach ((string fileEntry, string[] passkeys, int copyCount) in new (string, string[], int)[]
+            foreach ((string fileEntry, Action write, bool existed, int copyCount) in new (string, Action, bool, int)[]
             {
-               ("activity", [], 0),
-               ("autosave", ["p1", "p2"], OperatingSystem.IsWindows() ? 1 : 0),
+               ("activity", () => locker.Save(new Payload { Value = "log" }, "activity"), false, 0),
+               ("autosave", () => locker.Save(new Payload { Value = "edits" }, "autosave", ["p1", "p2"]), false, OperatingSystem.IsWindows() ? 1 : 0),
+               ("autosave", () => locker.Delete("autosave"), true, 0),
             })
             {
-               Action save = () => locker.Save(new Payload { Value = fileEntry }, fileEntry, passkeys);
-
                using (UnitTestsHelper.RefuseDeletion(path))
                {
-                  _ = save.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
+                  _ = write.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
                }
 
-               _ = Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp").Should().HaveCount(copyCount);
-               _ = locker.Exists(fileEntry).Should().BeFalse();
-               _ = save.Should().NotThrow();
+               string[] copies = Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp");
+               _ = copies.Should().HaveCount(copyCount);
+
+               foreach (string copy in copies)
+               {
+                  File.Delete(copy);
+               }
+
+               _ = locker.Exists(fileEntry).Should().Be(existed);
+               _ = write.Should().NotThrow();
+               _ = locker.Exists(fileEntry).Should().Be(!existed);
             }
          }
          finally
