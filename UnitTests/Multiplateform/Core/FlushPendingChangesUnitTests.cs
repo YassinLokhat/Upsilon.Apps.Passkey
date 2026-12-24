@@ -238,7 +238,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * A vault closed by another thread while a save writes its last entry: the
-       * vault is saved already, so the save ends normally.
+       * close waits, and the save ends normally.
       */
       public void Case09_Save_EndsNormallyWhenTheVaultClosesMeanwhile()
       {
@@ -254,8 +254,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          database.FlushPendingChanges();
 
          // A save writes the activity log before the vault, and again after it.
-         // The close, started during that last write, drops the user, then waits
-         // to release the file.
+         // The close, started during that last write, keeps the user until it has
+         // ended.
          int logWriteCount = 0;
          Task? close = null;
          serializationCenter.Serializing = value =>
@@ -267,7 +267,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             }
 
             close = Task.Run(() => core.Close(logCloseEvent: false, loginTimeoutReached: false));
-            _ = SpinWait.SpinUntil(() => core.User is null, _timeout).Should().BeTrue();
+            _ = close.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+            _ = core.User.Should().NotBeNull();
          };
 
          database.Save();
@@ -285,14 +286,18 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * A save writes the activity log before the vault, and again after it. When
-       * one of these writes fails, its entries stay pending: the next flush puts
-       * them in the file.
+       * the first write fails, so does the save, and every change stays pending.
+       * When the second one does, the vault is saved already: the save ends
+       * normally. Either way the entries stay pending too: the next flush puts them
+       * in the file.
       */
-      public void Case10_FlushPendingChanges_WritesTheLogAFailedSaveLeft()
+      public void Case10_FlushPendingChanges_WritesTheLogASaveCouldNot()
       {
          UnitTestsHelper.ClearTestEnvironment();
          HookSerializationCenter serializationCenter = new();
          IDatabase database = _createDatabase(serializationCenter, UnitTestsHelper.GetRandomStringArray());
+         int saveCount = 0;
+         database.DatabaseSaved += (_, _) => saveCount++;
 
          foreach (bool vaultWritten in new[] { false, true })
          {
@@ -309,7 +314,19 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             };
 
             _ = database.User!.AddService($"Vault written: {vaultWritten}");
-            _ = database.Invoking(x => x.Save()).Should().Throw<IOException>();
+            Action save = database.Save;
+
+            if (vaultWritten)
+            {
+               _ = save.Should().NotThrow();
+            }
+            else
+            {
+               _ = save.Should().Throw<IOException>();
+            }
+
+            _ = saveCount.Should().Be(vaultWritten ? 1 : 0);
+            _ = database.User.HasChanged().Should().Be(!vaultWritten);
             string? log = _readEntry("activity");
 
             serializationCenter.Serializing = null;

@@ -564,6 +564,53 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          }
       }
 
+      [TestMethod]
+      /*
+       * The disk refuses to replace the file. A complete copy stays beside it when it
+       * holds something the file does not, such as unsaved changes. A write that only
+       * adds to the activity log, or only removes the unsaved changes, leaves none. A
+       * read-only directory (see RefuseDeletion) refuses the copy itself.
+      */
+      public void Case21_RefusedReplace_LeavesACopyOnlyWhenItHoldsMore()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "header" }, "header");
+
+            foreach ((string fileEntry, Action write, bool existed, int copyCount) in new (string, Action, bool, int)[]
+            {
+               ("activity", () => locker.Save(new Payload { Value = "log" }, "activity"), false, 0),
+               ("autosave", () => locker.Save(new Payload { Value = "edits" }, "autosave", ["p1", "p2"]), false, OperatingSystem.IsWindows() ? 1 : 0),
+               ("autosave", () => locker.Delete("autosave"), true, 0),
+            })
+            {
+               using (UnitTestsHelper.RefuseDeletion(path))
+               {
+                  _ = write.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
+               }
+
+               string[] copies = Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp");
+               _ = copies.Should().HaveCount(copyCount);
+
+               foreach (string copy in copies)
+               {
+                  File.Delete(copy);
+               }
+
+               _ = locker.Exists(fileEntry).Should().Be(existed);
+               _ = write.Should().NotThrow();
+               _ = locker.Exists(fileEntry).Should().Be(!existed);
+            }
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
       /// <summary>
       /// Leaves the locker as a reopen refused after a replace does. No test can
       /// take the file at that instant, so the handle is dropped directly.

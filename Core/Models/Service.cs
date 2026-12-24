@@ -22,23 +22,25 @@ namespace Upsilon.Apps.Passkey.Core.Models
       IEnumerable<IAccount> IService.Accounts
       {
          get => Host.Touch(Accounts);
-         set => Accounts = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Accounts),
             needsReview: false,
             oldValue: Accounts,
             newValue: _toAccountList(value),
-            readableValue: $"({string.Join(", ", value.Select(x => x.ToString()))})");
+            readableValue: $"({string.Join(", ", value.Select(x => x.ToString()))})",
+            apply: x => Accounts = x);
       }
 
       string IService.ServiceName
       {
          get => Host.Touch(ServiceName);
-         set => ServiceName = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(ServiceName),
             needsReview: true,
             oldValue: ServiceName,
             newValue: value,
-            readableValue: value);
+            readableValue: value,
+            apply: x => ServiceName = x);
       }
 
       Uri? IService.Url
@@ -58,24 +60,26 @@ namespace Upsilon.Apps.Passkey.Core.Models
                stored = value.IsAbsoluteUri && !ServiceUrlHelper.IsAllowedScheme(value) ? string.Empty : value.OriginalString;
             }
 
-            Url = Host.AutoSave.UpdateValue(ItemId,
+            Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Url),
                needsReview: false,
                oldValue: Url,
                newValue: stored,
-               readableValue: stored);
+               readableValue: stored,
+               apply: x => Url = x);
          }
       }
 
       string IService.Notes
       {
          get => Host.Touch(Notes);
-         set => Notes = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Notes),
             needsReview: false,
             oldValue: Notes,
             newValue: value,
-            readableValue: string.Empty);
+            readableValue: string.Empty,
+            apply: x => Notes = x);
       }
 
       public IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string password)
@@ -89,21 +93,24 @@ namespace Upsilon.Apps.Passkey.Core.Models
             Password = password,
          };
 
-         Accounts.Add(Host.AutoSave.AddValue(ItemId, readableValue: account.ToString(), needsReview: false, account));
-
+         // Before the account joins the vault: a save on another thread may read
+         // it from then on.
          Dictionary<DateTime, IProtectedSecret> oldPasswords = [];
          if (!string.IsNullOrEmpty(password))
          {
             account.Passwords[DateTime.Now] = Host.SecretMemoryProtector.Protect(password);
          }
 
+         Host.AutoSave.AddValue(ItemId, readableValue: account.ToString(), needsReview: false, account, apply: x => Accounts.Add(x));
+
          // Seed autosave with the Passwords dictionary shape (not a plaintext string).
-         _ = Host.AutoSave.UpdateValue(account.ItemId,
+         Host.AutoSave.UpdateValue(account.ItemId,
             fieldName: nameof(account.Password),
             needsReview: true,
             oldValue: oldPasswords,
             newValue: account.Passwords,
-            readableValue: string.Empty);
+            readableValue: string.Empty,
+            apply: x => account.Passwords = x);
 
          return account;
       }
@@ -128,7 +135,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Account accountToRemove = Accounts.FirstOrDefault(x => x.ItemId == account.ItemId)
             ?? throw new KeyNotFoundException($"The {account}' was not found into the {this}'s accounts list");
 
-         _ = Accounts.Remove(Host.AutoSave.DeleteValue(ItemId, readableValue: accountToRemove.ToString(), needsReview: true, accountToRemove));
+         Host.AutoSave.DeleteValue(ItemId, readableValue: accountToRemove.ToString(), needsReview: true, accountToRemove, apply: x => _ = Accounts.Remove(x));
       }
 
       #endregion
@@ -178,14 +185,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
             account.Passwords[DateTime.Now] = Host.SecretMemoryProtector.Protect(password);
          }
 
-         Accounts.Add(Host.AutoSave.AddValue(ItemId, readableValue: account.ToString(), needsReview: false, account));
+         Host.AutoSave.AddValue(ItemId, readableValue: account.ToString(), needsReview: false, account, apply: x => Accounts.Add(x));
 
-         _ = Host.AutoSave.UpdateValue(account.ItemId,
+         Host.AutoSave.UpdateValue(account.ItemId,
             fieldName: nameof(account.Password),
             needsReview: false,
             oldValue: oldPasswords,
             newValue: account.Passwords,
-            readableValue: string.Empty);
+            readableValue: string.Empty,
+            apply: x => account.Passwords = x);
 
          return account;
       }

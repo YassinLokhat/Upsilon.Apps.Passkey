@@ -22,12 +22,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       IEnumerable<IService> IUser.Services
       {
          get => Host.Touch(Services);
-         set => Services = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Services),
             needsReview: false,
             oldValue: Services,
             newValue: _toServiceList(value),
-            readableValue: $"({string.Join(", ", value.Select(x => x.ServiceName))})");
+            readableValue: $"({string.Join(", ", value.Select(x => x.ServiceName))})",
+            apply: x => Services = x);
       }
 
       string IUser.Username
@@ -35,12 +36,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
          get => Host.Touch(Username);
          set
          {
-            _writeCredential(Username != value, () => Username = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Username != value, () => Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Username),
                needsReview: true,
                oldValue: Username,
                newValue: value,
-               readableValue: value));
+               readableValue: value,
+               apply: x => Username = x));
          }
       }
 
@@ -51,12 +53,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
          {
             IEnumerable<IProtectedSecret> newPasskeys = [.. value.Select(Host.SecretMemoryProtector.Protect)];
 
-            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Passkeys = Host.AutoSave.UpdateValue(ItemId,
+            _writeCredential(Host.SerializationCenter.AreDifferent(Passkeys, newPasskeys), () => Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(Passkeys),
                needsReview: true,
                oldValue: Passkeys,
                newValue: newPasskeys,
-               readableValue: string.Empty));
+               readableValue: string.Empty,
+               apply: x => Passkeys = x));
          }
       }
 
@@ -83,7 +86,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             ServiceName = serviceName
          };
 
-         Services.Add(Host.AutoSave.AddValue(ItemId, readableValue: service.ToString(), needsReview: false, value: service));
+         Host.AutoSave.AddValue(ItemId, readableValue: service.ToString(), needsReview: false, value: service, apply: x => Services.Add(x));
 
          return service;
       }
@@ -93,7 +96,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Service serviceToRemove = Services.FirstOrDefault(x => x.ItemId == service.ItemId)
             ?? throw new KeyNotFoundException($"The {service} was not found into the {this}'s services list");
 
-         _ = Services.Remove(Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove));
+         Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove, apply: x => _ = Services.Remove(x));
       }
 
       void IUser.RememberClipboardSecret(string text)
@@ -189,8 +192,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // with a Close from the host (logout, Delete). This gate serializes both: a
       // tick already in progress completes before StopTimer disposes the timer,
       // and a late tick that wins the race observes _timerStopped and bails out
-      // before touching the now-disposed vault. The lock is re-entrant, so the
-      // timeout tick path (which calls Close -> StopTimer) is safe.
+      // before touching the now-disposed vault. The tick that ends the session
+      // leaves this gate before it closes the vault: a close may have to wait for
+      // a save, and takes this gate after its own.
       private readonly System.Threading.Lock _timerGate = new();
       private bool _timerStopped;
 
@@ -210,6 +214,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       {
          string[]? clipboardScrubList = null;
          IClipboardManager? clipboardManager = null;
+         bool isTimedOut = false;
 
          lock (_timerGate)
          {
@@ -238,24 +243,15 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      eventType: ActivityEventType.LoginSessionTimeoutReached,
                      needsReview: true);
 
-                  // Close stops and disposes this timer through StopTimer, so the
-                  // tick must not touch the timer or the host afterwards.
-                  // System.Timers.Timer swallows exceptions from Elapsed: trace
-                  // a failed auto-logout instead of losing it silently.
-                  try
-                  {
-                     Host.CloseOnSessionTimeout();
-                  }
-                  catch (Exception ex) when (_traceSessionTimeoutFailure(ex))
-                  {
-                     // Unreachable: the filter only traces and returns false.
-                  }
-
-                  return;
+                  // The last tick: the ones that come while it closes the vault,
+                  // below, do nothing.
+                  StopTimer();
+                  isTimedOut = true;
                }
             }
 
-            if (Settings.CleaningClipboardTimeout > 0
+            if (!isTimedOut
+               && Settings.CleaningClipboardTimeout > 0
                && _clipboardDeadlineUtc is { } clipboardDeadline
                && utcNow >= clipboardDeadline)
             {
@@ -267,6 +263,20 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
                clipboardManager = Host.ClipboardManager;
                _clipboardDeadlineUtc = utcNow.AddSeconds(Settings.CleaningClipboardTimeout);
+            }
+         }
+
+         if (isTimedOut)
+         {
+            // System.Timers.Timer swallows exceptions from Elapsed: trace
+            // a failed auto-logout instead of losing it silently.
+            try
+            {
+               Host.CloseOnSessionTimeout();
+            }
+            catch (Exception ex) when (_traceSessionTimeoutFailure(ex))
+            {
+               // Unreachable: the filter only traces and returns false.
             }
          }
 
@@ -388,15 +398,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       {
          lock (_timerGate)
          {
-            if (_timerStopped)
+            if (!_timerStopped)
             {
-               return;
+               _timerStopped = true;
+               _timer.Stop();
+               _timer.Elapsed -= _timer_Elapsed;
+               _timer.Dispose();
             }
-
-            _timerStopped = true;
-            _timer.Stop();
-            _timer.Elapsed -= _timer_Elapsed;
-            _timer.Dispose();
          }
 
          lock (_recentClipboardSecretsGate)

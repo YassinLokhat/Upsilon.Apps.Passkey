@@ -757,13 +757,17 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
       [TestMethod]
       /*
-       * A save does not commit while a passkey change is being stored: the new
-       * passkeys could reach the user it writes after its commit check, and
-       * the vault would hold them sealed with the keys of the old ones. That
-       * save fails; the next one seals the vault with the new passkeys.
+       * New passkeys can be stored after a save derived its keys from the old
+       * ones, and before it commits: the vault would hold them sealed with
+       * the keys of the old ones. That save fails, even while the setter has
+       * not ended; the next one seals the vault with the new passkeys.
       */
       public async Task Case15_SaveWhileNewPasskeysAreStored_FailsTheSave()
       {
+         // Only reached by a test that fails: a loaded machine can take several
+         // seconds to stretch the passkeys.
+         TimeSpan timeout = TimeSpan.FromSeconds(60);
+
          UnitTestsHelper.ClearTestEnvironment();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
          string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
@@ -781,17 +785,30 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          string[] keys = [.. core.Passkeys];
          _ = database.User!.AddService("Saved");
 
-         // Hold the setter once the change is in the autosave, while it
-         // records its activity: the new passkeys are not stored yet.
+         // Hold the setter once it has counted the change, before it stores the
+         // new passkeys, then once they are stored, while it records its
+         // activity.
+         int version = core.User!.CredentialVersion;
          int setterThread = 0;
-         using ManualResetEventSlim recording = new();
+         using ManualResetEventSlim counted = new();
+         using ManualResetEventSlim store = new();
+         using ManualResetEventSlim stored = new();
          using ManualResetEventSlim release = new();
+         serializationCenter.Serializing = _ =>
+         {
+            if (Environment.CurrentManagedThreadId == Volatile.Read(ref setterThread)
+               && core.User!.CredentialVersion != version)
+            {
+               counted.Set();
+               _ = store.Wait(timeout);
+            }
+         };
          cryptographyCenter.EncryptingAsymmetrically = () =>
          {
             if (Environment.CurrentManagedThreadId == Volatile.Read(ref setterThread))
             {
-               recording.Set();
-               _ = release.Wait(TimeSpan.FromSeconds(10));
+               stored.Set();
+               _ = release.Wait(timeout);
             }
          };
 
@@ -800,24 +817,22 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             Volatile.Write(ref setterThread, Environment.CurrentManagedThreadId);
             database.User!.Passkeys = newPasskeys;
          });
-         _ = recording.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+         _ = counted.Wait(timeout).Should().BeTrue();
 
-         // Should the save commit, the new passkeys are stored before it
-         // writes the user.
-         serializationCenter.Serializing = value =>
+         // The save stretches the old passkeys: the new ones are stored
+         // meanwhile.
+         cryptographyCenter.SlowHashing = () =>
          {
-            if (value is User
-               && !release.IsSet)
-            {
-               release.Set();
-               _ = change.Wait(TimeSpan.FromSeconds(10));
-            }
+            store.Set();
+            _ = stored.Wait(timeout).Should().BeTrue();
          };
 
          _ = FluentActions.Invoking(database.Save).Should().Throw<InvalidOperationException>();
+         _ = change.IsCompleted.Should().BeFalse();
+         cryptographyCenter.SlowHashing = null;
          serializationCenter.Serializing = null;
          release.Set();
-         await change.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+         await change.WaitAsync(timeout).ConfigureAwait(false);
 
          _ = core.Passkeys.Should().Equal(keys);
          _ = core.User!.CredentialChanged.Should().BeTrue();

@@ -15,7 +15,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       internal const int MaxDepth = 50;
 
       // Serializes stack mutations across concurrent UI/editor threads.
-      // Never hold across Host.ApplyChange / RecordReplay (those re-enter Record).
+      // Never hold across Host.Replay (it re-enters Record).
       private readonly Lock _gate = new();
       private readonly Stack<HistoryEntry> _undo = new();
       private readonly Stack<HistoryEntry> _redo = new();
@@ -189,20 +189,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       private void _apply(HistoryEntry entry, bool undo)
       {
          Change change = entry.ToApplyChange(undo);
-         string readableValue = _readableForReplay(change, entry);
-
-         // Delete must record activity while the item is still in the graph
-         // so ResolveActivityNames can see it; then Apply removes it.
-         if (change.ActionType == ActivityEventType.ItemDeleted)
-         {
-            Host.RecordReplay(change, readableValue, entry.NeedsReview);
-            Host.ApplyChange(change);
-         }
-         else
-         {
-            Host.ApplyChange(change);
-            Host.RecordReplay(change, readableValue, entry.NeedsReview);
-         }
+         Host.Replay(change, _readableForReplay(change, entry), entry.NeedsReview);
       }
 
       // Caller must hold _gate.
@@ -357,12 +344,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
    /// </summary>
    internal interface IEditHistoryHost
    {
-      void ApplyChange(Change change);
-
       /// <summary>
-      /// Syncs autosave dirty state and activity after a history Apply, without
-      /// mutating the live graph again.
+      /// Applies a change of the history to the vault, and records it in the
+      /// autosave and the activity log like any other edit.
       /// </summary>
-      void RecordReplay(Change change, string readableValue, bool needsReview);
+      void Replay(Change change, string readableValue, bool needsReview);
    }
 }

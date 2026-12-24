@@ -37,15 +37,23 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public void Delete()
       {
-         if (User is null)
+         lock (_sessionGate)
          {
-            throw new NullValueException(nameof(User));
-         }
+            if (User is null)
+            {
+               throw new NullValueException(nameof(User));
+            }
 
-         // First: when the file cannot be deleted, the session goes on, with its
-         // pending changes. Once deleted, the file is released: a late timer
-         // cannot write it again.
-         FileLocker.Delete();
+            // First: when the file cannot be deleted, the session goes on, with
+            // its pending changes. Once deleted, the file is released: a late
+            // timer cannot write it again.
+            FileLocker.Delete();
+
+            // A save that waited for the deletion finds no user, as after any
+            // close. Close, below, ends the rest of the session.
+            User.StopTimer();
+            User = null;
+         }
 
          Close(logCloseEvent: false, loginTimeoutReached: false);
       }

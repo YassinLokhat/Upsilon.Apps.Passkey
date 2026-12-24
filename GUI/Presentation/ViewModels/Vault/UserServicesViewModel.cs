@@ -985,8 +985,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          }
       }
 
-      // Ctrl+Shift+P: the selected account's Copy. Not while saving, since the
-      // commit would edit the vault Core is writing on a worker thread (and see
+      // Ctrl+Shift+P: the selected account's Copy. Not while saving: the commit
+      // would make the UI thread wait for Core to write the vault (and see
       // _copyIdentifier).
       private void _copyPassword()
       {

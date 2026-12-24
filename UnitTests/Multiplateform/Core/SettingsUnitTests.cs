@@ -313,20 +313,22 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          foreach ((string fieldName, int value, Func<ISettings, int> read, _) in settings)
          {
-            _ = core.AutoSave.UpdateValue(core.User!.ItemId,
+            core.AutoSave.UpdateValue(core.User!.ItemId,
                fieldName: fieldName,
                needsReview: false,
                oldValue: read(core.User.Settings),
                newValue: value,
-               readableValue: "out of bounds");
+               readableValue: "out of bounds",
+               apply: static _ => { });
          }
 
-         _ = core.AutoSave.UpdateValue(account.ItemId,
+         core.AutoSave.UpdateValue(account.ItemId,
             fieldName: nameof(IAccount.PasswordUpdateReminderDelay),
             needsReview: false,
             oldValue: account.PasswordUpdateReminderDelay,
             newValue: -7,
-            readableValue: "out of bounds");
+            readableValue: "out of bounds",
+            apply: static _ => { });
          database.Close();
 
          IDatabase merged = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);

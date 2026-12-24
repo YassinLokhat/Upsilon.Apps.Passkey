@@ -25,23 +25,25 @@ namespace Upsilon.Apps.Passkey.Core.Models
       string IAccount.Label
       {
          get => Host.Touch(Label);
-         set => Label = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Label),
             needsReview: false,
             oldValue: Label,
             newValue: value,
-            readableValue: value);
+            readableValue: value,
+            apply: x => Label = x);
       }
 
       IEnumerable<IIdentifier> IAccount.Identifiers
       {
          get => Host.Touch(Identifiers);
-         set => Identifiers = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Identifiers),
             needsReview: true,
             oldValue: Identifiers,
             newValue: _toIdentifierList(value),
-            readableValue: $"({string.Join(", ", value.Select(x => x.Value))})");
+            readableValue: $"({string.Join(", ", value.Select(x => x.Value))})",
+            apply: x => Identifiers = x);
       }
 
       string IAccount.Password
@@ -52,33 +54,38 @@ namespace Upsilon.Apps.Passkey.Core.Models
             if (!string.IsNullOrEmpty(value)
                && Password != value)
             {
-               Dictionary<DateTime, IProtectedSecret> oldPasswords = Passwords.CloneWith(Host.SerializationCenter);
-               Password = value;
-               Passwords[DateTime.Now] = _protectSecret(value);
-
-               if (_service is not null)
+               // A new history, stored with the password it ends with: a save on
+               // another thread may be reading the current one.
+               Dictionary<DateTime, IProtectedSecret> passwords = new(Passwords)
                {
-                  if (Service.User.Settings.NumberOfOldPasswordToKeep > 0)
+                  [DateTime.Now] = _protectSecret(value),
+               };
+
+               if (Service.User.Settings.NumberOfOldPasswordToKeep > 0)
+               {
+                  DateTime[] datesToRemove = [.. passwords.Keys
+                     .OrderBy(x => x)
+                     .Take(passwords.Count > Service.User.Settings.NumberOfOldPasswordToKeep
+                        ? passwords.Count - Service.User.Settings.NumberOfOldPasswordToKeep
+                        : 0)];
+
+                  foreach (DateTime dateToRemove in datesToRemove)
                   {
-                     DateTime[] datesToRemove = [.. Passwords.Keys
-                        .OrderBy(x => x)
-                        .Take(Passwords.Count > Service.User.Settings.NumberOfOldPasswordToKeep
-                           ? Passwords.Count - Service.User.Settings.NumberOfOldPasswordToKeep
-                           : 0)];
-
-                     foreach (DateTime dateToRemove in datesToRemove)
-                     {
-                        _ = Passwords.Remove(dateToRemove);
-                     }
+                     _ = passwords.Remove(dateToRemove);
                   }
-
-                  _ = Host.AutoSave.UpdateValue(ItemId,
-                     fieldName: nameof(Password),
-                     needsReview: true,
-                     oldValue: oldPasswords,
-                     newValue: Passwords,
-                     readableValue: string.Empty);
                }
+
+               Host.AutoSave.UpdateValue(ItemId,
+                  fieldName: nameof(Password),
+                  needsReview: true,
+                  oldValue: Passwords,
+                  newValue: passwords,
+                  readableValue: string.Empty,
+                  apply: x =>
+                  {
+                     Password = value;
+                     Passwords = x;
+                  });
             }
          }
       }
@@ -88,12 +95,13 @@ namespace Upsilon.Apps.Passkey.Core.Models
       string IAccount.Notes
       {
          get => Host.Touch(Notes);
-         set => Notes = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Notes),
             needsReview: false,
             oldValue: Notes,
             newValue: value,
-            readableValue: string.Empty);
+            readableValue: string.Empty,
+            apply: x => Notes = x);
       }
 
       int IAccount.PasswordUpdateReminderDelay
@@ -104,24 +112,26 @@ namespace Upsilon.Apps.Passkey.Core.Models
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, IAccount.MaxPasswordUpdateReminderDelay);
 
-            PasswordUpdateReminderDelay = Host.AutoSave.UpdateValue(ItemId,
+            Host.AutoSave.UpdateValue(ItemId,
                fieldName: nameof(PasswordUpdateReminderDelay),
                needsReview: false,
                oldValue: PasswordUpdateReminderDelay,
                newValue: value,
-               readableValue: $"{value}");
+               readableValue: $"{value}",
+               apply: x => PasswordUpdateReminderDelay = x);
          }
       }
 
       AccountOption IAccount.Options
       {
          get => Host.Touch(Options);
-         set => Options = Host.AutoSave.UpdateValue(ItemId,
+         set => Host.AutoSave.UpdateValue(ItemId,
             fieldName: nameof(Options),
             needsReview: false,
             oldValue: Options,
             newValue: value,
-            readableValue: value.ToString());
+            readableValue: value.ToString(),
+            apply: x => Options = x);
       }
 
       #endregion

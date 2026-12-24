@@ -8,10 +8,25 @@ namespace Upsilon.Apps.Passkey.Core.Models
    {
       private int _closed;
 
+      // Completed once the first close has torn the vault down.
+      private readonly TaskCompletionSource _tornDown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+      // Held by a whole save, by a deletion, and by the last writes and the
+      // teardown of a close, so that none of them meets another halfway: a close
+      // waits for a save already running, and a save that comes after a close
+      // finds no user. Taken before any other lock of the vault, the session
+      // timer's included. Host code (events) never runs under it.
+      private readonly Lock _sessionGate = new();
+
       private void _save(bool logSaveEvent, bool refreshAlerts = true)
       {
-         _saveActivities(rebuildStringActivities: true);
-         _saveDatabase(logSaveEvent, refreshAlerts);
+         lock (_sessionGate)
+         {
+            _saveActivities(rebuildStringActivities: true);
+            _saveDatabase(logSaveEvent, refreshAlerts);
+         }
+
+         DatabaseSaved?.Invoke(this, EventArgs.Empty);
       }
 
       private void _saveDatabase(bool logSaveEvent, bool refreshAlerts = true)
@@ -82,19 +97,34 @@ namespace Upsilon.Apps.Passkey.Core.Models
                needsReview: false);
          }
 
-         // DatabaseSaved (and any earlier debounced item events) must hit disk
-         // before Save returns, matching the previous durability guarantee.
-         ActivityCenter.Flush();
+         _flushActivitiesOnceSaved();
 
          if (refreshAlerts)
          {
             _queueAlertScan();
          }
 
-         // The local, not the property: another thread may have closed the vault.
          user.ResetTimer();
+      }
 
-         DatabaseSaved?.Invoke(this, EventArgs.Empty);
+      // DatabaseSaved (and any earlier debounced item events) should hit disk
+      // before Save returns. When the disk refuses them, the save is done all the
+      // same: the vault is written, its changes are no longer pending, and a host
+      // told otherwise would put back values, passkeys included, that the file no
+      // longer holds. The entries stay pending (see ActivityCenter.Save). A file
+      // that another program has just put in place of ours, or whose archive no
+      // longer opens, is reported: what this save wrote can no longer be read.
+      private void _flushActivitiesOnceSaved()
+      {
+         try
+         {
+            ActivityCenter.Flush();
+         }
+         catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException)
+            and not ExternalVaultReplacedException)
+         {
+            System.Diagnostics.Trace.TraceWarning($"The activity log could not be written after a save: {ex.GetType().Name}");
+         }
       }
 
       private void _saveActivities(bool rebuildStringActivities)
@@ -110,9 +140,18 @@ namespace Upsilon.Apps.Passkey.Core.Models
       internal void Close(bool logCloseEvent, bool loginTimeoutReached)
       {
          // Hosts may close from several paths (logout, idle timeout, Delete):
-         // only the first one flushes, tears down and raises DatabaseClosed.
+         // only the first one flushes, tears down and raises DatabaseClosed. The
+         // others wait for it: a host may exit as soon as its call returns, which
+         // would cut short what an auto-logout is still writing.
          if (Interlocked.Exchange(ref _closed, 1) != 0)
          {
+            // Unless this thread is the one they would wait for: the one that
+            // closes, or that saves while the close waits for it.
+            if (!_sessionGate.IsHeldByCurrentThread)
+            {
+               _tornDown.Task.Wait();
+            }
+
             return;
          }
 
@@ -121,11 +160,23 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // until the process exits.
          try
          {
-            _flushOnClose(logCloseEvent);
+            lock (_sessionGate)
+            {
+               try
+               {
+                  _flushOnClose(logCloseEvent);
+               }
+               finally
+               {
+                  _teardownSession();
+               }
+            }
          }
          finally
          {
-            _teardownSession(loginTimeoutReached);
+            // Before the events: a handler may close the vault again.
+            _tornDown.SetResult();
+            _notifyClosed(loginTimeoutReached);
          }
       }
 
@@ -180,17 +231,34 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
       }
 
-      private void _teardownSession(bool loginTimeoutReached)
+      private void _teardownSession()
       {
-         // Stop the session timer before tearing down the file handle: this both
-         // blocks until any in-flight tick finishes and prevents future ticks
-         // from operating on the disposed FileLocker.
+         // Stop the session timer before tearing down the file handle: this waits
+         // for a tick that is recording the timeout, and the later ones do
+         // nothing, so that none of them meets the disposed FileLocker.
          User?.StopTimer();
 
-         // Clear raises HistoryChanged into host code, possibly on the session
-         // timer thread (auto-logout). A throwing subscriber must not abort the
-         // teardown: the user would stay decrypted with the timer already stopped,
-         // and DatabaseClosed would never reach the host.
+         // First: each waits for a deferred write already running, which still
+         // needs the keys and the file released below.
+         AutoSave.Dispose();
+         ActivityCenter.Dispose();
+
+         User = null;
+         Username = string.Empty;
+         Passkeys = [];
+         lock (_alertScanGate)
+         {
+            _coreAlerts.Clear();
+         }
+
+         FileLocker.Dispose();
+      }
+
+      // Runs host code, possibly on the session timer thread (auto-logout), once
+      // the vault is torn down: a throwing HistoryChanged subscriber cannot leave
+      // the user decrypted, nor keep DatabaseClosed from the host.
+      private void _notifyClosed(bool loginTimeoutReached)
+      {
          try
          {
             // Drop undo/redo secret-bearing JSON with the session (never persisted).
@@ -198,21 +266,6 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
-            // First: each waits for a deferred write already running, which still
-            // needs the keys and the file released below.
-            AutoSave.Dispose();
-            ActivityCenter.Dispose();
-
-            User = null;
-            Username = string.Empty;
-            Passkeys = [];
-            lock (_alertScanGate)
-            {
-               _coreAlerts.Clear();
-            }
-
-            FileLocker.Dispose();
-
             DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
          }
       }
