@@ -6,7 +6,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
 {
    /// <summary>
    /// Debounced, onion-encrypted list of unsaved <see cref="Change"/>s. Lock
-   /// order when nested: AutoSave → ActivityCenter → FileLocker.
+   /// order when nested: AutoSave → ActivityCenter → FileLocker, or AutoSave →
+   /// EditHistory.
    /// </summary>
    internal sealed class AutoSave : IDisposable
    {
@@ -25,15 +26,21 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // the DeferredPersistence timer / Flush path (disk writes). An edit also
       // changes the vault itself under it (see _record), so a save never reads a
       // half-made edit. Lock order when nested with ActivityCenter is always
-      // AutoSave → ActivityCenter → FileLocker; never the reverse. A deferred
-      // write takes its own lock before this one: never call _deferred.Flush or
-      // Dispose while holding it.
+      // AutoSave → ActivityCenter → FileLocker, and with EditHistory, AutoSave →
+      // EditHistory; never the reverse. A deferred write takes its own lock before
+      // this one: never call _deferred.Flush or Dispose while holding it.
       private readonly Lock _gate = new();
 
       // Field edits often arrive in bursts (typing, multi-property forms). Writing
       // the onion-encrypted ZIP entry on every keystroke is the dominant I/O cost
       // of an interactive session; coalesce them into one write after a short idle.
       private readonly DeferredPersistence _deferred;
+
+      // Number of the last recorded change. A replay follows these numbers, not
+      // the clock: one that goes back between two edits (end of daylight saving
+      // time, another time zone) would replay a change before the one that adds
+      // its item, and fail the login.
+      private long _lastIndex;
 
       public AutoSave()
       {
@@ -43,7 +50,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// <summary>
       /// Stores a new value in the vault through <paramref name="apply"/> and
       /// records the change (see <see cref="_record"/>). An equal value is stored
-      /// too, but there is no change to record.
+      /// too, but there is no change to record. A change that only completes
+      /// another edit, such as the password an account is added with, is not
+      /// <paramref name="undoable"/>: undoing that edit undoes both.
       /// </summary>
       internal void UpdateValue<T>(string itemId,
          string fieldName,
@@ -51,7 +60,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          T oldValue,
          T newValue,
          string readableValue,
-         Action<T> apply) where T : notnull
+         Action<T> apply,
+         bool undoable = true) where T : notnull
       {
          if (!Host.SerializationCenter.AreDifferent(oldValue, newValue))
          {
@@ -72,7 +82,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             NewValue = newValue.SerializeWith(Host.SerializationCenter),
          };
 
-         _record(change, readableValue, needsReview, () => apply(newValue), isReplay: false);
+         _record(change, readableValue, needsReview, () => apply(newValue), isReplay: false, undoable);
       }
 
       /// <summary>
@@ -100,10 +110,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       /// <summary>
       /// Undo and redo: applies <paramref name="change"/> to the vault through
-      /// <paramref name="apply"/> and records it like any other edit.
+      /// <paramref name="apply"/> and records it like any other edit, except in
+      /// the history, which moves the step itself.
       /// </summary>
       internal void Replay(Change change, string readableValue, bool needsReview, Action apply)
-         => _record(change, readableValue, needsReview, apply, isReplay: true);
+         => _record(change, readableValue, needsReview, apply, isReplay: true, undoable: false);
 
       private void _recordItem<T>(ActivityEventType action,
          string itemId,
@@ -119,7 +130,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             NewValue = value.SerializeWith(Host.SerializationCenter),
          };
 
-         _record(change, readableValue, needsReview, () => apply(value), isReplay: false);
+         _record(change, readableValue, needsReview, () => apply(value), isReplay: false, undoable: true);
       }
 
       private enum ChangeMergeResult
@@ -135,7 +146,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// the change stays pending. In two steps, a save in between would write the
       /// old value and drop the change, and the edit would never reach the file.
       /// </summary>
-      private void _record(Change change, string readableValue, bool needsReview, Action apply, bool isReplay)
+      private void _record(Change change, string readableValue, bool needsReview, Action apply, bool isReplay, bool undoable)
       {
          string changeKey = $"{change.ItemId}\t{change.FieldName}";
          string? username;
@@ -166,7 +177,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                apply();
             }
 
-            change.Index = DateTime.Now.Ticks;
+            change.Index = _nextIndex();
 
             if (!Changes.ContainsKey(changeKey))
             {
@@ -187,11 +198,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
                Host.CancelPendingItemUpdatedActivity(change.ItemId, change.FieldName);
             }
 
-            Host.NotifyEditHistory(change, ChangeMergeKind.Cancelled, readableValue, needsReview);
+            _notifyEditHistory(change, readableValue, needsReview, undoable);
             return;
          }
 
-         Host.NotifyEditHistory(change, ChangeMergeKind.Recorded, readableValue, needsReview);
+         _notifyEditHistory(change, readableValue, needsReview, undoable);
 
          // ActivityCenter takes its own gate; we deliberately do not hold _gate
          // here so RSA encrypt + activity insert cannot stall an autosave flush.
@@ -206,45 +217,85 @@ namespace Upsilon.Apps.Passkey.Core.Models
             needsReview);
       }
 
+      private void _notifyEditHistory(Change change, string readableValue, bool needsReview, bool undoable)
+      {
+         if (undoable)
+         {
+            Host.NotifyEditHistory(change, readableValue, needsReview);
+         }
+      }
+
+      // Caller must hold _gate. The first number continues after the changes read
+      // back from the file: they are numbered again, in the same order, whatever
+      // they were numbered with (a timestamp, in earlier versions).
+      private long _nextIndex()
+      {
+         if (_lastIndex == 0)
+         {
+            foreach (Change change in _changesInOrder())
+            {
+               change.Index = ++_lastIndex;
+            }
+         }
+
+         return ++_lastIndex;
+      }
+
       // Caller must hold _gate.
+      private List<Change> _changesInOrder()
+         => [.. Changes.Values.SelectMany(static x => x).OrderBy(static x => x.Index)];
+
+      // Caller must hold _gate. Keeps one update per field: its last value, and
+      // the saved one as OldValue. It is a copy, because the edit history needs
+      // the value currentChange replaced.
       private ChangeMergeResult _mergeChanges(string changeKey, Change currentChange)
       {
-         Change? lastUpdate = Changes[changeKey].LastOrDefault(x => x.ActionType == ActivityEventType.ItemUpdated);
+         List<Change> changes = Changes[changeKey];
+         Change? lastUpdate = changes.LastOrDefault(x => x.ActionType == ActivityEventType.ItemUpdated);
 
          if (currentChange.ActionType != ActivityEventType.ItemUpdated
             || lastUpdate is null)
          {
-            Changes[changeKey].Add(currentChange);
+            changes.Add(currentChange);
             return ChangeMergeResult.Recorded;
          }
 
-         _ = Changes[changeKey].Remove(lastUpdate);
-
-         // AddAccount seeds Password with an empty OldValue + string NewValue.
-         // A later dictionary commit must keep its own OldValue baseline so Undo
-         // can restore the previous Passwords map.
-         bool inheritOldValue = currentChange.FieldName != nameof(Account.Password)
-            || !EditHistory.IsEmptyPasswordSeedOldValue(lastUpdate.OldValue)
-            || EditHistory.IsEmptyPasswordSeedOldValue(currentChange.OldValue);
-
-         if (inheritOldValue)
+         Change merged = new()
          {
-            currentChange.OldValue = lastUpdate.OldValue;
-         }
+            Index = currentChange.Index,
+            ActionType = currentChange.ActionType,
+            ItemId = currentChange.ItemId,
+            FieldName = currentChange.FieldName,
+            OldValue = lastUpdate.OldValue,
+            NewValue = currentChange.NewValue,
+         };
 
-         if (currentChange.OldValue != currentChange.NewValue)
+         _ = changes.Remove(lastUpdate);
+         changes.Add(merged);
+
+         if (_isPending(merged))
          {
-            Changes[changeKey].Add(currentChange);
             return ChangeMergeResult.Recorded;
          }
 
-         if (Changes[changeKey].Count == 0)
+         // Back to its saved value, the field still belongs to the replay while
+         // other changes wait: one of them may hold the value it had in between
+         // (its whole account list, when an account was moved meanwhile). Once
+         // nothing is left to save, nothing stays, in the file either (see
+         // _writeToDisk).
+         if (!Changes.Values.Any(static x => x.Any(_isPending)))
          {
-            _ = Changes.Remove(changeKey);
+            Changes.Clear();
          }
 
          return ChangeMergeResult.Cancelled;
       }
+
+      // False for a field put back to its saved value: it is only there for the
+      // replay (see _mergeChanges).
+      private static bool _isPending(Change change)
+         => change.ActionType != ActivityEventType.ItemUpdated
+            || change.OldValue != change.NewValue;
 
       internal void ApplyChanges(bool deleteFile)
       {
@@ -252,7 +303,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
          lock (_gate)
          {
-            changes = [.. Changes.Values.SelectMany(x => x).OrderBy(x => x.Index)];
+            changes = _changesInOrder();
          }
 
          foreach (Change change in changes)
@@ -272,7 +323,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       {
          lock (_gate)
          {
-            return Changes.Any(x => x.Key.StartsWith(itemId, StringComparison.Ordinal));
+            return Changes.Any(x => x.Key.StartsWith(itemId, StringComparison.Ordinal)
+               && x.Value.Any(_isPending));
          }
       }
 
@@ -280,7 +332,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       {
          lock (_gate)
          {
-            return Changes.Any(x => x.Key == $"{itemId}\t{fieldName}");
+            return Changes.TryGetValue($"{itemId}\t{fieldName}", out List<Change>? changes)
+               && changes.Any(_isPending);
          }
       }
 
@@ -337,14 +390,17 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // AutoSave → FileLocker.
          lock (_gate)
          {
-            // A timer flush can race with Clear (e.g. during Save). If the pending
-            // changes were discarded, do not recreate the autosave ZIP entry.
-            if (Changes.Count == 0)
+            if (Changes.Count != 0)
             {
-               return;
+               Host.SaveAutoSave(this);
             }
-
-            Host.SaveAutoSave(this);
+            // Every change was undone: the values the entry still holds must not
+            // stay in the file. After a save, which removes the entry itself, a
+            // timer flush that raced with it finds nothing to do.
+            else if (Host.AutoSaveEntryExists())
+            {
+               Host.DeleteAutoSaveEntry();
+            }
          }
       }
    }

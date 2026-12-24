@@ -307,12 +307,14 @@ login:
   protector without changing Core.
 - **Session undo/redo (`IEditHistory`)**: vault field edits, adds, and deletes
   are recorded in a process-memory stack (capped) for Undo/Redo within the same
-  unlocked session. Entries reuse the same JSON shape as autosave `Change`
-  payloads, so password and account blobs may be retained as plaintext strings
-  in RAM until logout (same Reveal-into-JSON path as autosave). The stack is
-  never written to the `.pku`, is cleared on `Close` / auto-logout, and must not
-  surface Old/New values in UI labels, logs, or activity `FieldValue`. Master
-  username and passkeys are excluded from the stack. See also "Known Limitations".
+  unlocked session. An entry holds the value its edit replaced and the new one;
+  each validated password is an entry of its own. Entries reuse the same JSON
+  shape as autosave `Change` payloads, so password and account blobs may be
+  retained as plaintext strings in RAM until logout (same Reveal-into-JSON path as
+  autosave). The stack is never written to the `.pku`, is cleared on `Close` /
+  auto-logout, and must not surface Old/New values in UI labels, logs, or activity
+  `FieldValue`. Master username and passkeys are excluded from the stack. See also
+  "Known Limitations".
 - `IDatabase.Login` takes a plain `string` passkey (there is no `SecureString`
   overload on the Core API). The WPF GUI keeps the typed secret in
   `PasswordBox.SecurePassword` and copies it out through the

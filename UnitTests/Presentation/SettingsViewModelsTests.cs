@@ -768,8 +768,8 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * The disk fails while the vault is written: the user is told why, the vault keeps
-       * its previous values, and the settings stay open with the picked ones. Saving
-       * again stores them.
+       * its previous values, which no undo turns back into the refused ones, and the
+       * settings stay open with the picked ones. Saving again stores them.
       */
       public async Task UserSettings_FailedSave_CanBeTriedAgain()
       {
@@ -795,6 +795,7 @@ namespace UnitTests.Presentation
          vm.IsCloseRequested.Should().BeFalse();
          settings.LogoutTimeout.Should().Be(0);
          settings.Theme.Should().BeEmpty();
+         database.EditHistory.CanUndo.Should().BeFalse();
 
          serialization.Serializing = null;
          await vm.SaveAsync();

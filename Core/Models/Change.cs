@@ -4,8 +4,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
 {
    /// <summary>
    /// One unsaved field edit (or add/delete) waiting in the autosave ZIP entry.
-   /// <see cref="Index"/> is a timestamp used to replay changes in order;
-   /// <see cref="long.MaxValue"/> means "not yet sequenced".
+   /// <see cref="Index"/> grows with each edit and gives the replay its order
+   /// (earlier versions stored a timestamp there); <see cref="long.MaxValue"/>
+   /// means "not yet sequenced".
    /// </summary>
    internal sealed class Change
    {

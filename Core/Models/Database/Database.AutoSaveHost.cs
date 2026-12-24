@@ -92,8 +92,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       void IAutoSaveHost.SaveAutoSave(AutoSave autoSave)
          => FileLocker.Save(autoSave, AutoSaveFileEntry, Passkeys);
 
-      void IAutoSaveHost.NotifyEditHistory(Change change, ChangeMergeKind mergeKind, string readableValue, bool needsReview)
-         => EditHistory.Record(change, mergeKind, readableValue, needsReview);
+      void IAutoSaveHost.NotifyEditHistory(Change change, string readableValue, bool needsReview)
+         => EditHistory.Record(change, readableValue, needsReview);
 
       void IEditHistoryHost.Replay(Change change, string readableValue, bool needsReview)
          => AutoSave.Replay(change, readableValue, needsReview, () => User?.Apply(change));

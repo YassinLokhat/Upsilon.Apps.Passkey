@@ -56,7 +56,7 @@ Once unlocked, account passwords, password history, master passkeys, and the RSA
 
 The session key never leaves RAM and dies with the process; a dump of the wrapped blobs after exit is worthless. Persistence still stores plaintext JSON **inside** the onion-encrypted `database` / `autosave` entries — in-memory wrapping is not a second at-rest scheme. Core depends only on the Interfaces ports; hosts may substitute another `ISecretMemoryProtector` without changing Core.
 
-Session **Undo/Redo** (`IEditHistory`) keeps a capped in-memory stack of autosave-shaped JSON deltas (may include password/account blobs as plaintext strings) until `Close` / auto-logout. It is never written to the `.pku`. Username and master passkeys are excluded. UI/activity must not surface Old/New values.
+Session **Undo/Redo** (`IEditHistory`) keeps a capped in-memory stack of autosave-shaped JSON deltas (the value each edit replaced and the new one, which may include password/account blobs as plaintext strings) until `Close` / auto-logout. It is never written to the `.pku`. Username and master passkeys are excluded. UI/activity must not surface Old/New values.
 
 `IDatabase.Login` takes a plain `string` passkey (no `SecureString` overload on Core). The WPF GUI copies it out of `SecurePassword` and zeroes the BSTR before `LoginAsync` runs on the managed copy — [[WPF Client]].
 

@@ -1123,6 +1123,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                AppServices.Log.Warn($"Restoring the user settings failed: {ErrorText.ForLog(again)}");
             }
 
+            // Undo would go back through the refused values, one by one.
+            database.EditHistory.Clear();
+
             return ex;
          }
          finally

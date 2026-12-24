@@ -82,6 +82,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
             // The file now holds the credentials of credentialVersion. A
             // change made during the commit is newer: it stays pending.
             user.MarkCredentialSaved(credentialVersion);
+
+            // An edit made from here on is undone back to the saved value.
+            EditHistory.EndStep();
          });
 
          if (logSaveEvent)
@@ -262,7 +265,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          try
          {
             // Drop undo/redo secret-bearing JSON with the session (never persisted).
-            EditHistory.Clear();
+            EditHistory.Close();
          }
          finally
          {

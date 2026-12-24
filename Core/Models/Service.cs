@@ -110,7 +110,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             oldValue: oldPasswords,
             newValue: account.Passwords,
             readableValue: string.Empty,
-            apply: x => account.Passwords = x);
+            apply: x => account.Passwords = x,
+            undoable: false);
 
          return account;
       }
@@ -193,7 +194,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             oldValue: oldPasswords,
             newValue: account.Passwords,
             readableValue: string.Empty,
-            apply: x => account.Passwords = x);
+            apply: x => account.Passwords = x,
+            undoable: false);
 
          return account;
       }
