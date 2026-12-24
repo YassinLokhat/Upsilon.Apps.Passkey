@@ -491,6 +491,13 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       }
 
       /// <summary>
+      /// Drops a pending deferred write, once one already running has ended: only
+      /// an explicit write still reaches the file. A closing vault calls it while
+      /// it still has its user and its keys.
+      /// </summary>
+      internal void EndDeferredWrites() => _deferred.Dispose();
+
+      /// <summary>
       /// Drops the decrypted rows, once a write already running has ended: the
       /// log only stays in the file, encrypted. Every later row is refused.
       /// </summary>

@@ -269,9 +269,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // nothing, so that none of them meets the disposed FileLocker.
          User?.StopTimer();
 
-         // First: waits for a deferred write already running, which still needs
-         // the keys released below.
+         // First: each waits for a deferred write already running, which still
+         // needs the keys and the file released below.
          AutoSave.Dispose();
+         ActivityCenter.EndDeferredWrites();
 
          _logOut_NoLock();
          Username = string.Empty;
@@ -285,8 +286,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             _coreAlerts.Clear();
          }
 
-         // Waits for a write of the log already running, which still needs the
-         // file released below.
+         // Waits for any other write of the log already running, which still needs
+         // the file released below.
          ActivityCenter.Dispose();
 
          FileLocker.Dispose();
