@@ -22,6 +22,8 @@ For `database` / `autosave`:
 3. Base64
 4. Symmetric onion encrypts that compressed payload
 
+These two entries are never written without a key. Closing a vault drops its keys: a write that comes after that is refused, never stored compressed only.
+
 The `activity` entry skips the onion: records are already protected individually with per-record RSA hybrid encryption before the shared compress/Base64 step. The envelope itself holds seal metadata and the RSA public key only — **no cleartext username**, so a stolen `.pku` does not reveal the account name from this entry.
 
 Compressing **before** encryption is deliberate: GZip shrinks structured plaintext, not high-entropy ciphertext. The trade-off is compressed size leakage (ciphertext length tracks approximate vault size) — documented under known limitations on [[Security]].
@@ -73,12 +75,12 @@ GZip decompression uses a bounded copy; oversize or unexpected vault layout rais
 
 * File access is serialized through a re-entrant lock (`FileLocker`) so a save cannot collide with the session-timeout timer.
 * Each entry update builds a complete replacement archive in memory, writes it to a sibling temp file (flushed with write-through), then `File.Move(overwrite)` swaps it onto the `.pku` path. Readers see either the previous intact archive or the new one — never a torn `ZipArchiveMode.Update` rewrite, and never trailing garbage when the archive shrinks. If the move still fails after retries, Save fails and the complete `.tmp` sibling is kept for recovery (no in-place rewrite of the live `.pku`).
-* `Save` writes the `header` and the `database` and removes the `autosave` entry in **one** replace: after a crash the file holds either the previous `database` with its `autosave`, or the new one without any, never a `database` next to an `autosave` sealed with other passkeys. New passkeys take effect in the session only once that replace succeeds: a `Save` that fails before the replace keeps the current keys and the unsaved changes. Known limit: when the file cannot be reopened right after a successful replace, `Save` still throws although the file now holds the new passkeys and no `autosave`.
-* The session handle is released only for that replace and reacquired immediately afterwards. Outside that window the handle stays open with `FileShare.Read | FileShare.Delete`: other processes may read the file, but not write it. A sibling `<vault>.pku.lock` (`FileShare.None`) enforces the single-writer rule on Linux as well. `Delete` is required so the atomic `File.Move(overwrite)` can swap the sibling temp file into place.
+* `Save` writes the `header` and the `database` and removes the `autosave` entry in **one** replace: after a crash the file holds either the previous `database` with its `autosave`, or the new one without any, never a `database` next to an `autosave` sealed with other passkeys. New passkeys take effect in the session only once that replace succeeds: a `Save` that fails before the replace keeps the current keys and the unsaved changes. Known limit: the activity log is written after that replace, and when that write fails, `Save` throws although the file already holds the new passkeys and no `autosave`.
+* The session handle is released only for that replace and reacquired immediately afterwards. If the replace succeeds but the file cannot be reopened, the write is done: the session reopens the file at its next use, provided it is still the one it wrote. The same goes for a vault file that could not be deleted. Otherwise, outside that window, the handle stays open with `FileShare.Read | FileShare.Delete`: other processes may read the file, but not write it. A sibling `<vault>.pku.lock` (`FileShare.None`) enforces the single-writer rule on Linux as well. `Delete` is required so the atomic `File.Move(overwrite)` can swap the sibling temp file into place.
 
 ### Deferred persistence
 
-While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`. Pre-login events still write immediately.
+While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started. Pre-login events still write immediately.
 
 ## Concrete scenario: crash during edits
 

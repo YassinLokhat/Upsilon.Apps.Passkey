@@ -210,6 +210,9 @@ login:
   before any key can be derived.
 - Each entry pipeline is: JSON serialize → GZip compress → Base64, then (for
   `database`/`autosave`) the symmetric onion encrypts that compressed payload.
+  `database` and `autosave` are never written without a key: closing a vault
+  drops its keys, and a write that comes after that is refused instead of
+  storing the data compressed only.
   The `activity` entry skips the onion: its records are already protected
   individually with per-record RSA hybrid encryption before that shared
   compress/Base64 step. The activity envelope stores only seal metadata and the
@@ -226,15 +229,18 @@ login:
   shrinks. The session handle is released only for that replace and reacquired
   immediately afterwards. If `File.Move` still fails after retries (for example
   a sustained AV lock), Save **fails** and a complete sibling `.tmp` archive is
-  left for recovery — the live `.pku` is not rewritten in place.
+  left for recovery — the live `.pku` is not rewritten in place. If the replace
+  succeeds but the file cannot be reopened, the write is done: the session
+  reopens the file at its next use, provided it is still the one it wrote. The
+  same goes for a vault file that could not be deleted.
 - **Save is one commit**: `Save` writes the `header` and `database` entries and
   removes the `autosave` entry in a single replace, and the session switches to
   newly derived passkeys only once that replace succeeds. A crash therefore
   never leaves a `database` sealed with new passkeys next to an `autosave`
   sealed with the previous ones, and a Save that fails before the replace
-  keeps the current keys and the unsaved changes. Known limit: when the file
-  cannot be reopened right after a successful replace, Save still reports a
-  failure although the file now holds the new passkeys. At login, an
+  keeps the current keys and the unsaved changes. Known limit: the activity
+  log is written after that replace, and when that write fails, Save reports a
+  failure although the file already holds the new passkeys. At login, an
   `autosave` the session cannot read (damaged, left sealed with other
   passkeys by an earlier version, or in a form this version does not read)
   is deleted instead of blocking the login, once a reviewable
@@ -242,11 +248,14 @@ login:
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
-  and on `Close`. Pre-login events (open, failed login) still write immediately
-  so the audit trail survives a crash before the session starts.
+  and on `Close`. `Close` also waits for a deferred write that has already
+  started, so nothing is still writing to a closed vault. Pre-login events (open,
+  failed login) still write immediately so the audit trail survives a crash
+  before the session starts.
   The `.pku` handle is held open for the whole session
-  (`FileShare.Read | FileShare.Delete`) outside the brief atomic-replace window
-  above; other processes may still open the file for reading, but not for writing.
+  (`FileShare.Read | FileShare.Delete`), except during the brief atomic replace
+  and after a refused reopen or deletion (see above); other processes may still
+  open the file for reading, but not for writing.
   A sibling `<vault>.pku.lock` opened with `FileShare.None` enforces that
   single-writer rule on Linux as well (Unix share modes are advisory).
   `FileShare.Delete` is required so the atomic replace can swap the sibling temp

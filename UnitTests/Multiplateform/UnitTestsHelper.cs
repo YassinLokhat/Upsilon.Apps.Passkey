@@ -1,6 +1,7 @@
 ﻿using FluentAssertions;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -289,6 +290,43 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
          {
             Directory.Delete(directory, true);
          }
+      }
+
+      /// <summary>
+      /// Keeps a file from being deleted until the returned object is disposed.
+      /// On Windows, another handle that does not share deletion is enough. No
+      /// handle prevents it elsewhere, but a read-only directory does, except for
+      /// root: the test is then skipped.
+      /// </summary>
+      public static IDisposable RefuseDeletion(string filePath)
+      {
+         if (OperatingSystem.IsWindows())
+         {
+            return new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+         }
+
+         if (Environment.IsPrivilegedProcess)
+         {
+            Assert.Inconclusive("Root deletes files in a read-only directory too.");
+         }
+
+         return new ReadOnlyDirectory(Path.GetDirectoryName(filePath)!);
+      }
+
+      [UnsupportedOSPlatform("windows")]
+      private sealed class ReadOnlyDirectory : IDisposable
+      {
+         private readonly string _path;
+         private readonly UnixFileMode _mode;
+
+         public ReadOnlyDirectory(string path)
+         {
+            _path = path;
+            _mode = File.GetUnixFileMode(path);
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+         }
+
+         public void Dispose() => File.SetUnixFileMode(_path, _mode);
       }
 
       public static string GetUsername([CallerMemberName] string username = "") => username;

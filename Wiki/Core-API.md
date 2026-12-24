@@ -41,13 +41,13 @@ Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `
 | `Activities` / `CoreAlerts` | Current audit trail and computed alerts |
 | `SecretMemoryProtector` | Injected at Create/Open; wraps account passwords, passkeys, and the RSA private key as `IProtectedSecret` |
 | `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
-| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A failed Save (for example an `IOException`) keeps the session's keys and unsaved changes. |
-| `Delete` | Delete the vault file. Requires login. |
+| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A Save that fails before that replace (for example with an `IOException`) keeps the session's keys and unsaved changes. The activity log is written after it: when only that write fails, Save throws although the vault is saved. |
+| `Delete` | Delete the vault file and end the session. Requires login. When the file cannot be deleted, it throws and the session stays open, with its unsaved changes. |
 | `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. |
 | `HasChanged(itemId)` / `HasChanged(itemId, fieldName)` | Dirty tracking for UI |
 | `ImportFromFile` / `ExportToFile` (+ Async) | `.json` or `.csv` only — returns `ImportExportError` (see [[Import Export]]) |
 | `RefreshAlerts` | Re-run the Core alert scan without saving (e.g. after host posture changes) |
-| `FlushPendingChanges` | Write debounced autosave and activity entries now, without saving the user or sealing the log (e.g. before the OS may kill a backgrounded app) |
+| `FlushPendingChanges` | Write debounced autosave and activity entries now, without saving the user or sealing the log (e.g. before the OS may kill a backgrounded app). Returns once they are in the file, even when a deferred write had already started; throws when they cannot be written. Does not wait for a `Save` running on another thread. |
 
 Events: `AutoSaveDetected`, `DatabaseSaved`, per-kind Core alert events (`CoreAlertsChanged` (filter on `AlertsChangedEventArgs.Kind`) / `CoreAlertsScanCompleted`, `DatabaseClosed` (`LogoutEventArgs.LoginTimeoutReached` tells you whether idle timeout closed the session).
 

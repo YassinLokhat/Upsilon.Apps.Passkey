@@ -98,14 +98,19 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
 
       /// <summary>
       /// Writes debounced autosave and activity entries to the vault file now,
-      /// without saving the user or sealing the activity log. Lets a host copy a
-      /// complete file (e.g. before the OS may kill a backgrounded app).
-      /// No-op when not logged in.
+      /// without saving the user or sealing the activity log. Returns once they
+      /// are in the file, even when a deferred write had already started, or
+      /// throws when they cannot be written. A <see cref="Save"/> running on
+      /// another thread is not waited for. Lets a host copy a complete file (e.g.
+      /// before the OS may kill a backgrounded app). No-op when not logged in.
       /// </summary>
       void FlushPendingChanges();
 
       /// <summary>
-      /// Delete the vault file. Throws <see cref="NullValueException"/> if not logged in.
+      /// Delete the vault file and end the session. Throws <see cref="NullValueException"/>
+      /// if not logged in. When the file cannot be deleted, throws
+      /// (<see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>) and
+      /// leaves the session open, with its unsaved changes.
       /// </summary>
       void Delete();
 

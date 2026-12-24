@@ -1269,6 +1269,45 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A vault whose file cannot be deleted stays open, with its user and its
+       * unsaved changes. The deletion goes through once the file is free.
+      */
+      public void Case29_RefusedDelete_KeepsTheSessionAndItsChanges()
+      {
+         // Given
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         bool closed = false;
+         database.DatabaseClosed += (_, _) => closed = true;
+         _ = database.User!.AddService("Pending");
+
+         // When
+         using (UnitTestsHelper.RefuseDeletion(databaseFile))
+         {
+            Action delete = database.Delete;
+            _ = delete.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
+         }
+
+         // Then
+         _ = closed.Should().BeFalse();
+         _ = database.User.Should().NotBeNull();
+
+         database.Close();
+         IDatabase databaseLoaded = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
+         _ = databaseLoaded.User!.Services.Should().ContainSingle(x => x.ServiceName == "Pending");
+
+         databaseLoaded.Delete();
+         _ = File.Exists(databaseFile).Should().BeFalse();
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       // Plaintext of a well-formed log entry, as the vault writes one.
       private static string _activityRow(long ticks, string username)
          => new Activity(ticks,

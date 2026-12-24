@@ -107,8 +107,25 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private static FileStream _openSessionLock(string filePath)
          => new(_sessionLockPath(filePath), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
-      private FileStream _stream2 => _stream
-         ?? throw new ObjectDisposedException(nameof(FileLocker));
+      // The session's handle. While the session lock is held, a missing handle is
+      // reopened, provided the file is still the one this session wrote: a replace
+      // leaves none when the reopen that follows is refused (by a scanner), and so
+      // does a refused deletion.
+      private FileStream _stream2
+      {
+         get
+         {
+            if (_stream is null)
+            {
+               ObjectDisposedException.ThrowIf(_sessionLock is null, this);
+
+               _ensurePathStillOurs();
+               _stream = _openExistingWithRetries(FilePath);
+            }
+
+            return _stream;
+         }
+      }
 
       internal T Open<T>(string fileEntry, string[] passkeys) where T : notnull
       {
@@ -137,6 +154,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// <see langword="null"/> is removed.
       /// </summary>
       /// <exception cref="ArgumentException">An entry name is not allowed, or is given twice.</exception>
+      /// <exception cref="InvalidOperationException">The database or the autosave is given without a key.</exception>
       internal void Commit(IEnumerable<ArchiveEntry> entries)
       {
          lock (_gate)
@@ -146,26 +164,32 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             foreach (ArchiveEntry entry in entries)
             {
                _ensureAllowedEntryName(entry.FileEntry);
-               payloads.Add(entry.FileEntry, entry.Json is null ? null : _seal(entry.Json, entry.Passkeys));
+               payloads.Add(entry.FileEntry, entry.Json is null ? null : _seal(entry.FileEntry, entry.Json, entry.Passkeys));
             }
 
             _commitPayloads(payloads);
          }
       }
 
+      /// <summary>
+      /// Deletes the vault file and ends this session on it. When the file cannot
+      /// be deleted (held by another program, or in a folder that refuses it),
+      /// throws and keeps the session lock: the session goes on, and the next use
+      /// reopens the file.
+      /// </summary>
       internal void Delete()
       {
          lock (_gate)
          {
             string path = FilePath;
             _releaseStream();
-            _releaseSessionLock();
 
             if (File.Exists(path))
             {
                File.Delete(path);
             }
 
+            _releaseSessionLock();
             _tryDeleteSessionLockFile(path);
          }
       }
@@ -440,14 +464,31 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private void _writeContent(string content, string fileEntry, string[] passkeys)
       {
          _ensureAllowedEntryName(fileEntry);
-         _commitPayloads(new Dictionary<string, string?>(StringComparer.Ordinal) { [fileEntry] = _seal(content, passkeys) });
+         _commitPayloads(new Dictionary<string, string?>(StringComparer.Ordinal) { [fileEntry] = _seal(fileEntry, content, passkeys) });
       }
+
+      // The only entries written without a key: the stretching parameters, read
+      // before any key exists, and the activity log, whose records are already
+      // encrypted one by one with the vault's public key.
+      private static readonly HashSet<string> _keylessEntries = new(StringComparer.Ordinal)
+      {
+         "header",
+         "activity",
+      };
 
       // Compress-then-encrypt: GZip the JSON first, then (optionally) wrap
       // the compressed payload in the symmetric onion. Encrypting first
       // would leave GZip with high-entropy input and almost no size gain.
-      private string _seal(string content, string[] passkeys)
+      private string _seal(string fileEntry, string content, string[] passkeys)
       {
+         // Closing a vault drops its keys: a write that comes after that would
+         // otherwise store the user's data compressed, but not encrypted.
+         if (passkeys.Length == 0
+            && !_keylessEntries.Contains(fileEntry))
+         {
+            throw new InvalidOperationException($"Vault entry '{fileEntry}' cannot be written without a key; a closed vault has none.");
+         }
+
          string compressed = _compressString(content);
          return passkeys.Length != 0
             ? _cryptographicCenter.EncryptSymmetrically(compressed, passkeys)
@@ -539,10 +580,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // (flushed to disk), release our handle, then File.Move(overwrite) so
       // readers either see the previous intact .pku or the new intact one —
       // never a torn ZipArchive.Update. The handle is reacquired immediately
-      // afterwards; the unlocked window is only the replace itself. On Windows
-      // that window races with AV/indexers, so the move is retried; if it still
-      // cannot replace, Save fails and the temp sibling is left for recovery
-      // (no in-place rewrite of the live .pku).
+      // afterwards, or at the next use when that is refused (see _stream2); the
+      // unlocked window is only the replace itself. On Windows that window races
+      // with AV/indexers, so the move is retried; if it still cannot replace,
+      // Save fails and the temp sibling is left for recovery (no in-place
+      // rewrite of the live .pku).
       private void _commitArchiveAtomically(ReadOnlySpan<byte> archiveBytes)
       {
          _ensurePathStillOurs();
@@ -580,26 +622,29 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             if (replaced)
             {
                tempPath = string.Empty;
-               _stream = _openExistingWithRetries(path);
                _rememberPathIdentity();
             }
             else
             {
                keepTempForRecovery = true;
+            }
 
-               try
-               {
-                  _stream = _openExistingWithRetries(path);
-               }
-               catch (Exception ex)
-                  when (ex is IOException
-                  or UnauthorizedAccessException
-                  or SecurityException)
-               {
-                  System.Diagnostics.Trace.TraceWarning(
-                     $"Could not reopen '{path}' after failed atomic replace: {ex}");
-               }
+            // The replace is done, or has failed, whatever happens here.
+            try
+            {
+               _stream = _openExistingWithRetries(path);
+            }
+            catch (Exception ex)
+               when (ex is IOException
+               or UnauthorizedAccessException
+               or SecurityException)
+            {
+               System.Diagnostics.Trace.TraceWarning(
+                  $"Could not reopen '{path}' after an atomic replace: {ex}");
+            }
 
+            if (!replaced)
+            {
                throw new IOException(
                   $"Could not atomically replace '{path}' after retries. A complete archive was left at '{tempPath}'.");
             }
@@ -692,8 +737,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
    /// <summary>
    /// One entry of <see cref="FileLocker.Commit"/>: <paramref name="Json"/> (a
    /// serialized object) stored under <paramref name="FileEntry"/>, sealed with
-   /// <paramref name="Passkeys"/> (none: stored in clear). A
-   /// <see langword="null"/> <paramref name="Json"/> removes the entry.
+   /// <paramref name="Passkeys"/> (none: not encrypted, which only the header
+   /// and the activity log allow). A <see langword="null"/>
+   /// <paramref name="Json"/> removes the entry.
    /// </summary>
    internal readonly record struct ArchiveEntry(string FileEntry, string? Json, string[] Passkeys);
 }
