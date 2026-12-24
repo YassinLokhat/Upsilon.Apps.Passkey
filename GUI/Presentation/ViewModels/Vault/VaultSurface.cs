@@ -224,8 +224,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _viewModel_LogoutRequested(object? sender, EventArgs e) => RequestLogout();
 
-      // Core may raise this on its session timer thread while it holds the
-      // timer's lock: only post, never wait for the UI thread here.
+      // Core may raise this on its session timer thread: only post, never wait for
+      // the UI thread here.
       private void _database_DatabaseClosed(object? sender, LogoutEventArgs e) => UiThread.Post(_onSessionEnded);
 
       private void _onSessionEnded()

@@ -82,7 +82,10 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// logged in, or when the vault closes first. When the vault cannot be
       /// written, throws (<see cref="IOException"/>,
       /// <see cref="UnauthorizedAccessException"/>) and keeps the unsaved changes.
-      /// An edit made on another thread during a save is either saved or still
+      /// When another program has replaced the file, throws
+      /// <see cref="ExternalVaultReplacedException"/>: the changes are kept too,
+      /// unless this save had just written them to the file that was replaced. An
+      /// edit made on another thread during a save is either saved or still
       /// unsaved.
       /// </summary>
       void Save();
@@ -122,9 +125,9 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
 
       /// <summary>
       /// End the session. Unsaved changes stay in the vault file, for the next login
-      /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> running
-      /// on another thread. When the last write fails, throws once the vault is
-      /// closed. No effect on a closed vault.
+      /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> or
+      /// another close running on another thread. When the last write fails, throws
+      /// once the vault is closed. No effect on a closed vault.
       /// </summary>
       void Close();
 

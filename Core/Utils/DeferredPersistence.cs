@@ -138,29 +138,23 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          }
       }
 
-      /// <summary>
-      /// The ways a write to the vault file can fail: on the disk, on a vault
-      /// deleted meanwhile (<see cref="ObjectDisposedException"/>, an
-      /// <see cref="InvalidOperationException"/>), or on an archive damaged or
-      /// over its size limit.
-      /// </summary>
-      internal static bool IsWriteFailure(Exception ex)
-         => ex is IOException
-            or UnauthorizedAccessException
-            or InvalidOperationException
-            or CorruptedSourceException
-            or InvalidDataException;
-
       // Runs on a ThreadPool thread: an escaping exception would terminate the
       // process. Flush re-arms dirty on failure, so the next explicit Flush
-      // (Save / Close) retries and surfaces the error to the host.
+      // (Save / Close) retries and surfaces the error to the host. The write can
+      // fail on the disk, on a vault deleted meanwhile (ObjectDisposedException,
+      // an InvalidOperationException), or on an archive damaged or over its
+      // size limit.
       private void _onTimer(object? state)
       {
          try
          {
             Flush();
          }
-         catch (Exception ex) when (IsWriteFailure(ex))
+         catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or CorruptedSourceException
+            or InvalidDataException)
          {
             System.Diagnostics.Trace.TraceWarning($"Deferred persistence failed: {ex.GetType().Name}");
          }

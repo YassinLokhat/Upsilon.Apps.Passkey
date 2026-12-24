@@ -8,14 +8,14 @@ namespace Upsilon.Apps.Passkey.Core.Models
    {
       private int _closed;
 
+      // Completed once the first close has torn the vault down.
+      private readonly TaskCompletionSource _tornDown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
       // Held by a whole save, by a deletion, and by the last writes and the
       // teardown of a close, so that none of them meets another halfway: a close
       // waits for a save already running, and a save that comes after a close
-      // finds no user. Taken before the locks of AutoSave, ActivityCenter and
-      // FileLocker. The session timer closes while holding its own lock, which a
-      // teardown waits for: only the close that sets _closed first takes this
-      // one, and a save never takes the timer's. Host code (events) never runs
-      // under it.
+      // finds no user. Taken before any other lock of the vault, the session
+      // timer's included. Host code (events) never runs under it.
       private readonly Lock _sessionGate = new();
 
       private void _save(bool logSaveEvent, bool refreshAlerts = true)
@@ -108,20 +108,20 @@ namespace Upsilon.Apps.Passkey.Core.Models
       }
 
       // DatabaseSaved (and any earlier debounced item events) should hit disk
-      // before Save returns. When they cannot, the save is done all the same: the
-      // vault is written, its changes are no longer pending, and a host told
-      // otherwise would put back values, passkeys included, that the file no
+      // before Save returns. When the disk refuses them, the save is done all the
+      // same: the vault is written, its changes are no longer pending, and a host
+      // told otherwise would put back values, passkeys included, that the file no
       // longer holds. The entries stay pending (see ActivityCenter.Save). A file
-      // another program has just put in place of ours is reported: what this
-      // save wrote is no longer in it.
+      // that another program has just put in place of ours, or that turns out to
+      // be damaged, is reported: what this save wrote can no longer be read.
       private void _flushActivitiesOnceSaved()
       {
          try
          {
             ActivityCenter.Flush();
          }
-         catch (Exception ex) when (ex is not ExternalVaultReplacedException
-            && DeferredPersistence.IsWriteFailure(ex))
+         catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException)
+            and not ExternalVaultReplacedException)
          {
             System.Diagnostics.Trace.TraceWarning($"The activity log could not be written after a save: {ex.GetType().Name}");
          }
@@ -140,9 +140,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
       internal void Close(bool logCloseEvent, bool loginTimeoutReached)
       {
          // Hosts may close from several paths (logout, idle timeout, Delete):
-         // only the first one flushes, tears down and raises DatabaseClosed.
+         // only the first one flushes, tears down and raises DatabaseClosed. The
+         // others wait for it: a host may exit as soon as its call returns, which
+         // would cut short what an auto-logout is still writing.
          if (Interlocked.Exchange(ref _closed, 1) != 0)
          {
+            _tornDown.Task.Wait();
             return;
          }
 
@@ -165,6 +168,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
+            // Before the events: a handler may close the vault again.
+            _tornDown.SetResult();
             _notifyClosed(loginTimeoutReached);
          }
       }
@@ -222,9 +227,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private void _teardownSession()
       {
-         // Stop the session timer before tearing down the file handle: this both
-         // blocks until any in-flight tick finishes and prevents future ticks
-         // from operating on the disposed FileLocker.
+         // Stop the session timer before tearing down the file handle: this waits
+         // for a tick that is recording the timeout, and the later ones do
+         // nothing, so that none of them meets the disposed FileLocker.
          User?.StopTimer();
 
          // First: each waits for a deferred write already running, which still

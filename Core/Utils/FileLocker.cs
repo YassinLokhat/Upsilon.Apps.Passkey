@@ -467,13 +467,15 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          _commitPayloads(new Dictionary<string, string?>(StringComparer.Ordinal) { [fileEntry] = _seal(fileEntry, content, passkeys) });
       }
 
+      private const string ACTIVITY_ENTRY = "activity";
+
       // The only entries written without a key: the stretching parameters, read
       // before any key exists, and the activity log, whose records are already
       // encrypted one by one with the vault's public key.
       private static readonly HashSet<string> _keylessEntries = new(StringComparer.Ordinal)
       {
          "header",
-         "activity",
+         ACTIVITY_ENTRY,
       };
 
       // Compress-then-encrypt: GZip the JSON first, then (optionally) wrap
@@ -508,7 +510,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                $"Vault archive would exceed the maximum of {ResourceBudgets.MaxArchiveBytes} bytes.");
          }
 
-         _commitArchiveAtomically(updated);
+         // A refused write of the activity log alone leaves no copy: the vault
+         // file already holds everything else, and the copy would still open with
+         // the current passkeys once they have changed.
+         bool keepCopy = payloads.Keys.Any(static fileEntry => fileEntry != ACTIVITY_ENTRY);
+         _commitArchiveAtomically(updated, keepCopy);
       }
 
       // Each payload adds or replaces its entry, in place when the entry
@@ -583,9 +589,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       // afterwards, or at the next use when that is refused (see _stream2); the
       // unlocked window is only the replace itself. On Windows that window races
       // with AV/indexers, so the move is retried; if it still cannot replace,
-      // Save fails and the temp sibling is left for recovery (no in-place
-      // rewrite of the live .pku).
-      private void _commitArchiveAtomically(ReadOnlySpan<byte> archiveBytes)
+      // the write fails (no in-place rewrite of the live .pku) and, with
+      // keepCopy, the temp sibling is left for recovery.
+      private void _commitArchiveAtomically(ReadOnlySpan<byte> archiveBytes, bool keepCopy)
       {
          _ensurePathStillOurs();
 
@@ -626,7 +632,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
             }
             else
             {
-               keepTempForRecovery = true;
+               keepTempForRecovery = keepCopy;
             }
 
             // The replace is done, or has failed, whatever happens here.
@@ -645,8 +651,9 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
             if (!replaced)
             {
-               throw new IOException(
-                  $"Could not atomically replace '{path}' after retries. A complete archive was left at '{tempPath}'.");
+               throw new IOException(keepCopy
+                  ? $"Could not atomically replace '{path}' after retries. A complete archive was left at '{tempPath}'."
+                  : $"Could not atomically replace '{path}' after retries.");
             }
          }
          finally

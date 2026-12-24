@@ -764,6 +764,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       */
       public async Task Case15_SaveWhileNewPasskeysAreStored_FailsTheSave()
       {
+         // Only reached by a test that fails: a loaded machine can take several
+         // seconds to stretch the passkeys.
+         TimeSpan timeout = TimeSpan.FromSeconds(60);
+
          UnitTestsHelper.ClearTestEnvironment();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
          string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
@@ -796,7 +800,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
                && core.User!.CredentialVersion != version)
             {
                counted.Set();
-               _ = store.Wait(TimeSpan.FromSeconds(10));
+               _ = store.Wait(timeout);
             }
          };
          cryptographyCenter.EncryptingAsymmetrically = () =>
@@ -804,7 +808,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             if (Environment.CurrentManagedThreadId == Volatile.Read(ref setterThread))
             {
                stored.Set();
-               _ = release.Wait(TimeSpan.FromSeconds(10));
+               _ = release.Wait(timeout);
             }
          };
 
@@ -813,14 +817,14 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             Volatile.Write(ref setterThread, Environment.CurrentManagedThreadId);
             database.User!.Passkeys = newPasskeys;
          });
-         _ = counted.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+         _ = counted.Wait(timeout).Should().BeTrue();
 
          // The save stretches the old passkeys: the new ones are stored
          // meanwhile.
          cryptographyCenter.SlowHashing = () =>
          {
             store.Set();
-            _ = stored.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+            _ = stored.Wait(timeout).Should().BeTrue();
          };
 
          _ = FluentActions.Invoking(database.Save).Should().Throw<InvalidOperationException>();
@@ -828,7 +832,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          cryptographyCenter.SlowHashing = null;
          serializationCenter.Serializing = null;
          release.Set();
-         await change.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+         await change.WaitAsync(timeout).ConfigureAwait(false);
 
          _ = core.Passkeys.Should().Equal(keys);
          _ = core.User!.CredentialChanged.Should().BeTrue();

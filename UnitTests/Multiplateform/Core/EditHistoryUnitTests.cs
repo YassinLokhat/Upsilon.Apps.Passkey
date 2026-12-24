@@ -1,6 +1,7 @@
 using System.Reflection;
 using FluentAssertions;
 using Upsilon.Apps.Passkey.Core.Models;
+using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
@@ -237,6 +238,52 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _ = database.User.Should().BeNull();
          _ = database.SessionLeftTime.Should().BeNull();
 
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An account brought back by Redo keeps the date of its password, which
+       * the update reminder reads. So does the one a login rebuilds from the
+       * unsaved changes.
+       */
+      public void Case09_AddAccount_UndoRedo_KeepsTheDatedPassword()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         IService service = database.User!.AddService("Service_" + UnitTestsHelper.GetUsername());
+         database.Save();
+         database.EditHistory.Clear();
+
+         string password = UnitTestsHelper.GetRandomString();
+         _ = service.AddAccount("Acc", UnitTestsHelper.Ids("id0"), password);
+
+         while (database.EditHistory.CanUndo)
+         {
+            database.EditHistory.Undo();
+         }
+
+         _ = service.Accounts.Should().BeEmpty();
+
+         // The first step alone brings the whole account back.
+         database.EditHistory.Redo();
+         _ = service.Accounts.Should().ContainSingle()
+            .Which.Passwords.Values.Should().Equal(password);
+
+         while (database.EditHistory.CanRedo)
+         {
+            database.EditHistory.Redo();
+         }
+
+         database.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile);
+         IAccount merged = reopened.User!.Services.Single().Accounts.Single();
+         _ = merged.Password.Should().Be(password);
+         _ = merged.Passwords.Values.Should().Equal(password);
+
+         reopened.Close();
          UnitTestsHelper.ClearTestEnvironment();
       }
    }

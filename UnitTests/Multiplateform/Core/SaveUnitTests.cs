@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Core.Utils;
@@ -277,7 +278,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * An edit that comes once the vault is closed is refused before it changes
-       * anything.
+       * anything: neither the vault, nor the pending changes.
       */
       public void Case08_EditOnAClosedVault_ChangesNothing()
       {
@@ -285,12 +286,154 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          IDatabase database = UnitTestsHelper.CreateTestDatabase();
          IUser user = database.User!;
          IService service = user.AddService("Service");
+         IAccount account = service.AddAccount("Account", UnitTestsHelper.Ids("id@test"), "password");
+         database.Save();
          database.Close();
 
-         _ = service.Invoking(x => x.ServiceName = "New name").Should().Throw<ObjectDisposedException>();
          _ = user.Invoking(x => x.AddService("New service")).Should().Throw<ObjectDisposedException>();
+         _ = service.Invoking(x => x.ServiceName = "New name").Should().Throw<ObjectDisposedException>();
+         _ = account.Invoking(x => x.Password = "new password").Should().Throw<ObjectDisposedException>();
 
          _ = user.Services.Should().ContainSingle().Which.ServiceName.Should().Be("Service");
+         _ = account.Password.Should().Be("password");
+         _ = account.Passwords.Values.Should().Equal("password");
+         _ = user.HasChanged().Should().BeFalse();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The session times out while a save stretches new passkeys. The timer closes
+       * the vault once that save has ended. A tick that comes meanwhile does not
+       * wait, and does not record the timeout again.
+      */
+      public void Case09_SessionTimeoutDuringASave_ClosesOnceTheSaveEnds()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] newPasskeys = UnitTestsHelper.GetRandomStringArray();
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         IDatabase database = _createDatabase(UnitTestsHelper.GetRandomStringArray(), cryptographyCenter);
+         User user = ((Database)database).User!;
+         database.User!.Settings.LogoutTimeout = 1;
+         database.User.Passkeys = newPasskeys;
+
+         using ManualResetEventSlim closed = new();
+         bool loginTimeoutReached = false;
+         database.DatabaseClosed += (_, e) =>
+         {
+            loginTimeoutReached = e.LoginTimeoutReached;
+            closed.Set();
+         };
+
+         using ManualResetEventSlim recording = new();
+         cryptographyCenter.SlowHashing = () =>
+         {
+            // Once: a save stretches the passkeys one by one.
+            if (recording.IsSet)
+            {
+               return;
+            }
+
+            // The session timer, which ticks every second, records the timeout.
+            cryptographyCenter.EncryptingAsymmetrically = recording.Set;
+            typeof(User)
+               .GetField("_sessionDeadlineUtc", BindingFlags.Instance | BindingFlags.NonPublic)!
+               .SetValue(user, DateTime.UtcNow.AddSeconds(-1));
+            _ = recording.Wait(_timeout).Should().BeTrue();
+            cryptographyCenter.EncryptingAsymmetrically = null;
+            _ = closed.Wait(_shortWait).Should().BeFalse();
+
+            MethodInfo tick = typeof(User).GetMethod("_timer_Elapsed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            _ = Task.Run(() => tick.Invoke(user, [null, null])).Wait(_timeout).Should().BeTrue();
+         };
+
+         database.Save();
+         cryptographyCenter.SlowHashing = null;
+         _ = closed.Wait(_timeout).Should().BeTrue();
+         _ = loginTimeoutReached.Should().BeTrue();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(newPasskeys, out _);
+         _ = reopened.User!.Settings.LogoutTimeout.Should().Be(1);
+         _ = reopened.Activities!.Count(x => x.EventType == ActivityEventType.LoginSessionTimeoutReached).Should().Be(1);
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The vault is closed while another thread is already closing it, as when the
+       * user quits during an auto-logout: the second close returns only once the
+       * first one has written everything. One made by a handler of DatabaseClosed
+       * returns at once.
+      */
+      public void Case10_SecondClose_WaitsForTheFirst()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = _createDatabase(UnitTestsHelper.GetRandomStringArray(), serializationCenter: serializationCenter);
+         int closedCount = 0;
+         database.DatabaseClosed += (_, _) =>
+         {
+            closedCount++;
+            database.Close();
+         };
+         database.FlushPendingChanges();
+
+         // Nothing is left to write but the end of the session, in the log.
+         Task? second = null;
+         serializationCenter.Serializing = value =>
+         {
+            if (value is not ActivityCenter
+               || second is not null)
+            {
+               return;
+            }
+
+            second = Task.Run(database.Close);
+            _ = second.Wait(_shortWait).Should().BeFalse();
+         };
+
+         _ = Task.Run(database.Close).Wait(_timeout).Should().BeTrue();
+         _ = second!.Wait(_timeout).Should().BeTrue();
+         _ = closedCount.Should().Be(1);
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The file is damaged once the vault is written, just before the save writes
+       * the activity log again: the vault can no longer be read, and the save says
+       * so.
+      */
+      public void Case11_Save_ReportsAFileDamagedBeforeItsLastWrite()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = _createDatabase(UnitTestsHelper.GetRandomStringArray(), serializationCenter: serializationCenter);
+         FileLocker locker = ((Database)database).FileLocker;
+
+         bool vaultWritten = false;
+         serializationCenter.Serializing = value =>
+         {
+            vaultWritten |= value is User;
+
+            if (vaultWritten
+               && value is ActivityCenter)
+            {
+               // Through the session's own handle: Windows lets no other one write.
+               FileStream file = (FileStream)typeof(FileLocker)
+                  .GetField("_stream", BindingFlags.Instance | BindingFlags.NonPublic)!
+                  .GetValue(locker)!;
+               file.SetLength(file.Length / 2);
+            }
+         };
+
+         _ = database.Invoking(x => x.Save()).Should().Throw<InvalidDataException>();
+         serializationCenter.Serializing = null;
+
+         // The close reads that file too.
+         _ = database.Invoking(x => x.Close()).Should().Throw<CorruptedSourceException>();
          UnitTestsHelper.ClearTestEnvironment();
       }
 

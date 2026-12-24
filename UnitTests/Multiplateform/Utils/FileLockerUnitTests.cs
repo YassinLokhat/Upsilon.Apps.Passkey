@@ -564,6 +564,46 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          }
       }
 
+      [TestMethod]
+      /*
+       * The disk refuses to replace the file. A complete copy stays beside it when it
+       * holds something the file does not, such as unsaved changes. The activity log
+       * alone leaves none. A read-only directory (see RefuseDeletion) refuses the copy
+       * itself.
+      */
+      public void Case21_RefusedReplace_LeavesNoCopyForTheActivityLogAlone()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "header" }, "header");
+
+            foreach ((string fileEntry, string[] passkeys, int copyCount) in new (string, string[], int)[]
+            {
+               ("activity", [], 0),
+               ("autosave", ["p1", "p2"], OperatingSystem.IsWindows() ? 1 : 0),
+            })
+            {
+               Action save = () => locker.Save(new Payload { Value = fileEntry }, fileEntry, passkeys);
+
+               using (UnitTestsHelper.RefuseDeletion(path))
+               {
+                  _ = save.Should().Throw<Exception>().Where(ex => ex is IOException || ex is UnauthorizedAccessException);
+               }
+
+               _ = Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp").Should().HaveCount(copyCount);
+               _ = locker.Exists(fileEntry).Should().BeFalse();
+               _ = save.Should().NotThrow();
+            }
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
       /// <summary>
       /// Leaves the locker as a reopen refused after a replace does. No test can
       /// take the file at that instant, so the handle is dropped directly.
