@@ -78,9 +78,13 @@ namespace UnitTests.Presentation.Fakes
 
       public List<string> Infos { get; } = [];
 
+      /// <summary>Runs inside <see cref="InfoAsync"/>, while the message would be shown.</summary>
+      public Action? Informing { get; set; }
+
       public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default)
       {
          Infos.Add(text);
+         Informing?.Invoke();
          return Task.CompletedTask;
       }
 
@@ -243,20 +247,25 @@ namespace UnitTests.Presentation.Fakes
    {
       private readonly PathVaultSourceFactory _inner = new();
 
-      public Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default)
+      public string Locate(string folder, string fileName) => _inner.Locate(folder, fileName);
+
+      public Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default)
+         => _inner.GetFolderLabelAsync(folder, cancellationToken);
+
+      public Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default)
+         => _inner.ExistsAsync(location, cancellationToken);
+
+      public Task<IVaultSource> OpenAsync(string location, CancellationToken cancellationToken = default)
       {
          interrupt();
-         return _inner.OpenPathAsync(path, cancellationToken);
+         return _inner.OpenAsync(location, cancellationToken);
       }
 
-      public Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default)
+      public Task<IVaultSource> CreateAsync(string location, CancellationToken cancellationToken = default)
       {
          interrupt();
-         return _inner.CreatePathAsync(path, cancellationToken);
+         return _inner.CreateAsync(location, cancellationToken);
       }
-
-      public Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default)
-         => _inner.CreateInteractiveAsync(suggestedFileName, cancellationToken);
    }
 
    /// <summary>Keeps each message with its level, from any thread.</summary>

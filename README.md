@@ -6,7 +6,7 @@
 
 A local-only password manager written in C# on **.NET 10**. There is no server,
 no account, and no synchronization: every secret lives in a single encrypted
-`.pku` file on the user's device. Version <!-- BEGIN:versions-overview -->**2.1.0**<!-- END:versions-overview --> (each assembly is versioned
+`.pku` file, kept where the user chooses. Version <!-- BEGIN:versions-overview -->**2.1.0**<!-- END:versions-overview --> (each assembly is versioned
 independently; see [SECURITY.md](SECURITY.md) and [`versions.json`](versions.json)).
 
 **Features**
@@ -32,7 +32,7 @@ Four layers, three solution files:
 Interfaces/     Public contracts (IDatabase, IUser, crypto, clipboard, IProtectedSecret, ISecretMemoryProtector, …)
 Utils/          Default crypto, JSON, password factory, SecretMemoryProtector / ProtectedSecret, LeakFilter (.pkbf). Zero NuGet (BCL only).
 Core/           Vault implementation (Interfaces only — no ProjectReference to Utils). Zero NuGet packages (BCL only).
-GUI/Presentation/ Shared ViewModels/ports (net10.0, zero NuGet), host-agnostic.
+GUI/Presentation/ Shared ViewModels/ports (net10.0, zero NuGet), host-agnostic. Vaults/ keeps a vault in a folder the user picked (Android).
 GUI/WPF/        Windows desktop client (MVVM + a small AppServices locator); composes Utils defaults.
 GUI/MAUI/       .NET MAUI client for Windows and Android, in progress (empty host, not released).
 UnitTests/      Multiplateform (Core/Utils) + Presentation (shared ViewModels) + Windows (WPF host).

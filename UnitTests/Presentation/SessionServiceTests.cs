@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -9,6 +11,7 @@ using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
 {
@@ -17,6 +20,9 @@ namespace UnitTests.Presentation
    public sealed class SessionServiceTests
    {
       private const string _secretPath = @"C:\secret\vault-of-alice.pku";
+      private const string CONFLICT_LABEL = "(conflict 2026-12-23 12-00-00).pku";
+
+      private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
       [TestInitialize]
       public void Initialize()
@@ -44,6 +50,7 @@ namespace UnitTests.Presentation
             new IOException(_secretPath),
             new CorruptedSourceException(_secretPath),
             new InvalidOperationException(_secretPath),
+            new VaultFolderException(_secretPath, new IOException(_secretPath)),
          ];
 
          foreach (Exception error in errors)
@@ -99,7 +106,7 @@ namespace UnitTests.Presentation
          List<VaultWriteBackEventArgs> reports = [];
          session.WriteBackCompleted += (_, e) => reports.Add(e);
 
-         FakeVaultSource conflict = new(VaultWriteBackResult.Conflict);
+         FakeVaultSource conflict = new(VaultWriteBackResult.Conflict) { ConflictLabel = CONFLICT_LABEL };
          FakeVaultSource failing = new(new IOException(_secretPath));
          FakeVaultSource written = new(VaultWriteBackResult.Written);
 
@@ -114,9 +121,9 @@ namespace UnitTests.Presentation
 
          _ = reports.Should().HaveCount(2);
          _ = reports[0].Result.Should().Be(VaultWriteBackResult.Conflict);
-         _ = reports[0].Message.Should().Be(Strings.Login_WriteBackConflict);
+         _ = reports[0].Message.Should().Be(Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL));
          _ = reports[1].Result.Should().Be(VaultWriteBackResult.Failed);
-         _ = reports[1].Message.Should().NotContain("secret");
+         _ = reports[1].Message.Should().Be(Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess));
          _ = new[] { conflict, failing, written }.Should().OnlyContain(x => x.WriteCount == 1 && x.Disposed);
       }
 
@@ -339,11 +346,11 @@ namespace UnitTests.Presentation
          session.WriteBackCompleted += (_, e) => reports.Add(e);
 
          IDatabase database = _createDatabase();
-         session.TrackVaultSource(database, new FakeVaultSource(VaultWriteBackResult.SourceDamaged));
+         session.TrackVaultSource(database, new FakeVaultSource(VaultWriteBackResult.SourceDamaged) { ConflictLabel = CONFLICT_LABEL });
          database.Close();
          _ = (await session.FlushWriteBacksAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
 
-         _ = reports.Should().ContainSingle().Which.Message.Should().Be(Strings.Login_WriteBackSourceDamaged);
+         _ = reports.Should().ContainSingle().Which.Message.Should().Be(Strings.Format(nameof(Strings.Login_WriteBackSourceDamaged), CONFLICT_LABEL));
       }
 
       [TestMethod]
@@ -355,24 +362,47 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         _ = (await session.DeleteVaultAsync()).Should().BeFalse();
+         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.ChangedElsewhere);
          _ = session.Database.Should().BeNull();
       }
 
       [TestMethod]
-      public async Task EndSessionAndRename_WritesBackThenRenamesBeforeDispose()
+      /*
+       * The username changed: the vault gets its new name once the session has written it
+       * back, whoever ends that session. An auto-logout may not even wait for the save to
+       * return.
+       */
+      [DataRow("the user, later")]
+      [DataRow("an auto-logout, later")]
+      [DataRow("an auto-logout, as soon as the vault is saved")]
+      public async Task SaveThenRenameAtEnd_RenamesAfterTheLastWrite_WhoeverEndsTheSession(string end)
       {
          using SessionService session = new();
          FakeVaultSource source = new(VaultWriteBackResult.Written) { RenameResult = true };
          IDatabase database = _createDatabase();
          session.TrackVaultSource(database, source);
          session.StartSession(database);
+         VaultRename rename = new("renamed.pku");
+         if (end.EndsWith("saved", StringComparison.Ordinal))
+         {
+            database.DatabaseSaved += (_, _) => database.Close();
+         }
 
-         VaultRenameOutcome outcome = await session.EndSessionAndRenameAsync("renamed.pku");
+         await session.SaveThenRenameAtEndAsync(database, rename);
+         if (end.StartsWith("an auto-logout", StringComparison.Ordinal))
+         {
+            database.Close();
+            session.EndSession(closeDatabase: false);
+         }
+         else
+         {
+            _ = rename.Outcome.IsCompleted.Should().BeFalse("the session is still open");
+            session.EndSession();
+         }
 
-         _ = outcome.Renamed.Should().BeTrue();
-         _ = outcome.WriteBack.Should().Be(VaultWriteBackResult.Written);
-         _ = outcome.Location.Should().Be("renamed.pku");
+         VaultRenameOutcome outcome = await rename.Outcome.WaitAsync(_patience);
+
+         _ = outcome.Should().Be(new VaultRenameOutcome(true, VaultWriteBackResult.Written, "renamed.pku"));
          _ = source.WriteCount.Should().Be(1);
          _ = source.DisposedBeforeRename.Should().BeFalse();
          _ = source.Disposed.Should().BeTrue();
@@ -380,42 +410,630 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public async Task EndSessionAndRename_SkipsRenameWhenWriteBackFails()
+      /*
+       * The last changes went to a conflict copy, or could not be written: the vault keeps
+       * the name under which the user knows it.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task SaveThenRenameAtEnd_WriteBackNotDone_KeepsTheName(bool isConflict)
       {
          using SessionService session = new();
-         FakeVaultSource source = new(VaultWriteBackResult.Conflict) { RenameResult = true };
+         FakeVaultSource source = isConflict
+            ? new(VaultWriteBackResult.Conflict) { RenameResult = true }
+            : new(new IOException(_secretPath)) { RenameResult = true };
          IDatabase database = _createDatabase();
          session.TrackVaultSource(database, source);
          session.StartSession(database);
+         VaultRename rename = new("renamed.pku");
 
-         VaultRenameOutcome outcome = await session.EndSessionAndRenameAsync("renamed.pku");
+         await session.SaveThenRenameAtEndAsync(database, rename);
+         session.EndSession();
+         VaultRenameOutcome outcome = await rename.Outcome.WaitAsync(_patience);
 
          _ = outcome.Renamed.Should().BeFalse();
-         _ = outcome.WriteBack.Should().Be(VaultWriteBackResult.Conflict);
+         _ = outcome.WriteBack.Should().Be(isConflict ? VaultWriteBackResult.Conflict : VaultWriteBackResult.Failed);
          _ = source.RenamedTo.Should().BeNull();
          _ = source.Disposed.Should().BeTrue();
       }
 
       [TestMethod]
-      public async Task FlushToSource_AfterConflict_StopsWritingForTheSession()
+      /*
+       * The disk fails during the save: the vault still opens with the old username, and
+       * keeps the name that goes with it. The settings stay open, and the session ends later.
+       */
+      public async Task SaveThenRenameAtEnd_FailedSave_KeepsTheName()
+      {
+         using SessionService session = new();
+         HookSerializationCenter serialization = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { RenameResult = true };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         VaultRename rename = new("renamed.pku");
+         serialization.Serializing = static value =>
+         {
+            if (value is IUser)
+            {
+               throw new IOException("disk");
+            }
+         };
+
+         Func<Task> saving = () => session.SaveThenRenameAtEndAsync(database, rename);
+         _ = await saving.Should().ThrowAsync<IOException>();
+         serialization.Serializing = null;
+         session.EndSession();
+
+         _ = (await rename.Outcome.WaitAsync(_patience)).Renamed.Should().BeFalse();
+         _ = source.RenamedTo.Should().BeNull();
+         _ = source.WriteCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * Nothing tells where the vault comes from: it is saved, and the answer does not wait
+       * for the end of the session.
+       */
+      public async Task SaveThenRenameAtEnd_UntrackedVault_KeepsTheName()
       {
          using SessionService session = new();
          IDatabase database = _createDatabase();
-         FakeVaultSource source = new(VaultWriteBackResult.Conflict);
+         session.StartSession(database);
+         VaultRename rename = new("renamed.pku");
+         int saves = 0;
+         database.DatabaseSaved += (_, _) => saves++;
+
+         await session.SaveThenRenameAtEndAsync(database, rename);
+
+         _ = (await rename.Outcome.WaitAsync(_patience)).Should()
+            .Be(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, database.DatabaseFile));
+         _ = saves.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * An auto-logout is closing the vault when the user logs out: this second close may
+       * return before the first one has told anybody. Whoever then waits for the last write,
+       * to leave the app, does wait for it, and it is only written once.
+       */
+      public async Task EndSession_WhileTheVaultIsClosing_LeavesTheLastWriteToWaitFor()
+      {
+         using SessionService session = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written);
+         IDatabase database = _createDatabase();
+         using ManualResetEventSlim closed = new();
+         using ManualResetEventSlim resume = new();
+
+         // The first to be told: the session is only told once this returns.
+         database.DatabaseClosed += (_, _) =>
+         {
+            closed.Set();
+            _ = resume.Wait(_patience);
+         };
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         Task autoLogout = Task.Run(database.Close);
+         _ = closed.Wait(_patience).Should().BeTrue();
+
+         session.EndSession();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.WriteCount.Should().Be(1);
+         _ = source.Disposed.Should().BeTrue();
+
+         resume.Set();
+         await autoLogout;
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.WriteCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * A folder can take seconds to answer. The user saves, then logs out: the UI thread
+       * does both without waiting, and the folder is written behind it.
+       */
+      public async Task Case01_QueuedOperation_LeavesTheCallersThread_EvenWhenTheQueueIsEmpty()
+      {
+         using FolderHost host = new();
+         using ManualResetEventSlim folderAnswers = new();
+         (IDatabase database, string[] passkeys) = await _startInFolderAsync(host);
+         host.Folders.Gate = folderAnswers;
+         Thread ui = new(() =>
+         {
+            host.Folders.UiThread = Thread.CurrentThread;
+            _ = database.User!.AddService("New");
+            database.Save();
+            AppServices.Session.EndSession();
+         });
+
+         ui.Start();
+         _ = ui.Join(_patience).Should().BeTrue();
+
+         _ = AppServices.Session.Database.Should().BeNull();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromMilliseconds(50))).Should().BeFalse();
+         _ = host.Folders.NamesIn().Should().BeEmpty();
+
+         folderAnswers.Set();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = _servicesIn(host, passkeys).Should().Equal("New");
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * An operation that fails is the business of whoever asked for it: those who wait for
+       * the queue, or for their turn in it, do not hear of it.
+       */
+      public async Task Case02_FaultedOperation_DoesNotReachWhoeverWaitsForTheQueue()
+      {
+         using SessionService session = new();
+         TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+         Task<int> failing = session.RunSourceOperationAsync<int>(async () =>
+         {
+            await gate.Task;
+            throw new IOException("checkout");
+         });
+         Task<bool> waiting = session.FlushWriteBacksAsync(_patience);
+         Task<int> next = session.RunSourceOperationAsync(() => Task.FromResult(1));
+
+         gate.SetResult();
+
+         _ = (await waiting).Should().BeTrue();
+         _ = (await next).Should().Be(1);
+         Func<Task> asked = () => failing;
+         _ = await asked.Should().ThrowAsync<IOException>();
+      }
+
+      [TestMethod]
+      /*
+       * The app goes to the background while the folder is busy, and the vault is locked
+       * before the folder answers: the end of the session writes the last state. The write
+       * asked for earlier has nothing left to do, nor to say.
+       */
+      public async Task Case03_FlushQueuedBeforeTheClose_SaysAndWritesNothingAfterIt()
+      {
+         using SessionService session = new();
+         List<VaultWriteBackResult> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e.Result);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         TaskCompletionSource busy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+         _ = session.RunSourceOperationAsync(async () =>
+         {
+            await busy.Task;
+            return true;
+         });
+
+         Task<VaultWriteBackResult?> flush = session.FlushToSourceAsync();
+         session.EndSession();
+         busy.SetResult();
+
+         _ = (await flush).Should().BeNull();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.WriteCount.Should().Be(1);
+         _ = reports.Should().Equal(VaultWriteBackResult.Written);
+      }
+
+      [TestMethod]
+      /*
+       * Core cannot write the last edits to its file. Sending that file would tell the user
+       * that they are safe: the failure is told instead.
+       */
+      public async Task Case04_FlushRefusedByCore_IsReportedAndWritesNoOlderState()
+      {
+         using SessionService session = new();
+         List<VaultWriteBackEventArgs> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e);
+         HookSerializationCenter serialization = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         _ = database.User!.AddService("New");
+         serialization.Serializing = static _ => throw new IOException(_secretPath);
+
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Failed);
+
+         _ = source.WriteCount.Should().Be(0);
+         _ = reports.Should().ContainSingle().Which.Message.Should()
+            .Be(Strings.Format(nameof(Strings.Login_LocalSaveFailed), Strings.Error_FileAccess), "the folder is not to blame");
+
+         serialization.Serializing = null;
+         session.EndSession();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.WriteCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * The folder is written at each save, not only at the end: the system may stop the app
+       * without closing the vault.
+       */
+      public async Task Case05_Save_WritesTheFolderBeforeTheVaultCloses()
+      {
+         using FolderHost host = new();
+         List<VaultWriteBackEventArgs> reports = [];
+         AppServices.Session.WriteBackCompleted += (_, e) => reports.Add(e);
+         (IDatabase database, string[] passkeys) = await _startInFolderAsync(host);
+
+         _ = database.User!.AddService("New");
+         database.Save();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+
+         _ = AppServices.Session.Database.Should().BeSameAs(database);
+         _ = _servicesIn(host, passkeys).Should().Equal("New");
+         _ = reports.Should().ContainSingle().Which.Result.Should().Be(VaultWriteBackResult.Written);
+         _ = reports[0].Message.Should().BeEmpty("the user is only told what they have to know");
+         AppServices.Session.EndSession();
+      }
+
+      [TestMethod]
+      /*
+       * A vault opened by its path is the real file: Core has just written it.
+       */
+      public async Task Case06_PathVault_IsNotWrittenBackAfterASave()
+      {
+         using SessionService session = new();
+         int reports = 0;
+         session.WriteBackCompleted += (_, _) => reports++;
+         FakeVaultSource source = new(VaultWriteBackResult.Written);
+         IDatabase database = _createDatabase();
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Conflict);
-         (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Conflict);
+         database.Save();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
 
-         source.WriteCount.Should().Be(1);
-         session.EndSession();
+         _ = source.WriteCount.Should().Be(0);
+         _ = reports.Should().Be(0);
       }
 
-      private static IDatabase _createDatabase()
+      [TestMethod]
+      /*
+       * Another device changed the vault while it was open here. The user is told once which
+       * file holds their changes, and the next saves go there: the other version stays as
+       * it is.
+       */
+      public async Task Case07_Conflict_IsToldOnce_AndTheSessionGoesOnInItsOwnFile()
+      {
+         using FolderHost host = new();
+         (IDatabase database, string[] passkeys) = await _startInFolderAsync(host);
+         database.Save();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         byte[] theirs = TestVault.Build("theirs");
+         host.Folders.Put(FolderHost.Vault, theirs);
+         List<VaultWriteBackEventArgs> reports = [];
+         AppServices.Session.WriteBackCompleted += (_, e) => reports.Add(e);
+
+         foreach (string service in (string[])["First", "Second"])
+         {
+            _ = database.User!.AddService(service);
+            database.Save();
+            _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         }
+
+         _ = reports.Select(static report => report.Result).Should().Equal(VaultWriteBackResult.Conflict, VaultWriteBackResult.Written);
+         _ = reports[0].Message.Should().Be(Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL));
+         _ = reports[1].Message.Should().BeEmpty();
+         _ = host.Folders.NamesIn().Should().Equal($"vault {CONFLICT_LABEL}", FolderHost.Vault);
+         _ = host.Folders.Peek(FolderHost.Vault).Should().Equal(theirs);
+         _ = _servicesIn(host, passkeys, $"vault {CONFLICT_LABEL}").Should().BeEquivalentTo("First", "Second");
+         AppServices.Session.EndSession();
+      }
+
+      [TestMethod]
+      /*
+       * The vault to delete is not the one that was open: it stays, and the user is told
+       * why. Same when the folder refuses, with another reason.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task Case08_Delete_TellsAChangeElsewhereFromAFailure(bool isChanged)
+      {
+         using FolderHost host = new();
+         (IDatabase database, _) = await _startInFolderAsync(host);
+         database.Save();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         List<VaultWriteBackEventArgs> reports = [];
+         AppServices.Session.WriteBackCompleted += (_, e) => reports.Add(e);
+         if (isChanged)
+         {
+            host.Folders.Put(FolderHost.Vault, TestVault.Build("theirs"));
+         }
+         else
+         {
+            host.Folders.RefuseDelete = true;
+         }
+
+         VaultDeleteResult result = await AppServices.Session.DeleteVaultAsync();
+
+         _ = result.Should().Be(isChanged ? VaultDeleteResult.ChangedElsewhere : VaultDeleteResult.Failed);
+         _ = reports.Should().ContainSingle().Which.Message.Should().Be(isChanged ? Strings.Login_VaultDeleteRefused : Strings.Msg_VaultDeleteFailed);
+         _ = host.Folders.NamesIn().Should().Equal(FolderHost.Vault);
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The user saves, then deletes the vault while the folder is still being written: once
+       * the folder answers, that write ends, and the deletion follows. Nothing brings the
+       * vault back.
+       */
+      public async Task Case09_FlushDuringADelete_DoesNotBringTheVaultBack()
+      {
+         using FolderHost host = new();
+         using ManualResetEventSlim folderAnswers = new();
+         (IDatabase database, _) = await _startInFolderAsync(host);
+         host.Folders.Gate = folderAnswers;
+         int calls = host.Folders.Calls.Count;
+
+         database.Save();
+         _ = SpinWait.SpinUntil(() => host.Folders.Calls.Count > calls, _patience).Should().BeTrue("the folder is being written");
+         Task<VaultWriteBackResult?> flush = AppServices.Session.FlushToSourceAsync();
+         Task<VaultDeleteResult> deletion = AppServices.Session.DeleteVaultAsync();
+         folderAnswers.Set();
+
+         _ = (await deletion.WaitAsync(_patience)).Should().Be(VaultDeleteResult.Deleted);
+         _ = (await flush).Should().BeNull();
+         _ = host.Folders.NamesIn().Should().BeEmpty();
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The disk is not the only thing that makes a write fail: the vault can close meanwhile,
+       * be damaged or too big. Nobody waits for the write that follows a save, so each failure
+       * is told, and the session still ends as it should.
+       */
+      public async Task Case10_WriteFailure_IsReported_WhateverItsCause()
+      {
+         using SessionService session = new();
+         List<VaultWriteBackResult> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e.Result);
+         Queue<Exception> failures = new(
+         [
+            new UnauthorizedAccessException(),
+            new ObjectDisposedException(_secretPath),
+            new NotSupportedException(),
+            new InvalidDataException(),
+            new CorruptedSourceException(_secretPath),
+            new InsufficientMemoryException(),
+            new IOException(),
+         ]);
+         int count = failures.Count;
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true, OnWrite = () => throw failures.Dequeue() };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         while (failures.Count > 1)
+         {
+            _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Failed);
+         }
+
+         session.EndSession();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+
+         _ = reports.Should().HaveCount(count).And.OnlyContain(static result => result == VaultWriteBackResult.Failed);
+         _ = source.Disposed.Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Before the folder is written, Core writes the last edits to its own file, and may wait
+       * for a write already running: the thread that asks does neither.
+       */
+      public void Case11_Flush_WritesTheLastEditsOnAnotherThread()
+      {
+         using SessionService session = new();
+         HookSerializationCenter serialization = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         ConcurrentQueue<Thread> writers = new();
+         serialization.Serializing = _ => writers.Enqueue(Thread.CurrentThread);
+         _ = database.User!.AddService("New");
+
+         Thread ui = new(() => session.FlushToSourceAsync().GetAwaiter().GetResult());
+         ui.Start();
+         ui.Join();
+
+         _ = writers.Should().NotBeEmpty().And.NotContain(ui);
+         _ = source.WriteCount.Should().Be(1);
+         serialization.Serializing = null;
+      }
+
+      [TestMethod]
+      /*
+       * The vault closes while the folder is being written, and that write fails. The write
+       * that ends the session follows, with the last state: only that one is told.
+       */
+      public async Task Case12_FlushFailingAsTheVaultCloses_LeavesTheWordToTheLastWrite()
+      {
+         using SessionService session = new();
+         List<VaultWriteBackResult> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e.Result);
+         Queue<Action> writes = new(
+         [
+            () =>
+            {
+               session.EndSession();
+               throw new IOException(_secretPath);
+            },
+            static () => { },
+         ]);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true, OnWrite = () => writes.Dequeue()() };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.FlushToSourceAsync()).Should().BeNull();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+
+         _ = source.WriteCount.Should().Be(2);
+         _ = reports.Should().Equal(VaultWriteBackResult.Written);
+         _ = source.Disposed.Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Something nobody foresaw stops the last write, or the deletion: the vault can be
+       * opened again, the user is told, and whoever waits for the new name or for the end of
+       * the deletion gets an answer.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task Case13_UnforeseenFailureAtTheEnd_StillEndsTheSession(bool isDeletion)
+      {
+         using SessionService session = new();
+         List<VaultWriteBackEventArgs> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e);
+         static void Fail() => throw new FormatException(_secretPath);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true, OnWrite = Fail, OnDelete = Fail };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         if (isDeletion)
+         {
+            _ = (await session.DeleteVaultAsync().WaitAsync(_patience)).Should().Be(VaultDeleteResult.Failed);
+         }
+         else
+         {
+            VaultRename rename = new("renamed.pku");
+            await session.SaveThenRenameAtEndAsync(database, rename);
+            session.EndSession();
+            VaultRenameOutcome outcome = await rename.Outcome.WaitAsync(_patience);
+            _ = outcome.Renamed.Should().BeFalse();
+            _ = outcome.WriteBack.Should().Be(VaultWriteBackResult.Failed);
+         }
+
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.Disposed.Should().BeTrue();
+         _ = reports.Should().NotBeEmpty().And.OnlyContain(static report => report.Result == VaultWriteBackResult.Failed);
+         _ = reports[^1].Message.Should().Be(isDeletion ? Strings.Msg_VaultDeleteFailed : Strings.Login_WriteBackFailed);
+      }
+
+      [TestMethod]
+      /*
+       * The vault was saved twice, then another program puts back the file of the first save,
+       * or removes it. Nothing is new here when the session ends, but the folder no longer
+       * has what the user was told was saved.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task Case14_FolderThatLosesASavedVersion_GetsItBackAtTheEnd(bool isReplaced)
+      {
+         using FolderHost host = new();
+         (IDatabase database, string[] passkeys) = await _startInFolderAsync(host);
+         byte[] first = [];
+         foreach (string service in (string[])["First", "Second"])
+         {
+            _ = database.User!.AddService(service);
+            database.Save();
+            _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+            first = service == "First" ? host.Folders.Peek(FolderHost.Vault)! : first;
+         }
+
+         if (isReplaced)
+         {
+            host.Folders.Put(FolderHost.Vault, first);
+         }
+         else
+         {
+            host.Folders.Remove(FolderHost.Vault);
+         }
+
+         List<VaultWriteBackEventArgs> reports = [];
+         AppServices.Session.WriteBackCompleted += (_, e) => reports.Add(e);
+         AppServices.Session.EndSession();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+
+         string last = isReplaced ? $"vault {CONFLICT_LABEL}" : FolderHost.Vault;
+         _ = _servicesIn(host, passkeys, last).Should().BeEquivalentTo("First", "Second");
+         _ = reports.Should().ContainSingle().Which.Message.Should().Be(isReplaced
+            ? Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL)
+            : Strings.Login_WriteBackRestored);
+         if (isReplaced)
+         {
+            _ = host.Folders.Peek(FolderHost.Vault).Should().Equal(first);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * The app leaves the screen while Core deletes the vault. Nothing is left to send, and
+       * a failure would only worry the user.
+       */
+      public async Task Case15_FlushWhileCoreDeletes_SendsNothing()
+      {
+         using SessionService session = new();
+         List<VaultWriteBackResult> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e.Result);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase();
+         Task<VaultWriteBackResult?>? flush = null;
+         // Before the session hears of it, since it subscribes later.
+         database.DatabaseClosed += (_, _) =>
+         {
+            flush = session.FlushToSourceAsync();
+            _ = flush.Wait(_patience);
+         };
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.Deleted);
+
+         _ = (await flush!).Should().BeNull();
+         _ = source.WriteCount.Should().Be(0);
+         _ = source.DeleteCount.Should().Be(1);
+         _ = reports.Should().BeEmpty();
+      }
+
+      private static IDatabase _createDatabase(ISerializationCenter? serialization = null)
       {
          UnitTestsHelper.ClearTestEnvironment();
-         return UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray());
+         return _create(
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetRandomStringArray(1),
+            serialization ?? UnitTestsHelper.SerializationCenter);
+      }
+
+      /// <summary>A new vault for the folder of <paramref name="host"/>, open in <see cref="AppServices.Session"/>.</summary>
+      private static async Task<(IDatabase Database, string[] Passkeys)> _startInFolderAsync(FolderHost host)
+      {
+         IVaultSource source = await host.CreateAsync();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         IDatabase database = _create(source.WorkingPath, passkeys, UnitTestsHelper.SerializationCenter);
+         AppServices.Session.TrackVaultSource(database, source);
+         AppServices.Session.StartSession(database);
+         return (database, passkeys);
+      }
+
+      private static IDatabase _create(string file, string[] passkeys, ISerializationCenter serialization)
+         => Database.Create(
+            UnitTestsHelper.CryptographyCenter,
+            serialization,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            file,
+            nameof(SessionServiceTests),
+            passkeys);
+
+      /// <summary>What another device finds in a vault of the folder.</summary>
+      private static string[] _servicesIn(FolderHost host, string[] passkeys, string fileName = FolderHost.Vault)
+      {
+         string file = UnitTestsHelper.ComputeDatabaseFilePath(nameof(SessionServiceTests));
+         _ = Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+         File.WriteAllBytes(file, host.Folders.Peek(fileName)!);
+         IDatabase database = UnitTestsHelper.OpenTestDatabase(passkeys, out _, username: nameof(SessionServiceTests));
+         string[] services = [.. database.User!.Services.Select(static service => service.ServiceName)];
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment(nameof(SessionServiceTests));
+         return services;
       }
 
       private sealed class FakeVaultSource : IVaultSource
@@ -431,6 +1049,8 @@ namespace UnitTests.Presentation
 
          public Action? OnWrite { get; init; }
 
+         public Action? OnDelete { get; init; }
+
          public int WriteCount { get; private set; }
 
          public bool Disposed { get; private set; }
@@ -440,6 +1060,10 @@ namespace UnitTests.Presentation
          public string DisplayName => "vault.pku";
 
          public string Location => RenameResult && RenamedTo is not null ? RenamedTo : _secretPath;
+
+         public bool IsWorkingCopy { get; init; }
+
+         public string? ConflictLabel { get; init; }
 
          public bool DeleteResult { get; init; } = true;
 
@@ -451,6 +1075,7 @@ namespace UnitTests.Presentation
          public Task<bool> DeleteAsync(CancellationToken cancellationToken = default)
          {
             DeleteCount++;
+            OnDelete?.Invoke();
             return Task.FromResult(DeleteResult);
          }
 

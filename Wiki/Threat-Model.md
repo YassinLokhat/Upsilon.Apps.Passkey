@@ -65,6 +65,17 @@ In scope for the open action. A crafted import could set `file:`, UNC, or a cust
 
 Out of scope by design. Export is plaintext for interoperability. The user is responsible for protecting or deleting those files. Prefer copying the encrypted `.pku` if the goal is backup — and never let two machines write it at once (`FileShare.Read | FileShare.Delete` plus `.pku.lock` during a session is not multi-master sync).
 
+## Scenario: the vault's folder is synced, and changed on two devices (MAUI client, in progress)
+
+The folder the user picked may belong to a sync client, and other apps can read it and write to it.
+
+* What they see is an encrypted `.pku`, complete at any instant, with its name (a hash of the username) and the dates of the last saves. The private copy Core works on is as encrypted, outside the backups, and deleted when the vault closes, or at the next start when the app was stopped.
+* Before each write, the app compares the folder's version with the one it had read. If it was changed elsewhere, it is left alone and this device's version goes next to it, as a conflict copy. Until the session ends, the app also checks that the folder still holds what the session saved there: when a sync client puts back an older version, that one stays and this device's goes next to it. Nothing is merged and nothing is overwritten: the user opens both and keeps one. See [[Vault Format]].
+* The activity log is not protected that way. Opening a vault adds rows to it: when two versions differ by those rows only, one is kept and the rows of the other are lost, a failed login on the other device included.
+* Encryption tells an altered file, not an outdated one: whoever can write to the folder can delete the vault, or put back an older copy of it once it is closed. Backups remain the user's job.
+* A forged file costs no more than a vault at Core's limits: the app checks its list of entries before it reads them, and decompresses them block by block.
+* Older versions stay readable: a conflict copy, a `(previous …)` or `.part` file that the folder refused to delete, and what the provider keeps in its trash or its history open with the passkeys they were saved with. Changing the passkeys or deleting the vault in the app does not reach them.
+
 ## Scenario: QR code on a projector or in a screenshot
 
 The identifier or password is in the pixels until the window closes or `ShowPasswordDelay` elapses. Anyone who can see or photograph the screen can capture it. Treat QR reveal like writing the secret on a whiteboard.

@@ -16,6 +16,14 @@ There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard 
 
 Multiplateform tests compare `IActivity` fields with `UnitTestsHelper.LastActivitiesShouldMatch` and `ExpectedActivity` factories (`ImportFailed`, `DatabaseSaved`, `ItemUpdated`, …). The WPF localization tests that need the Activities-grid message path use `ActivityAssertHelper` (same templates as `ActivityViewModel`). Alert waits use `WaitForAlertKind` / `WaitForAlerts` (event-driven); avoid `Thread.Sleep` polling.
 
+### Stopping the app at any instant
+
+`FolderRecoveryTests` checks what becomes of a vault kept in a folder (see [[Vault Format]]) when the app is killed. The folder is a fake (`InMemoryVaultFolders`) that can stop the app before, during or after each of its calls. `StopExplorer` runs a session and stops it at each call in turn, lets the next start recover, stops that recovery at each of its calls too, and goes on until no new state appears. Each test then checks one promise in every state: only complete vaults in the folder, what each device saved there after the next start, the other files untouched, no stray file, the same end however many times it was stopped. Two more tests change the vault from elsewhere at every pair of instants, and undo the renames that were not synced, as a power cut does.
+
+A change in the order of a write is covered as it is. A new kind of session is not: add it to `_sessions`, and to the tables of [[Vault Format]] when it leads to a new state.
+
+The app recognizes the versions made from its own by their activity log. `VaultLogTests` checks that on vaults written by Core: when it fails after a change of the log's format, `VaultLog` has to follow, else each session ends with a conflict copy.
+
 ### Naming conventions
 
 - Models/Utils tests: `*UnitTests` classes and `CaseNN_…` method names.

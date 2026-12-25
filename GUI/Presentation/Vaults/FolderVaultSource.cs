@@ -1,0 +1,275 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
+
+namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
+{
+   /// <summary>
+   /// A vault kept in a folder of the user. Core works on a private, encrypted copy, and the
+   /// folder is written at each write-back. The copy goes with the source, unless the folder
+   /// still lacks something it holds. Built by <see cref="FolderVaults"/>. Its methods run in
+   /// the session's queue, on a worker thread: a folder can take seconds to answer.
+   /// </summary>
+   internal sealed class FolderVaultSource : IVaultSource
+   {
+      private readonly FolderVaults _vaults;
+      private readonly string _folder;
+      private readonly string _fileName;
+      private readonly bool _isNew;
+
+      private WorkingCopy? _copy;
+
+      // The file the user knows the session works in: a conflict copy only once they were told.
+      private string _knownFile;
+      private bool _wasSent;
+
+      // The folder lacks something the copy holds: why, or only new lines of the activity log.
+      private Exception? _failure;
+      private bool _isPostponed;
+      private bool _isReleased;
+
+      /// <param name="isNew">Core creates the vault: the folder must not have one of that name yet.</param>
+      public FolderVaultSource(FolderVaults vaults, string folder, string fileName, bool isNew)
+      {
+         _vaults = vaults;
+         _folder = folder;
+         _fileName = fileName;
+         _isNew = isNew;
+         _knownFile = fileName;
+      }
+
+      public string WorkingPath => _checkedOut.VaultPath;
+
+      public string DisplayName => _copy?.Record?.FileName ?? _fileName;
+
+      public string Location => _copy?.Record is { } record ? $"{record.FolderName} / {record.FileName}" : _fileName;
+
+      public bool IsWorkingCopy => true;
+
+      public string? ConflictLabel { get; private set; }
+
+      public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
+         => Task.Run(_checkOut, cancellationToken);
+
+      public Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default)
+         => Task.Run(_writeBack, cancellationToken);
+
+      public Task<bool> DeleteAsync(CancellationToken cancellationToken = default)
+         => Task.Run(_delete, cancellationToken);
+
+      public Task<bool> RenameAsync(string newFileName, CancellationToken cancellationToken = default)
+         => Task.Run(() => _rename(newFileName), cancellationToken);
+
+      public async ValueTask DisposeAsync() => await Task.Run(_release).ConfigureAwait(false);
+
+      private WorkingCopy _checkedOut
+         => _copy ?? throw new InvalidOperationException("The vault has no working copy before its checkout.");
+
+      private VaultCheckoutResult _checkOut()
+      {
+         if (!FolderNames.IsUsable(_fileName))
+         {
+            throw new VaultFolderException(VaultFolderIssue.Failed);
+         }
+
+         if (_isNew)
+         {
+            // Nothing goes to the folder before Core has created the vault: a creation that
+            // fails or is cancelled leaves it as it was.
+            _copy = _vaults.CheckOut(new VaultRecord(_folder, _vaults.Folders.GetDisplayName(_folder), _fileName, _fileName), vault: null);
+            return VaultCheckoutResult.Fresh;
+         }
+
+         VaultCheckoutResult result = _recover();
+
+         // Always the folder's version: what a private copy held was just sent there.
+         string name = _find();
+         byte[]? bytes = _vaults.Folders.Read(_folder, name, FolderWriter.MaxVaultBytes);
+         if (bytes is null || VaultFingerprint.TryRead(bytes) is not { } content)
+         {
+            throw new CorruptedSourceException("The file of the folder is not a complete vault.");
+         }
+
+         _knownFile = name;
+         _copy = _vaults.CheckOut(new VaultRecord(_folder, _vaults.Folders.GetDisplayName(_folder), name, name, content), bytes);
+         return result;
+      }
+
+      // Sends what a session left behind: the app was stopped, or the folder refused its last
+      // write. The vault does not open while changes to it cannot be sent: they would be
+      // missing from it.
+      private VaultCheckoutResult _recover()
+      {
+         VaultCheckoutResult result = VaultCheckoutResult.Fresh;
+         foreach (WorkingCopy copy in _vaults.GetClosedCopies().Where(copy => FolderVaults.IsOf(copy, _folder, _fileName)))
+         {
+            bool hasEdits = copy.HasEdits();
+            (VaultWriteBackResult sent, string? conflict) = _vaults.SendClosed(copy);
+
+            // The conflict copy can be the very vault that is being opened.
+            if (conflict is not null && !FolderNames.AreSame(copy.Record!.FileName, _fileName))
+            {
+               ConflictLabel = conflict;
+               result = VaultCheckoutResult.StaleCopyKeptAsConflict;
+            }
+            else if (hasEdits
+               && result == VaultCheckoutResult.Fresh
+               && sent is VaultWriteBackResult.Written or VaultWriteBackResult.Restored or VaultWriteBackResult.Conflict)
+            {
+               result = VaultCheckoutResult.RecoveredLocalChanges;
+            }
+         }
+
+         return result;
+      }
+
+      private string _find()
+      {
+         IReadOnlyList<string> names = _vaults.Folders.List(_folder);
+         if (FolderWriter.Find(names, _fileName) is { } name)
+         {
+            return name;
+         }
+
+         if (_vaults.Writer.FindCompletePart(_folder, names, _fileName) is { } part
+            && _vaults.Writer.TryRename(_folder, part, _fileName))
+         {
+            _vaults.Writer.TrySync(_folder, _fileName);
+            return _fileName;
+         }
+
+         throw new VaultFolderException(VaultFolderIssue.NotFound);
+      }
+
+      private VaultWriteBackResult _writeBack()
+      {
+         WorkingCopy copy = _checkedOut;
+         _wasSent = true;
+         SendResult sent;
+         try
+         {
+            sent = _vaults.Writer.Send(copy, isOpen: true);
+            _failure = null;
+            _isPostponed = sent == SendResult.Postponed;
+         }
+         catch (Exception ex)
+         {
+            _failure = ex;
+            throw;
+         }
+
+         // From the record, not from the result: the conflict copy may be the work of an
+         // earlier call that failed at its last step, and the user has not been told.
+         string file = copy.Record!.FileName;
+         string? conflict = FolderNames.AreSame(file, _knownFile) ? null : FolderNames.ConflictLabel(file);
+         _knownFile = file;
+         ConflictLabel = conflict ?? ConflictLabel;
+         return FolderVaults.ToWriteBack(sent, conflict);
+      }
+
+      private bool _delete()
+      {
+         WorkingCopy copy = _checkedOut;
+         if (copy.ReadVault() is not null)
+         {
+            // Core deletes this file first. It did not: the session ended just before, by
+            // itself, and its last state goes to the folder as after any session.
+            _ = _writeBack();
+            return false;
+         }
+
+         try
+         {
+            // What was being sent goes too.
+            _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+            VaultRecord record = copy.Record!;
+            IReadOnlyList<string> names = _vaults.Folders.List(_folder);
+            string? name = FolderWriter.Find(names, record.FileName);
+            if (name is not null && !_isKnownVersion(name, record))
+            {
+               return false;
+            }
+
+            // Those first: a write that did not finish stands for a vault that is missing.
+            if (!names.Where(x => FolderNames.IsPartOf(x, record.FileName)).All(part => _vaults.Writer.TryDelete(_folder, part)))
+            {
+               throw new VaultFolderException(VaultFolderIssue.Failed);
+            }
+
+            if (name is not null)
+            {
+               _vaults.Folders.Delete(_folder, name);
+            }
+
+            return true;
+         }
+         finally
+         {
+            // The vault it held is deleted: nothing is left to send, whatever the folder did.
+            _failure = null;
+            _isPostponed = false;
+            _wasSent = true;
+         }
+      }
+
+      // Someone else can have put another version there since the last write.
+      private bool _isKnownVersion(string name, VaultRecord record)
+         => _vaults.Folders.Read(_folder, name, FolderWriter.MaxVaultBytes) is { } bytes
+            && VaultFingerprint.HashOf(bytes) == record.Base?.Content;
+
+      private bool _rename(string newFileName)
+      {
+         WorkingCopy copy = _checkedOut;
+         _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         VaultRecord record = copy.Record!;
+         IReadOnlyList<string> names = _vaults.Folders.List(_folder);
+         if (!FolderNames.IsUsable(newFileName)
+            || FolderWriter.Find(names, newFileName) is not null
+            || FolderWriter.Find(names, record.FileName) is not { } name
+            || !_isKnownVersion(name, record)
+            || !_vaults.Writer.TryRename(_folder, name, newFileName))
+         {
+            return false;
+         }
+
+         _vaults.Writer.TrySync(_folder, newFileName);
+         copy.Save(record with { FileName = newFileName });
+         _knownFile = newFileName;
+         return true;
+      }
+
+      private void _release()
+      {
+         if (_copy is not { } copy || _isReleased)
+         {
+            return;
+         }
+
+         _isReleased = true;
+         _vaults.Release(copy, _failure);
+         try
+         {
+            // Sent later. For new lines of the activity log, one copy of the vault is enough: a
+            // folder that is always full would leave one more on the device at each session.
+            if (_failure is not null
+               || (_isPostponed && _vaults.GetClosedCopies().Count(other => FolderVaults.IsOf(other, _folder, copy.Record!.FileName)) == 1))
+            {
+               return;
+            }
+
+            // Kept too when it holds changes that nobody tried to write. A new vault that was
+            // never written back was not created.
+            if (_wasSent || copy.Record?.Base is null || !copy.HasEdits())
+            {
+               copy.Drop();
+            }
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            // What stays is compared with the folder, then deleted, at the next start.
+            AppServices.Log.Warn($"A working copy could not be deleted: {ErrorText.ForLog(ex)}");
+         }
+      }
+   }
+}

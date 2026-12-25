@@ -1,9 +1,11 @@
 using FluentAssertions;
+using System.Runtime.CompilerServices;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -15,6 +17,8 @@ namespace UnitTests.Presentation
    [DoNotParallelize]
    public sealed class LoginViewModelTests
    {
+      private const string CONFLICT_LABEL = "(conflict 2026-12-23 12-00-00).pku";
+
       [TestInitialize]
       public void Initialize() => _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode);
 
@@ -222,6 +226,10 @@ namespace UnitTests.Presentation
          viewModel.Reset();
          AppServices.Settings.Current.DefaultDatabaseDirectory = " ";
          _ = AppServices.DefaultVaultDirectory.Should().Be(hostDefault);
+
+         // A phone has no folder of its own: nothing until the user picks one.
+         AppServices.Paths = new FakeAppPaths(string.Empty);
+         _ = AppServices.DefaultVaultDirectory.Should().BeNull();
 
          UnitTestsHelper.ClearTestEnvironment();
       }
@@ -789,6 +797,225 @@ namespace UnitTests.Presentation
 
          clipboard.Clearing = null;
          UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * A vault picked in a folder of the user: it opens in a private copy, and each save
+       * goes back to the folder. Once logged out, nothing of it stays in the app.
+       */
+      public async Task Case21_FolderHost_OpensThePickedVault_AndSendsItsChanges()
+      {
+         using FolderHost host = _configureFolderHost(out string[] passkeys);
+         byte[] before = host.Folders.Peek(FolderHost.Vault)!;
+         using LoginViewModel viewModel = new();
+
+         await _openFromFolderAsync(viewModel, host);
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+         _ = viewModel.VaultFileName.Should().Be(FolderHost.Vault);
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(viewModel, passkey);
+         }
+
+         _ = viewModel.User!.AddService("New");
+         viewModel.Database!.Save();
+         viewModel.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+
+         _ = viewModel.StatusMessage.Should().BeEmpty("nothing went wrong");
+         _ = VaultFingerprint.TryRead(host.Folders.Peek(FolderHost.Vault)!)!.Edits.Should().NotBe(VaultFingerprint.TryRead(before)!.Edits);
+         _ = host.Folders.NamesIn().Should().Equal(FolderHost.Vault);
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The app was stopped before the folder had the last changes. The login sends them,
+       * and tells what became of them: in the vault that opens, or in a conflict copy when
+       * another device changed the vault since.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case22_FolderHost_TellsWhatBecameOfAnInterruptedSession(bool isChangedElsewhere)
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
+         await _leaveUnsentAsync(host, isChangedElsewhere ? TestVault.Build("unsent") : vault);
+         if (isChangedElsewhere)
+         {
+            host.Folders.Put(FolderHost.Vault, vault);
+         }
+
+         using LoginViewModel viewModel = new();
+         await _openFromFolderAsync(viewModel, host);
+
+         string news = isChangedElsewhere
+            ? Strings.Format(nameof(Strings.Login_StaleCopyKeptAsConflict), CONFLICT_LABEL)
+            : Strings.Login_RecoveredLocalChanges;
+         _ = viewModel.StatusMessage.Should().Be($"{news} {Strings.Login_EnterPasskeys}");
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+         viewModel.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * The vault of the folder is damaged. When an interrupted session had left a complete
+       * version of it, the user is told which file it is now in.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case23_FolderHost_DamagedVault_TellsWhereACompleteCopyIs(bool hasCopy)
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         if (hasCopy)
+         {
+            await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         }
+
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("damaged")[..40]);
+         using LoginViewModel viewModel = new();
+         await _openFromFolderAsync(viewModel, host);
+
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = viewModel.StatusMessage.Should().Be(hasCopy
+            ? Strings.Format(nameof(Strings.Login_WriteBackSourceDamaged), CONFLICT_LABEL)
+            : Strings.Format(nameof(Strings.Login_OpenFailed), Strings.Error_InvalidVault));
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The app lost its access to the folder: the login says so, and what an interrupted
+       * session had left stays on the device.
+       */
+      public async Task Case24_FolderHost_AccessLost_IsSaid_AndKeepsTheUnsentChanges()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         host.Folders.Revoked = true;
+         using LoginViewModel viewModel = new();
+
+         await _openFromFolderAsync(viewModel, host);
+
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = viewModel.IsBusy.Should().BeFalse();
+         _ = viewModel.StatusMessage.Should().Be(Strings.Format(nameof(Strings.Login_OpenFailed), Strings.Error_FolderAccessLost));
+         _ = host.State.PrivateEdits.Should().Equal("unsent");
+      }
+
+      [TestMethod]
+      /*
+       * The file of the folder is complete, but Core cannot open it: no private copy of it
+       * stays, and the user can try again once the folder holds a good one.
+       */
+      public async Task Case25_FolderHost_VaultRefusedByCore_LeavesNothing_AndCanBeTriedAgain()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("refused"));
+         using LoginViewModel viewModel = new();
+
+         await _openFromFolderAsync(viewModel, host);
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = viewModel.StatusMessage.Should().Be(Strings.Format(nameof(Strings.Login_OpenFailed), Strings.Error_InvalidVault));
+         _ = host.PrivateCopies.Should().BeEmpty();
+
+         host.Folders.Put(FolderHost.Vault, vault);
+         await _openFromFolderAsync(viewModel, host);
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * The user logs out, then comes back while the folder is still receiving the last
+       * changes: the vault opens after them, not beside them.
+       */
+      public async Task Case26_FolderHost_LoginDuringTheLastWrite_WaitsForIt()
+      {
+         using FolderHost host = _configureFolderHost(out string[] passkeys);
+         using ManualResetEventSlim folderAnswers = new();
+         using LoginViewModel viewModel = new();
+         await _openFromFolderAsync(viewModel, host);
+         _ = await _submitAsync(viewModel, passkeys[0]);
+         _ = viewModel.User!.AddService("New");
+         host.Folders.Gate = folderAnswers;
+         viewModel.Database!.Save();
+         viewModel.Reset();
+
+         Task opening = _openFromFolderAsync(viewModel, host);
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromMilliseconds(100))).Should().BeFalse();
+         _ = viewModel.IsBusy.Should().BeTrue();
+         folderAnswers.Set();
+         await opening;
+
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
+         _ = viewModel.User!.Services.Should().ContainSingle().Which.ServiceName.Should().Be("New");
+      }
+
+      [TestMethod]
+      /*
+       * The changes of an interrupted session have just been put next to the vault, which
+       * another device changed, when the folder stops answering. The user is told both: the
+       * next opening finds nothing left to recover, so nothing would speak of that file.
+       */
+      public async Task Case27_FolderHost_OpeningThatFailsAfterAConflictCopy_TellsBoth()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
+         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         host.Folders.Put(FolderHost.Vault, vault);
+         host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
+         using LoginViewModel viewModel = new();
+
+         await _openFromFolderAsync(viewModel, host);
+
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         string failure = Strings.Format(nameof(Strings.Login_OpenFailed), Strings.Error_FolderUnreachable);
+         string copy = Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL);
+         _ = viewModel.StatusMessage.Should().Be($"{failure}. {copy}");
+         _ = host.EditsIn($"vault {CONFLICT_LABEL}").Should().Be("unsent");
+
+         host.Folders.Offline = false;
+         await _openFromFolderAsync(viewModel, host);
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
+      }
+
+      /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>
+      private static FolderHost _configureFolderHost(out string[] passkeys, [CallerMemberName] string testName = "")
+      {
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(InMemoryVaultFolders.Folder);
+         FolderHost host = new();
+         host.Folders.Put(FolderHost.Vault, UnitTestsHelper.ReadVault(testName));
+         AppServices.VaultSources = host.Vaults;
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         return host;
+      }
+
+      private static Task _openFromFolderAsync(LoginViewModel viewModel, FolderHost host, [CallerMemberName] string testName = "")
+      {
+         viewModel.SelectVault(host.Vaults.Locate(InMemoryVaultFolders.Folder, FolderHost.Vault), FolderHost.Vault);
+         return viewModel.SubmitUsernameAsync(testName);
+      }
+
+      /// <summary>A session saves <paramref name="vault"/>, but the folder does not answer.</summary>
+      private static async Task _leaveUnsentAsync(FolderHost host, byte[] vault)
+      {
+         IVaultSource source = await host.OpenAsync();
+         FolderHost.Save(source, vault);
+         host.Folders.Offline = true;
+         Func<Task> closing = () => FolderHost.CloseAsync(source);
+         _ = await closing.Should().ThrowAsync<VaultFolderException>();
+         await FolderHost.DisposeAsync(source);
+         host.Folders.Offline = false;
       }
 
       private static Task<bool> _submitAsync(LoginViewModel viewModel, string passkey)

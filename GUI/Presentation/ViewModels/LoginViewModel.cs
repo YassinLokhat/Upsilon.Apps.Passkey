@@ -40,15 +40,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          _idleTimer = new LoginIdleTimer(AppServices.Timers);
          _idleTimer.Changed += (_, _) => OnPropertyChanged(nameof(Title));
          _idleTimer.Elapsed += _onIdleTimeout;
-         SaveConflictCopiesCommand = new AsyncRelayCommand(SaveConflictCopiesAsync, () => HasConflictCopies && IsIdle);
          OpenVaultCommand = new AsyncRelayCommand(_pickVaultAsync, () => MenusEnabled);
          NewUserCommand = new AsyncRelayCommand(() => _showToolAsync(new UserSettingsRequest()), () => MenusEnabled);
          AppSettingsCommand = new AsyncRelayCommand(() => _showToolAsync(new AppSettingsRequest()), () => MenusEnabled);
          GeneratePasswordCommand = new AsyncRelayCommand(() => _showToolAsync(new GeneratePasswordRequest()), () => MenusEnabled);
-         RefreshConflictCopies();
       }
-
-      public AsyncRelayCommand SaveConflictCopiesCommand { get; }
 
       /// <summary>Picks a vault file through <see cref="IDialogService.PickOpenFileAsync"/> (desktop hosts).</summary>
       public AsyncRelayCommand OpenVaultCommand { get; }
@@ -67,79 +63,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
       /// <summary>App title, followed by the idle reset countdown while it runs.</summary>
       public string Title => _idleTimer.AppendCountdown(AppServices.Info.Title);
-
-      public int ConflictCopyCount
-      {
-         get;
-         private set
-         {
-            if (SetProperty(ref field, value))
-            {
-               OnPropertyChanged(nameof(HasConflictCopies));
-               OnPropertyChanged(nameof(ConflictCopiesMessage));
-               SaveConflictCopiesCommand.RaiseCanExecuteChanged();
-            }
-         }
-      }
-
-      public bool HasConflictCopies => ConflictCopyCount > 0;
-
-      public string ConflictCopiesMessage
-         => HasConflictCopies ? Strings.Format(nameof(Strings.Login_ConflictCopies), ConflictCopyCount) : string.Empty;
-
-      public void RefreshConflictCopies()
-         => ConflictCopyCount = AppServices.ConflictCopies?.List().Count ?? 0;
-
-      /// <summary>
-      /// Saves each conflict copy through the host file exchange and deletes it once
-      /// written. Stops at the first cancelled picker; copies not saved stay on the device.
-      /// </summary>
-      public async Task SaveConflictCopiesAsync()
-      {
-         if (AppServices.ConflictCopies is not { } store || AppServices.Files is not { } files || IsBusy)
-         {
-            return;
-         }
-
-         IsBusy = true;
-         try
-         {
-            foreach (ConflictCopy copy in store.List())
-            {
-               ExchangeFile? target = await files.OpenWriteAsync(Strings.Title_SaveConflictCopy, copy.FileName, ".pku").ConfigureAwait(true);
-               if (target is null)
-               {
-                  break;
-               }
-
-               try
-               {
-                  await using (target.ConfigureAwait(true))
-                  {
-                     using Stream source = store.OpenRead(copy);
-                     await source.CopyToAsync(target.Stream).ConfigureAwait(true);
-                  }
-
-                  store.Delete(copy);
-               }
-               catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-               {
-                  AppServices.Log.Warn($"Saving a conflict copy failed: {ErrorText.ForLog(ex)}");
-                  if (AppServices.Dialogs is { } dialogs)
-                  {
-                     await dialogs.WarnAsync(Strings.Msg_ConflictCopySaveFailed, Strings.Title_SaveConflictCopy).ConfigureAwait(true);
-                  }
-
-                  break;
-               }
-            }
-         }
-         finally
-         {
-            IsBusy = false;
-            RefreshConflictCopies();
-         }
-      }
 
       public void Dispose()
       {
@@ -198,7 +121,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             if (SetProperty(ref _isBusy, value))
             {
                OnPropertyChanged(nameof(IsIdle));
-               SaveConflictCopiesCommand.RaiseCanExecuteChanged();
                _raiseMenusEnabled();
             }
          }
@@ -290,7 +212,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       public IUser? User => _user;
 
       /// <summary>
-      /// Remembers an explicitly picked vault (path, or SAF URI on Android).
+      /// Remembers an explicitly picked vault: a path, or an address of
+      /// <see cref="IVaultSourceFactory.Locate"/>.
       /// The next username is opened against it instead of the default directory.
       /// </summary>
       public void SelectVault(string location, string displayName)
@@ -348,7 +271,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          IVaultSource? source = null;
          try
          {
-            source = await AppServices.VaultSources.OpenPathAsync(location, cancellationToken).ConfigureAwait(true);
+            source = await AppServices.VaultSources.OpenAsync(location, cancellationToken).ConfigureAwait(true);
             IVaultSource opened = source;
             VaultCheckoutResult checkout = await AppServices.Session
                .RunSourceOperationAsync(() => opened.CheckoutAsync(cancellationToken))
@@ -388,15 +311,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             StatusMessage = checkout switch
             {
                VaultCheckoutResult.RecoveredLocalChanges => $"{Strings.Login_RecoveredLocalChanges} {Strings.Login_EnterPasskeys}",
-               VaultCheckoutResult.StaleCopyKeptAsConflict => $"{Strings.Login_StaleCopyKeptAsConflict} {Strings.Login_EnterPasskeys}",
+               VaultCheckoutResult.StaleCopyKeptAsConflict =>
+                  $"{Strings.Format(nameof(Strings.Login_StaleCopyKeptAsConflict), opened.ConflictLabel)} {Strings.Login_EnterPasskeys}",
                _ => Strings.Login_EnterPasskeys,
             };
-            RefreshConflictCopies();
          }
          catch (InsufficientKdfParametersException ex)
          {
             AppServices.Log.Warn($"Failed to open database: {ErrorText.ForLog(ex)}");
-            _reportError(Strings.Title_InsufficientKdf, Strings.Msg_InsufficientKdf);
+            _reportOpenFailure(Strings.Title_InsufficientKdf, Strings.Msg_InsufficientKdf, source);
          }
          catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
@@ -406,15 +329,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             or NullValueException)
          {
             AppServices.Log.Warn($"Failed to open database: {ErrorText.ForLog(ex)}");
-            _reportError(Strings.Title_Error, Strings.Format(nameof(Strings.Login_OpenFailed), ErrorText.Describe(ex)));
+            if (ex is CorruptedSourceException && source?.ConflictLabel is { } completeCopy)
+            {
+               // The vault is damaged, but an interrupted session had left a complete copy of it.
+               _reportError(Strings.Title_Error, WriteBackText.Describe(VaultWriteBackResult.SourceDamaged, completeCopy));
+            }
+            else
+            {
+               _reportOpenFailure(Strings.Title_Error, Strings.Format(nameof(Strings.Login_OpenFailed), ErrorText.Describe(ex)), source);
+            }
          }
          finally
          {
-            // Not handed to the session (open failed): release it now. An
-            // untouched working copy is removed; recovered edits are kept.
+            // Not handed to the session (open failed): release it now, with its
+            // working copy.
             if (source is not null)
             {
-               await source.DisposeAsync().ConfigureAwait(true);
+               _ = await AppServices.Session.RunSourceOperationAsync(async () =>
+               {
+                  await source.DisposeAsync().ConfigureAwait(false);
+                  return true;
+               }).ConfigureAwait(true);
             }
 
             _vaultOperationRunning = false;
@@ -596,6 +531,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          _raiseMenusEnabled();
       }
 
+      // The changes of an interrupted session may have just been put in a file of their own:
+      // opening the vault again would not tell it.
+      private void _reportOpenFailure(string title, string message, IVaultSource? source)
+         => _reportError(title, source?.ConflictLabel is { } copy
+            ? $"{message.TrimEnd('.')}. {WriteBackText.Describe(VaultWriteBackResult.Conflict, copy)}"
+            : message);
+
       private void _reportError(string title, string message)
       {
          StatusMessage = message;
@@ -703,15 +645,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
                _clearSessionState();
             }
 
-            RefreshConflictCopies();
             SessionEnded?.Invoke(this, e);
          });
       }
 
       private void _onWriteBackCompleted(object? sender, VaultWriteBackEventArgs e)
       {
-         StatusMessage = e.Message;
-         RefreshConflictCopies();
+         if (e.Message.Length != 0)
+         {
+            StatusMessage = e.Message;
+         }
       }
    }
 }

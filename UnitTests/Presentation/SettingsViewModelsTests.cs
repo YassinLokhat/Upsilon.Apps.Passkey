@@ -379,37 +379,116 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * Document hosts (Android SAF) only write back what they checked out, so
-       * the created document is checked out before Core writes the new vault.
-      */
-      public async Task NewUser_OnADocumentHost_IsCreatedInACheckedOutSource()
+       * On a host without paths, the new vault goes to the user's folder, named after the
+       * username: nothing is asked, and nothing stays in the app.
+       */
+      public async Task NewUser_OnAFolderHost_IsCreatedInTheFolder()
       {
-         UnitTestsHelper.ClearTestEnvironment();
-         string root = Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory());
-         FakeDialogService dialogs = new() { ConfirmAnswer = DialogResult.Yes };
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         AppServices.Ui = new InlineUiDispatcher();
-         AppServices.Clipboard = new FakeClipboardService();
-         AppServices.PasswordFactory = UnitTestsHelper.FastPasswordFactory;
-         AppServices.Dialogs = dialogs;
-         AppServices.Capabilities = HostCapabilities.Mobile;
-         AppServices.Paths = new FakeAppPaths(root);
-         AppServices.Settings = new FakeSettingsStore();
-         FakeDocumentSource document = new(Path.Join(root, "document", "vault.pku"));
-         AppServices.VaultSources = new FakeDocumentSourceFactory(document);
+         using FolderHost host = _installFolderHost();
 
-         using (UserSettingsViewModel vm = new() { Username = UnitTestsHelper.GetUsername() })
+         await _createUserAsync();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.LastError.Should().BeNull();
+         dialogs.ConfirmCount.Should().Be(0);
+         dialogs.Infos.Should().ContainSingle();
+         host.Folders.NamesIn().Should().Equal(_vaultNameOf(nameof(SettingsViewModelsTests)));
+         host.PrivateCopies.Should().BeEmpty();
+         AppServices.Session.Database.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * The folder already has a file with that name, or does not answer, right away or once
+       * the creation has started: the user is told, and no vault is created.
+       */
+      [DataRow("taken")]
+      [DataRow("access lost")]
+      [DataRow("access lost during the creation")]
+      public async Task NewUser_OnAFolderHost_RefusedFolder_IsTold(string refusal)
+      {
+         using FolderHost host = _installFolderHost();
+         string fileName = _vaultNameOf(nameof(SettingsViewModelsTests));
+         switch (refusal)
          {
-            vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
-            await vm.SaveAsync();
+            case "taken":
+               host.Folders.Put(fileName, [1]);
+               break;
+            case "access lost":
+               host.Folders.Revoked = true;
+               break;
+            default:
+               host.Folders.BeforeCall = call => host.Folders.Revoked = host.Folders.Calls[call - 1] == "GetDisplayName";
+               break;
          }
 
-         dialogs.LastError.Should().BeNull();
-         document.CheckedOutBeforeCreation.Should().BeTrue();
-         File.Exists(document.WorkingPath).Should().BeTrue();
+         await _createUserAsync();
 
-         UnitTestsHelper.ClearTestEnvironment();
+         ViewModelTestServices.Dialogs.LastError.Should().Be(refusal == "taken"
+            ? Strings.Format(nameof(Strings.Msg_VaultTargetExists), fileName)
+            : Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, Strings.Error_FolderAccessLost));
+         host.Folders.NamesIn().Should().HaveCount(refusal == "taken" ? 1 : 0);
+         host.PrivateCopies.Should().BeEmpty();
+         AppServices.Session.Database.Should().BeNull();
       }
+
+      [TestMethod]
+      /*
+       * Core cannot write the new vault, on a full device for instance: the user is told, and
+       * nothing of it stays, in the folder or in the app.
+       */
+      public async Task NewUser_OnAFolderHost_RefusedByCore_LeavesNothing()
+      {
+         using FolderHost host = _installFolderHost();
+         AppServices.Serialization = new HookSerializationCenter { Serializing = static _ => throw new IOException("full") };
+
+         await _createUserAsync();
+
+         ViewModelTestServices.Dialogs.LastError.Should()
+            .Be(Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, Strings.Error_FileAccess));
+         host.Folders.NamesIn().Should().BeEmpty();
+         host.PrivateCopies.Should().BeEmpty();
+         AppServices.Session.Database.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * A folder can take seconds to answer: the settings closed meanwhile, and nothing is
+       * created behind them.
+       */
+      public async Task NewUser_OnAFolderHost_SettingsClosedMeanwhile_CreatesNothing()
+      {
+         using FolderHost host = _installFolderHost();
+
+         await _createUserAsync(vm => host.Folders.BeforeCall = _ => vm.OnClosed());
+
+         host.Folders.Calls.Should().Equal("List");
+         host.Folders.NamesIn().Should().BeEmpty();
+         host.PrivateCopies.Should().BeEmpty();
+         ViewModelTestServices.Dialogs.LastError.Should().BeNull();
+      }
+
+      /// <summary>A phone: no path to pick, vaults in the folder the user chose.</summary>
+      private static FolderHost _installFolderHost()
+      {
+         ViewModelTestServices.InstallLogin(InMemoryVaultFolders.Folder);
+         ViewModelTestServices.Dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         AppServices.Capabilities = HostCapabilities.Mobile;
+         FolderHost host = new();
+         AppServices.VaultSources = host.Vaults;
+         return host;
+      }
+
+      private static async Task _createUserAsync(Action<UserSettingsViewModel>? opened = null)
+      {
+         using UserSettingsViewModel vm = new() { Username = nameof(SettingsViewModelsTests) };
+         opened?.Invoke(vm);
+         vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
+         await vm.SaveAsync();
+      }
+
+      private static string _vaultNameOf(string username) => $"{UnitTestsHelper.CryptographyCenter.GetHash(username)}.pku";
 
       // The session of a vault that tells what it serializes, to act during a save.
       private static IDatabase _startSession(HookSerializationCenter serialization, [CallerMemberName] string username = "")
@@ -965,46 +1044,6 @@ namespace UnitTests.Presentation
          public AppSettings CreateDefault() => CreateDefaultSettings();
 
          private static AppSettings CreateDefaultSettings() => new() { DefaultDatabaseDirectory = Path.GetTempPath() };
-      }
-
-      private sealed class FakeDocumentSourceFactory(FakeDocumentSource document) : IVaultSourceFactory
-      {
-         public Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-         public Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-         public Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default)
-            => Task.FromResult<IVaultSource?>(document);
-      }
-
-      /// <summary>Like the SAF source, the private working directory only exists once checked out.</summary>
-      private sealed class FakeDocumentSource(string workingPath) : IVaultSource
-      {
-         public string WorkingPath { get; } = workingPath;
-
-         public string DisplayName => "vault.pku";
-
-         public string Location => "content://document";
-
-         public bool CheckedOutBeforeCreation { get; private set; }
-
-         public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
-         {
-            CheckedOutBeforeCreation = !File.Exists(WorkingPath);
-            _ = Directory.CreateDirectory(Path.GetDirectoryName(WorkingPath)!);
-            return Task.FromResult(VaultCheckoutResult.Fresh);
-         }
-
-         public Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult(CheckedOutBeforeCreation ? VaultWriteBackResult.Written : VaultWriteBackResult.Failed);
-
-         public Task<bool> DeleteAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
-
-         public Task<bool> RenameAsync(string newFileName, CancellationToken cancellationToken = default) => Task.FromResult(false);
-
-         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
       }
    }
 }

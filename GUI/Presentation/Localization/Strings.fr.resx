@@ -1388,13 +1388,22 @@ Une autre copie de Passkey l'utilise peut-être.</value>
     <value>Passkey suivante (Réinitialiser pour recommencer).</value>
   </data>
   <data name="Login_WriteBackConflict" xml:space="preserve">
-    <value>La source du coffre a été modifiée ailleurs ; votre copie a été conservée localement et la source n'a pas été écrasée.</value>
+    <value>Votre coffre a été modifié ailleurs depuis son ouverture. Cette version est restée telle quelle ; la vôtre est dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
+  <data name="Login_WriteBackRestored" xml:space="preserve">
+    <value>Votre coffre n&apos;était plus dans son dossier. Il y a été remis avec vos modifications.</value>
   </data>
   <data name="Login_WriteBackFailed" xml:space="preserve">
-    <value>Impossible de réécrire le coffre dans sa source.</value>
+    <value>Vos modifications sont enregistrées sur cet appareil mais pas encore dans votre dossier.</value>
   </data>
   <data name="Login_WriteBackSourceDamaged" xml:space="preserve">
-    <value>La réécriture du coffre a échoué et l&apos;original n&apos;a pas pu être restauré. Votre copie a été conservée localement ; rouvrez le coffre pour la réécrire.</value>
+    <value>Le coffre de votre dossier est endommagé. Il a été laissé tel quel ; une copie complète est dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
+  <data name="Login_WriteBackSourceMissing" xml:space="preserve">
+    <value>Votre coffre n&apos;est plus dans votre dossier : il a été supprimé, déplacé ou renommé ailleurs. Il n&apos;y a pas été remis.</value>
+  </data>
+  <data name="Login_LocalSaveFailed" xml:space="preserve">
+    <value>Vos dernières modifications ne sont pas encore enregistrées, même sur cet appareil : {0}</value>
   </data>
   <data name="Login_VaultDeleteRefused" xml:space="preserve">
     <value>La source du coffre a été modifiée ailleurs ; elle n&apos;a donc pas été supprimée.</value>
@@ -1403,10 +1412,10 @@ Une autre copie de Passkey l'utilise peut-être.</value>
     <value>Les modifications non enregistrées d&apos;une session interrompue ont été récupérées.</value>
   </data>
   <data name="Login_StaleCopyKeptAsConflict" xml:space="preserve">
-    <value>Les modifications d&apos;une session interrompue sont en conflit avec la source du coffre ; elles ont été conservées à part localement et la source a été ouverte telle quelle.</value>
+    <value>Votre coffre a été modifié ailleurs et a été ouvert tel quel. Les modifications de votre session interrompue sont dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
   </data>
   <data name="Login_WriteBackFailedWithReason" xml:space="preserve">
-    <value>Impossible de réécrire le coffre dans sa source : {0}</value>
+    <value>Vos modifications sont enregistrées sur cet appareil mais pas encore dans votre dossier : {0}</value>
   </data>
   <data name="Title_SessionClosed" xml:space="preserve">
     <value>Session fermée</value>
@@ -1428,6 +1437,15 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   </data>
   <data name="Error_InvalidVault" xml:space="preserve">
     <value>le fichier du coffre est invalide ou endommagé</value>
+  </data>
+  <data name="Error_FolderAccessLost" xml:space="preserve">
+    <value>l&apos;application n&apos;a plus accès à ce dossier ; choisissez-le à nouveau</value>
+  </data>
+  <data name="Error_VaultNotInFolder" xml:space="preserve">
+    <value>le fichier n&apos;est plus dans le dossier</value>
+  </data>
+  <data name="Error_FolderUnreachable" xml:space="preserve">
+    <value>le dossier n&apos;a pas répondu ; vérifiez que son stockage ou son application est disponible</value>
   </data>
   <data name="Error_Unexpected" xml:space="preserve">
     <value>une erreur inattendue s&apos;est produite</value>
@@ -1477,6 +1495,9 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Msg_VaultRenameKept" xml:space="preserve">
     <value>Votre coffre a été enregistré, mais son fichier n&apos;a pas pu être renommé et garde son ancien nom :{0}{1}{0}Utilisez Ouvrir un coffre pour le sélectionner.</value>
   </data>
+  <data name="Msg_VaultDeleteFailed" xml:space="preserve">
+    <value>Le fichier du coffre n&apos;a pas pu être supprimé. Il est toujours dans son dossier.</value>
+  </data>
   <data name="Msg_VaultTargetExists" xml:space="preserve">
     <value>Un fichier de coffre nommé {0} existe déjà dans ce dossier. Rien n&apos;a été modifié.</value>
   </data>
@@ -1488,18 +1509,6 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   </data>
   <data name="Label_BackgroundLock" xml:space="preserve">
     <value>Verrouiller le coffre après une absence de l&apos;application en arrière-plan de</value>
-  </data>
-  <data name="Login_ConflictCopies" xml:space="preserve">
-    <value>{0} copies en conflit de vos coffres sont conservées sur cet appareil. Enregistrez-les en lieu sûr ; elles seront ensuite retirées de l&apos;application.</value>
-  </data>
-  <data name="Button_SaveConflictCopies" xml:space="preserve">
-    <value>Enregistrer les copies en conflit</value>
-  </data>
-  <data name="Title_SaveConflictCopy" xml:space="preserve">
-    <value>Enregistrer la copie en conflit</value>
-  </data>
-  <data name="Msg_ConflictCopySaveFailed" xml:space="preserve">
-    <value>Une copie en conflit n&apos;a pas pu être enregistrée ; elle reste conservée sur cet appareil.</value>
   </data>
   <data name="Label_LayerAccount" xml:space="preserve">
     <value>Compte</value>

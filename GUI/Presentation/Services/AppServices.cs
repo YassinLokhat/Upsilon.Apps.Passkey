@@ -1,4 +1,5 @@
 ﻿using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.Utils;
 
@@ -30,7 +31,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// <summary>
       /// Folder where username-named vaults are looked up and created: the configured
       /// <see cref="Models.AppSettings.DefaultDatabaseDirectory"/>, else the host default.
-      /// <c>null</c> when the host registered no <see cref="Paths"/>.
+      /// A path, or the address of a folder the user granted (<see cref="FolderVaults"/>).
+      /// <c>null</c> when the host registered no <see cref="Paths"/>, or has no default
+      /// folder and the user chose none yet.
       /// </summary>
       public static string? DefaultVaultDirectory
       {
@@ -42,7 +45,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             }
 
             string? configured = Settings?.Current.DefaultDatabaseDirectory;
-            return string.IsNullOrWhiteSpace(configured) ? paths.DefaultDatabaseDirectory : configured;
+            string directory = string.IsNullOrWhiteSpace(configured) ? paths.DefaultDatabaseDirectory : configured;
+            return string.IsNullOrWhiteSpace(directory) ? null : directory;
          }
       }
 
@@ -56,12 +60,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public static IVaultSourceFactory? VaultSources { get; set; }
 
+      /// <summary><c>null</c> on hosts that open vaults by path.</summary>
+      public static FolderVaults? FolderVaults => VaultSources as FolderVaults;
+
       public static IClipboardService? Clipboard { get; set; }
 
       /// <summary>Defaults to the dialog path pickers when unset.</summary>
       public static IFileExchange? Files { get; set; }
-
-      public static IConflictCopyStore? ConflictCopies { get; set; }
 
       /// <summary>Single runner for manual and automatic <c>.pkbf</c> builds; idle on hosts without the offline filter.</summary>
       public static OfflineLeakFilterUpdateService OfflineLeakFilterUpdate { get; set; } = new();
@@ -94,7 +99,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          VaultSources = null;
          Clipboard = null;
          Files = null;
-         ConflictCopies = null;
          OfflineLeakFilterUpdate = new OfflineLeakFilterUpdateService();
          Session = new SessionService();
          Cryptography = new CryptographyCenter();

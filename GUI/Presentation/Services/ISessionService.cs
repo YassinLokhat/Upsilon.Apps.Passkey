@@ -22,14 +22,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// <summary>Raised on the UI thread whenever <see cref="Database"/> or <see cref="User"/> changes.</summary>
       event EventHandler? SessionChanged;
 
-      /// <summary>Raised on the UI thread after a write-back that needs the user's attention.</summary>
+      /// <summary>
+      /// Raised on the UI thread after a write-back or a deletion that needs the user's
+      /// attention. For a working copy (<see cref="IVaultSource.IsWorkingCopy"/>), after every
+      /// write-back: its message is empty when there is nothing to say.
+      /// </summary>
       event EventHandler<VaultWriteBackEventArgs>? WriteBackCompleted;
 
       /// <summary>
       /// Hands <paramref name="source"/> to the session as soon as
       /// <paramref name="database"/> is opened (before login): once the
       /// database closed and released its file, the working copy is written
-      /// back, then <paramref name="source"/> is disposed.
+      /// back, then <paramref name="source"/> is disposed. A working copy is also
+      /// written back after each save.
       /// </summary>
       void TrackVaultSource(IDatabase database, IVaultSource source);
 
@@ -51,16 +56,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       void EndSession(bool closeDatabase = true);
 
       /// <summary>
-      /// Waits for pending write-backs. Returns <see langword="false"/> when
-      /// <paramref name="timeout"/> elapsed first. Call before exit or when the
-      /// host is about to suspend the process.
+      /// Waits for pending write-backs, the last one of a session that just ended
+      /// included. Returns <see langword="false"/> when <paramref name="timeout"/>
+      /// elapsed first. Call before exit or when the host is about to suspend the
+      /// process. A write-back that fails is reported, not thrown from here.
       /// </summary>
       Task<bool> FlushWriteBacksAsync(TimeSpan timeout);
 
       /// <summary>
       /// Runs <paramref name="operation"/> after every queued write-back, rename
-      /// or delete. Checkouts go through here: a source reopened right after a
-      /// logout shares its private working directory with the closing session.
+      /// or delete. Checkouts go through here: the session that just ended may still
+      /// be writing the vault that is opened again.
+      /// An operation that waited for another one would wait for itself.
       /// </summary>
       Task<T> RunSourceOperationAsync<T>(Func<Task<T>> operation);
 
@@ -68,7 +75,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// Writes pending Core changes to the working copy, then writes it back to
       /// the durable source while the session stays open (e.g. when the app is
       /// backgrounded). Runs in order with close write-backs. <c>null</c> when
-      /// no tracked database is open.
+      /// no tracked database is open, or no longer is when its turn comes: the
+      /// end of the session writes the last state.
       /// </summary>
       Task<VaultWriteBackResult?> FlushToSourceAsync();
 
@@ -79,17 +87,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       void DeleteVault();
 
       /// <summary>
-      /// <see cref="DeleteVault"/>, completing with whether the durable vault is
-      /// gone once the source finished (a refused source delete yields <c>false</c>).
+      /// <see cref="DeleteVault"/>, completing with what became of the durable vault
+      /// once the source finished.
       /// </summary>
-      Task<bool> DeleteVaultAsync();
+      Task<VaultDeleteResult> DeleteVaultAsync();
 
       /// <summary>
-      /// Ends the session, writes the vault back, then renames the durable vault
-      /// to <paramref name="newFileName"/> before the source is released. The
-      /// rename never overwrites and is skipped when the write-back failed.
+      /// Saves a vault whose username changed, then gives the durable vault its new name
+      /// once its session ended, however it ends: an auto-logout can follow the save at once.
+      /// The vault keeps its name when the save or the write-back fails, or when another
+      /// vault has the new one. Throws what <see cref="IDatabase.SaveAsync"/> throws.
       /// </summary>
-      Task<VaultRenameOutcome> EndSessionAndRenameAsync(string newFileName);
+      Task SaveThenRenameAtEndAsync(IDatabase database, VaultRename rename);
 
       /// <summary>
       /// Applies the UI language for the current session: the vault's own when
@@ -106,15 +115,48 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       void ApplySessionAppearance(bool forceRefresh = false);
    }
 
+   internal enum VaultDeleteResult
+   {
+      Deleted = 0,
+
+      /// <summary>Left alone: it is not the version that was open.</summary>
+      ChangedElsewhere = 1,
+
+      /// <summary>The source refused.</summary>
+      Failed = 2,
+   }
+
+   /// <summary>The new name of a vault whose username changed (<see cref="ISessionService.SaveThenRenameAtEndAsync"/>).</summary>
+   internal sealed class VaultRename(string newFileName)
+   {
+      private readonly TaskCompletionSource<bool> _saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+      private readonly TaskCompletionSource<VaultRenameOutcome> _outcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+      public string NewFileName { get; } = newFileName;
+
+      /// <summary>
+      /// Completes once the session ended, and the vault has its new name or kept the old
+      /// one. Only wait for it after a successful save.
+      /// </summary>
+      public Task<VaultRenameOutcome> Outcome => _outcome.Task;
+
+      /// <summary>Whether the save succeeded. The end of the session waits for it.</summary>
+      internal Task<bool> Saved => _saved.Task;
+
+      internal void SetSaved(bool saved) => _saved.SetResult(saved);
+
+      internal void SetOutcome(VaultRenameOutcome outcome) => _outcome.SetResult(outcome);
+   }
+
    /// <param name="Renamed">The durable vault now has the requested name.</param>
-   /// <param name="Location">Reopen key after the operation (new one when renamed); <c>null</c> when unknown.</param>
+   /// <param name="Location">Where the vault is after the operation, as a text to show; <c>null</c> when unknown.</param>
    internal sealed record VaultRenameOutcome(bool Renamed, VaultWriteBackResult WriteBack, string? Location);
 
    internal sealed class VaultWriteBackEventArgs(VaultWriteBackResult result, string message) : EventArgs
    {
       public VaultWriteBackResult Result { get; } = result;
 
-      /// <summary>Localized, path-free status text.</summary>
+      /// <summary>Localized, path-free status text. Empty when there is nothing to say.</summary>
       public string Message { get; } = message;
    }
 }

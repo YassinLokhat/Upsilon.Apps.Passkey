@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
@@ -14,6 +15,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
 
          return exception switch
          {
+            VaultFolderException { Issue: VaultFolderIssue.AccessLost } => Strings.Error_FolderAccessLost,
+            VaultFolderException { Issue: VaultFolderIssue.NotFound } => Strings.Error_VaultNotInFolder,
+            VaultFolderException => Strings.Error_FolderUnreachable,
             UnauthorizedAccessException => Strings.Error_AccessDenied,
             CorruptedSourceException or NullValueException => Strings.Error_InvalidVault,
             IOException => Strings.Error_FileAccess,

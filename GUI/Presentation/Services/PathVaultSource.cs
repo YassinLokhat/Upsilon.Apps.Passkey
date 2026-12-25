@@ -18,6 +18,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public string Location => WorkingPath;
 
+      public bool IsWorkingCopy => false;
+
+      public string? ConflictLabel => null;
+
       public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
          => Task.FromResult(VaultCheckoutResult.Fresh);
 
@@ -93,14 +97,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private static partial Regex _tmpSuffix();
    }
 
+   /// <summary>Vaults addressed by path. Every task is already completed: callers go on inline.</summary>
    internal sealed class PathVaultSourceFactory : IVaultSourceFactory
    {
-      public Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default)
-         => Task.FromResult<IVaultSource>(new PathVaultSource(path));
+      public string Locate(string folder, string fileName)
+         => Path.GetFullPath(Path.Join(folder, fileName));
 
-      public Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default)
+      public Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default)
+         => Task.FromResult(folder);
+
+      public Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default)
+         => Task.FromResult(File.Exists(location));
+
+      public Task<IVaultSource> OpenAsync(string location, CancellationToken cancellationToken = default)
+         => Task.FromResult<IVaultSource>(new PathVaultSource(location));
+
+      public Task<IVaultSource> CreateAsync(string location, CancellationToken cancellationToken = default)
       {
-         string full = Path.GetFullPath(path);
+         string full = Path.GetFullPath(location);
          string? dir = Path.GetDirectoryName(full);
          if (!string.IsNullOrEmpty(dir))
          {
@@ -109,8 +123,5 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
          return Task.FromResult<IVaultSource>(new PathVaultSource(full));
       }
-
-      public Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default)
-         => Task.FromResult<IVaultSource?>(null);
    }
 }

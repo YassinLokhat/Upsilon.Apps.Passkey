@@ -2,9 +2,9 @@
 
 Upsilon.Apps.Passkey is a **local-only** password manager. There is no server, no
 account, and no synchronization: every secret lives inside a single encrypted
-`.pku` file on the user's device. Security is therefore the core feature of this
-project, and this document describes exactly how the current implementation
-protects data and how to report a problem.
+`.pku` file, kept where the user chooses. Security is therefore the core feature
+of this project, and this document describes exactly how the current
+implementation protects data and how to report a problem.
 
 ## Supported Versions
 
@@ -549,6 +549,32 @@ the first version:
   (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it
   registers at run time private to the app.
 
+The vault will stay an ordinary `.pku` in a folder the user picks. The code that
+reads and writes that folder is shared and tested (`GUI/Presentation/Vaults/`);
+its Android side is still to be written:
+
+- **Folder access only**: the app reaches the folders the user grants, and no
+  other file. It asks for no storage permission, and gives back the access to a
+  folder it no longer uses.
+- **Private working copy**: Core needs a file path, so it works on a copy of the
+  vault in the app's private storage, as encrypted as the original. The copy is
+  deleted when the vault closes. It stays when the folder could not be written,
+  until it can be, and when the app is stopped, until its next start. A small
+  record beside it names the folder and the file. Uninstalling the app or clearing
+  its data deletes the copy, with the changes that had not reached the folder.
+- **Never half a vault**: a save writes a new file, reads it back, then swaps the
+  names. Wherever the app is stopped, each `.pku` it leaves in the folder is a
+  complete vault, and the next start finishes or undoes what was in progress. With
+  a cloud provider, the app reads back what the provider holds on the device: only
+  the provider knows when the file has reached the cloud. The
+  [Vault Format](Wiki/Vault-Format.md) page describes each step.
+- **Another version is never overwritten**: a vault changed elsewhere since it was
+  read is left as it is, and this device's version goes next to it. The same goes
+  for a folder that loses, during a session, what that session saved there (see
+  "Known Limitations").
+- **Forged files**: before Core opens a file of the folder, the app checks its list
+  of entries, then their lengths and checksums, within Core's own size limits.
+
 ## Known Limitations
 
 These are conscious trade-offs, documented for transparency:
@@ -682,7 +708,27 @@ These are conscious trade-offs, documented for transparency:
   visible for any AEAD ciphertext; this trade-off is accepted for the storage
   savings on structured data.
 - **Vault file names**: a vault file is named after the unsalted hash of its
-  username, so file listings and cloud metadata reveal that hash.
+  username, so file listings and cloud metadata reveal that hash. The files that
+  the MAUI client (in progress) creates next to it start with the same name.
+- **Two devices, two files** (MAUI client, in progress): the app does not merge. A
+  vault changed on two devices becomes two complete vaults in the folder, the
+  second one named `… (conflict <date>).pku`; the user opens both and keeps one.
+  The app tells from the activity log which version was made from which. When the
+  log cannot tell, it keeps both, so a conflict copy can turn out to be useless.
+- **Dropped activity rows** (MAUI client, in progress): opening a vault adds rows
+  to its activity log. Two versions that differ by those rows only are not a
+  conflict: one is kept, and the rows of the other are lost, a failed login on the
+  other device included. No password, setting or other edit is.
+- **A new document after each save** (MAUI client, in progress): Android cannot
+  replace a document in one step, so each save leaves a new one under the vault's
+  name. A link or a version history that a cloud provider attached to the old one
+  does not follow.
+- **Older versions of the vault** (MAUI client, in progress): a conflict copy, a
+  `(previous …)` or `.part` file that the folder refused to delete, and what a cloud
+  provider keeps in its trash or its history open with the passkeys they were saved
+  with. Changing the passkeys or deleting the vault in the app does not reach them.
+  And once a vault is closed, nothing tells the app that the file it opens next is
+  an older copy that someone put back.
 
 ## Reporting Non-Security Bugs
 

@@ -37,17 +37,16 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
 
       public void DeleteVault() => Database?.Delete();
 
-      public Task<bool> DeleteVaultAsync()
+      public Task<VaultDeleteResult> DeleteVaultAsync()
       {
          DeleteVault();
-         return Task.FromResult(true);
+         return Task.FromResult(VaultDeleteResult.Deleted);
       }
 
-      public Task<VaultRenameOutcome> EndSessionAndRenameAsync(string newFileName)
+      public async Task SaveThenRenameAtEndAsync(IDatabase database, VaultRename rename)
       {
-         string? location = Database?.DatabaseFile;
-         EndSession();
-         return Task.FromResult(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, location));
+         await database.SaveAsync();
+         rename.SetOutcome(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, database.DatabaseFile));
       }
 
       public void StartSession(IDatabase database)

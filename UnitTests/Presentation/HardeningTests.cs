@@ -4,7 +4,6 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
-using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
@@ -69,25 +68,6 @@ namespace UnitTests.Presentation
          AppServices.Session.Database.Should().BeNull();
       }
 
-      [TestMethod]
-      public async Task Login_SavesConflictCopiesAndDeletesOnlyTheSavedOnes()
-      {
-         FakeConflictStore store = new("a-conflict.pku", "b-conflict.pku");
-         FakeExchange files = new() { CancelAfter = 1 };
-         AppServices.ConflictCopies = store;
-         AppServices.Files = files;
-
-         using LoginViewModel vm = new();
-         vm.ConflictCopyCount.Should().Be(2);
-         vm.ConflictCopiesMessage.Should().Contain("2");
-
-         await vm.SaveConflictCopiesAsync();
-
-         files.Saved.Should().ContainSingle().Which.Should().Be("a-conflict.pku");
-         store.Remaining.Should().Equal("b-conflict.pku");
-         vm.ConflictCopyCount.Should().Be(1);
-      }
-
       private static IDatabase _startSession()
       {
          UnitTestsHelper.ClearTestEnvironment();
@@ -119,40 +99,6 @@ namespace UnitTests.Presentation
          }
 
          public AppSettings CreateDefault() => new();
-      }
-
-      private sealed class FakeConflictStore(params string[] names) : IConflictCopyStore
-      {
-         private readonly List<string> _names = [.. names];
-
-         public IReadOnlyList<string> Remaining => _names;
-
-         public IReadOnlyList<ConflictCopy> List() => [.. _names.Select(n => new ConflictCopy(n, n, DateTime.UtcNow))];
-
-         public Stream OpenRead(ConflictCopy copy) => new MemoryStream([1, 2, 3]);
-
-         public void Delete(ConflictCopy copy) => _names.Remove(copy.Id);
-      }
-
-      private sealed class FakeExchange : IFileExchange
-      {
-         public int CancelAfter { get; init; } = int.MaxValue;
-
-         public List<string> Saved { get; } = [];
-
-         public Task<ExchangeFile?> OpenReadAsync(string title, IReadOnlyList<string> extensions, CancellationToken cancellationToken = default)
-            => Task.FromResult<ExchangeFile?>(null);
-
-         public Task<ExchangeFile?> OpenWriteAsync(string title, string suggestedFileName, string extension, CancellationToken cancellationToken = default)
-         {
-            if (Saved.Count >= CancelAfter)
-            {
-               return Task.FromResult<ExchangeFile?>(null);
-            }
-
-            Saved.Add(suggestedFileName);
-            return Task.FromResult<ExchangeFile?>(new ExchangeFile(new MemoryStream(), extension, suggestedFileName));
-         }
       }
    }
 }
