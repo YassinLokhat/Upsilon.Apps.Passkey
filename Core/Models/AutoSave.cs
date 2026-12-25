@@ -94,19 +94,19 @@ namespace Upsilon.Apps.Passkey.Core.Models
          bool needsReview,
          T value,
          Action<T> apply) where T : notnull
-         => _recordItem(ActivityEventType.ItemAdded, itemId, readableValue, needsReview, value, apply);
+         => _recordItem(ActivityEventType.ItemAdded, itemId, readableValue, needsReview, value, _ => apply(value));
 
       /// <summary>
-      /// Removes an item from the vault through <paramref name="apply"/> and
-      /// records the change. <paramref name="itemId"/> is the item it is removed
-      /// from.
+      /// Removes an item from the vault through <paramref name="apply"/>, which
+      /// returns the place it had, and records the change.
+      /// <paramref name="itemId"/> is the item it is removed from.
       /// </summary>
       internal void DeleteValue<T>(string itemId,
          string readableValue,
          bool needsReview,
          T value,
-         Action<T> apply) where T : notnull
-         => _recordItem(ActivityEventType.ItemDeleted, itemId, readableValue, needsReview, value, apply);
+         Func<T, int> apply) where T : notnull
+         => _recordItem(ActivityEventType.ItemDeleted, itemId, readableValue, needsReview, value, change => change.Position = apply(value));
 
       /// <summary>
       /// Undo and redo: applies <paramref name="change"/> to the vault through
@@ -121,7 +121,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          string readableValue,
          bool needsReview,
          T value,
-         Action<T> apply) where T : notnull
+         Action<Change> apply) where T : notnull
       {
          Change change = new()
          {
@@ -130,7 +130,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             NewValue = value.SerializeWith(Host.SerializationCenter),
          };
 
-         _record(change, readableValue, needsReview, () => apply(value), isReplay: false, undoable: true);
+         _record(change, readableValue, needsReview, () => apply(change), isReplay: false, undoable: true);
       }
 
       private enum ChangeMergeResult

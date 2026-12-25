@@ -508,6 +508,65 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * An account or a service that an undo brings back takes its place again,
+       * whether it was the first, the last or another one. The last deletion comes
+       * back first; a redo takes each of them out again.
+       */
+      public void Case16_UndoneDeletion_GivesTheItemItsPlaceBack()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+         IUser user = database.User!;
+
+         foreach (string name in new[] { "A", "B", "C", "D" })
+         {
+            _ = user.AddService(name);
+         }
+
+         IService edited = user.Services.First();
+         foreach (string label in new[] { "a", "b", "c", "d" })
+         {
+            _ = edited.AddAccount(label, UnitTestsHelper.Ids(label));
+         }
+
+         database.Save();
+
+         foreach (string label in new[] { "b", "a", "d" })
+         {
+            IService service = user.Services.First();
+            service.DeleteAccount(service.Accounts.Single(x => x.Label == label));
+         }
+
+         foreach (string name in new[] { "C", "D", "A" })
+         {
+            user.DeleteService(user.Services.Single(x => x.ServiceName == name));
+         }
+
+         string[] steps = ["ABCD abcd", "ABCD acd", "ABCD cd", "ABCD c", "ABD c", "AB c", "B "];
+         _ = _vault(user).Should().Be(steps[^1]);
+
+         foreach (string step in steps.Reverse().Skip(1))
+         {
+            database.EditHistory.Undo();
+            _ = _vault(user).Should().Be(step);
+         }
+
+         foreach (string step in steps.Skip(1))
+         {
+            database.EditHistory.Redo();
+            _ = _vault(user).Should().Be(step);
+         }
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      // The services' names in their order, then the labels of the accounts of "A".
+      private static string _vault(IUser user)
+         => $"{string.Concat(user.Services.Select(x => x.ServiceName))} {string.Concat(user.Services.Where(x => x.ServiceName == "A").SelectMany(x => x.Accounts).Select(x => x.Label))}";
+
       // An undo or a redo can replace the service: look it up each time.
       private static IService _service(IDatabase database) => database.User!.Services.Single();
 

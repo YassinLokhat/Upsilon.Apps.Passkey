@@ -147,6 +147,74 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * A service is deleted, then an account of another one, and an undo brings
+       * each of them back: the next login finds them at their place.
+       */
+      public void Case05_UndoneDeletion_IsRecoveredAtItsPlace()
+         => _ = _recoverUndoneDeletions(static _ => { }).Should().Be("ABC abc");
+
+      [TestMethod]
+      /*
+       * The unsaved changes give no place, as earlier versions write them, or one
+       * out of the list: what the undo brought back is recovered all the same, at
+       * an end of its list.
+       */
+      public void Case06_PlaceMissingOrOutOfTheList_IsRecoveredAtAnEnd()
+      {
+         _ = _recoverUndoneDeletions(static x => x.Position = null).Should().Be("ACB acb");
+         _ = _recoverUndoneDeletions(static x => x.Position = int.MaxValue).Should().Be("ACB acb");
+         _ = _recoverUndoneDeletions(static x => x.Position = -1).Should().Be("BAC bac");
+      }
+
+      /// <summary>
+      /// Undoes the deletion of the second service, then of the second account of the
+      /// last one, and gives the services and these accounts the next login finds,
+      /// once <paramref name="rewrite"/> changed what the file holds.
+      /// </summary>
+      private static string _recoverUndoneDeletions(Action<Change> rewrite, [System.Runtime.CompilerServices.CallerMemberName] string username = "")
+      {
+         UnitTestsHelper.ClearTestEnvironment(username);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys, username);
+         Database core = (Database)database;
+         IUser user = database.User!;
+
+         foreach (string name in new[] { "A", "B", "C" })
+         {
+            _ = user.AddService(name);
+         }
+
+         foreach (string label in new[] { "a", "b", "c" })
+         {
+            _ = user.Services.Last().AddAccount(label, UnitTestsHelper.Ids(label));
+         }
+
+         database.Save();
+         user.DeleteService(user.Services.ElementAt(1));
+         database.EditHistory.Undo();
+         user.Services.Last().DeleteAccount(user.Services.Last().Accounts.ElementAt(1));
+         database.EditHistory.Undo();
+
+         foreach (Change change in core.AutoSave.Changes.Values.SelectMany(static x => x))
+         {
+            rewrite(change);
+         }
+
+         ((IAutoSaveHost)core).SaveAutoSave(core.AutoSave);
+         database.Close();
+
+         IDatabase reopened = _openMerged(passkeys, username);
+         string recovered = string.Concat(reopened.User!.Services.Select(static x => x.ServiceName))
+            + ' '
+            + string.Concat(reopened.User.Services.Single(static x => x.ServiceName == "C").Accounts.Select(static x => x.Label));
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment(username);
+         return recovered;
+      }
+
       private static IDatabase _openMerged(string[] passkeys, [System.Runtime.CompilerServices.CallerMemberName] string username = "")
          => UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeWithoutSavingAndKeepAutoSaveFile, username);
 

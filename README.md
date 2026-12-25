@@ -1046,6 +1046,10 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
     the text is absent from `Win+V` history and cleared after the vault's timeout;
     Ctrl+Z then brings the cut text back. Do the same with rows selected in
     Activities (Ctrl+C), and with the username on the login window (30 s timeout).
+14. In the vault, open a dialog with the mouse (add an account, delete one, App
+    settings), close it, and press Ctrl+F without clicking: the filter takes the
+    focus. Answer the deletion question by holding Enter down for a second: only
+    one account goes, and Undo brings it back at its place.
 
 **CI**
 ------

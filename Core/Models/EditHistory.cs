@@ -280,6 +280,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          public required string AfterJson { get; init; }
          public required string AfterReadable { get; init; }
          public required bool NeedsReview { get; init; }
+         public int? Position { get; init; }
 
          public static HistoryEntry FromChange(Change change, string? before, string readableValue, bool needsReview) => new()
          {
@@ -292,6 +293,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                ? string.Empty
                : readableValue,
             NeedsReview = needsReview,
+            Position = change.Position,
          };
 
          /// <summary>True when <paramref name="change"/> goes on typing in the field of this step.</summary>
@@ -331,6 +333,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   FieldName = string.Empty,
                   OldValue = null,
                   NewValue = AfterJson,
+                  Position = Position,
                },
                _ => throw new InvalidEnumArgumentException(nameof(ActionType), (int)ActionType, typeof(ActivityEventType)),
             };

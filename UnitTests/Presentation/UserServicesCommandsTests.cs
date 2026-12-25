@@ -666,7 +666,7 @@ namespace UnitTests.Presentation
          orders.Add(accountIds());
          await ((AsyncRelayCommand)shown.AddAccountCommand).ExecuteAsync(null);
          orders.Add(accountIds());
-         shown.MoveAccountDownCommand.Execute(null);
+         shown.MoveAccountUpCommand.Execute(null);
          orders.Add(accountIds());
 
          for (int i = 2; i >= 0; i--)

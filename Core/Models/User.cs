@@ -96,7 +96,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Service serviceToRemove = Services.FirstOrDefault(x => x.ItemId == service.ItemId)
             ?? throw new KeyNotFoundException($"The {service} was not found into the {this}'s services list");
 
-         Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove, apply: x => _ = Services.Remove(x));
+         Host.AutoSave.DeleteValue(ItemId, readableValue: serviceToRemove.ToString(), needsReview: true, value: serviceToRemove, apply: x =>
+         {
+            int position = Services.IndexOf(x);
+            _ = Services.Remove(x);
+            return position;
+         });
       }
 
       void IUser.RememberClipboardSecret(string text)
@@ -475,7 +480,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             case ActivityEventType.ItemAdded:
                Service serviceToAdd = change.NewValue.DeserializeTo<Service>(Host.SerializationCenter);
                serviceToAdd.User = this;
-               Services.Add(serviceToAdd);
+               Services.Insert(change.PositionIn(Services.Count), serviceToAdd);
                break;
             case ActivityEventType.ItemDeleted:
                Service serviceToDelete = change.NewValue.DeserializeTo<Service>(Host.SerializationCenter);

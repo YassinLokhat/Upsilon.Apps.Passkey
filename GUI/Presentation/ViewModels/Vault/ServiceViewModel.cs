@@ -267,9 +267,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _syncAccountViewModels();
          AccountViewModel accountViewModel = _accountViewModelsById[account.ItemId];
 
+         // At the end, as in the service: MoveAccount and Undo go by that order.
          if (!Accounts.Contains(accountViewModel))
          {
-            Accounts.Insert(0, accountViewModel);
+            Accounts.Add(accountViewModel);
          }
 
          _notify(string.Empty);
