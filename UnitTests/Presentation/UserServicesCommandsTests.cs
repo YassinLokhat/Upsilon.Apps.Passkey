@@ -641,6 +641,51 @@ namespace UnitTests.Presentation
          _ = vm.SelectedService.Should().BeNull();
       }
 
+      [TestMethod]
+      /*
+       * After an undo, the host shows the selected account again and rebuilds its
+       * identifier rows. With several identifiers too, this edits nothing: Redo
+       * stays available, up to the last step undone.
+      */
+      public async Task Case22_UndoThenRedo_WhenTheAccountIsShownAgainEachTime()
+      {
+         IService service = _database!.User!.AddService("Reorder");
+         string firstId = service.AddAccount("First", UnitTestsHelper.Ids("first@test", "first"), "pw-1").ItemId;
+         _ = service.AddAccount("Second", UnitTestsHelper.Ids("second@test", "second"), "pw-2");
+         _database.Save();
+         _database.EditHistory.Clear();
+         ViewModelTestServices.Dialogs.ViewResults[typeof(InsertIdentifierRequest)] = UnitTestsHelper.Id("third@test");
+
+         using UserServicesViewModel vm = new("Test");
+         vm.FiltersRefreshed += (_, _) => vm.SelectedService?.SelectedAccount?.LoadIdentifiers();
+         _ = vm.TrySelectItem(firstId).Should().BeTrue();
+         ServiceViewModel shown = vm.SelectedService!;
+         List<string[]> orders = [accountIds()];
+
+         shown.MoveAccountDownCommand.Execute(null);
+         orders.Add(accountIds());
+         await ((AsyncRelayCommand)shown.AddAccountCommand).ExecuteAsync(null);
+         orders.Add(accountIds());
+         shown.MoveAccountDownCommand.Execute(null);
+         orders.Add(accountIds());
+
+         for (int i = 2; i >= 0; i--)
+         {
+            vm.UndoCommand.Execute(null);
+            _ = accountIds().Should().Equal(orders[i]);
+            _ = vm.RedoCommand.CanExecute(null).Should().BeTrue();
+         }
+
+         for (int i = 1; i <= 3; i++)
+         {
+            vm.RedoCommand.Execute(null);
+            _ = accountIds().Should().Equal(orders[i]);
+            _ = vm.RedoCommand.CanExecute(null).Should().Be(i < 3);
+         }
+
+         string[] accountIds() => [.. service.Accounts.Select(x => x.ItemId)];
+      }
+
       private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)
       {
          IAccount[] live = [.. service.Accounts];

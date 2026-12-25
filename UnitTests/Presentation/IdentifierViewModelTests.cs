@@ -51,12 +51,9 @@ namespace UnitTests.Presentation
          _database.Save();
 
          using AccountViewModel accountVm = new(account);
-         IdentifierViewModel first = new(account, account.Identifiers.ElementAt(0));
-         IdentifierViewModel second = new(account, account.Identifiers.ElementAt(1));
-         accountVm.Identifiers.Add(first);
-         accountVm.Identifiers.Add(second);
-         accountVm.AddIdentifier(first);
-         accountVm.AddIdentifier(second);
+         accountVm.LoadIdentifiers();
+         IdentifierViewModel first = accountVm.Identifiers[0];
+         IdentifierViewModel second = accountVm.Identifiers[1];
 
          _ = first.IdentifierState.Should().Be(FieldVisualState.Default);
          _ = second.IdentifierState.Should().Be(FieldVisualState.Default);
@@ -79,9 +76,8 @@ namespace UnitTests.Presentation
          _database.Save();
 
          using AccountViewModel accountVm = new(account);
-         IdentifierViewModel existing = new(account, account.Identifiers.First());
-         accountVm.Identifiers.Add(existing);
-         accountVm.AddIdentifier(existing);
+         accountVm.LoadIdentifiers();
+         IdentifierViewModel existing = accountVm.Identifiers[0];
 
          accountVm.AddIdentifier(string.Empty);
 

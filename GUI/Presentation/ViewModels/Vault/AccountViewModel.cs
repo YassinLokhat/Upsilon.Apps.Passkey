@@ -71,7 +71,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       {
          get
          {
-            string accountDisplay = $"{Account.Label} {Account.Identifiers.First().Value}";
+            string accountDisplay = $"{Account.Label} {_firstIdentifier}";
             return $"{(Account.HasChanged() ? "* " : string.Empty)}{accountDisplay.Trim()}";
          }
       }
@@ -499,7 +499,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _notify(string.Empty);
       }
 
-      /// <summary>Rebuilds <see cref="Identifiers"/> from the model; an empty account gets one blank row.</summary>
+      /// <summary>
+      /// Rebuilds <see cref="Identifiers"/> from the model, which it only reads:
+      /// showing an account is not an edit, and must not empty the redo stack. An
+      /// empty account gets one blank row, stored once something is typed in it.
+      /// </summary>
       public void LoadIdentifiers()
       {
          foreach (IdentifierViewModel existing in Identifiers)
@@ -509,37 +513,31 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          Identifiers.Clear();
 
-         if (!Account.Identifiers.Any())
-         {
-            _ = AddIdentifier(string.Empty);
-            return;
-         }
-
          foreach (IIdentifier identifier in Account.Identifiers)
          {
-            IdentifierViewModel identifierViewModel = new(Account, identifier);
-            Identifiers.Add(identifierViewModel);
-            AddIdentifier(identifierViewModel);
+            _addRow(new(Account, identifier));
          }
-      }
 
-      public void AddIdentifier(IdentifierViewModel identifierViewModel)
-      {
-         identifierViewModel.PropertyChanged += _identifierViewModel_PropertyChanged;
-
-         _identifierViewModel_PropertyChanged(null, new("Identifier"));
+         if (Identifiers.Count == 0)
+         {
+            _addRow(new(Account, string.Empty));
+         }
       }
 
       public IdentifierViewModel AddIdentifier(string identifier)
       {
          IdentifierViewModel identifierViewModel = new(Account, identifier);
-         identifierViewModel.PropertyChanged += _identifierViewModel_PropertyChanged;
-
-         Identifiers.Add(identifierViewModel);
+         _addRow(identifierViewModel);
 
          _identifierViewModel_PropertyChanged(null, new("Identifier"));
 
          return identifierViewModel;
+      }
+
+      private void _addRow(IdentifierViewModel identifierViewModel)
+      {
+         identifierViewModel.PropertyChanged += _identifierViewModel_PropertyChanged;
+         Identifiers.Add(identifierViewModel);
       }
 
       public bool RemoveIdentifier(IdentifierViewModel identifierViewModel)
