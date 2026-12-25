@@ -180,6 +180,17 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
          => HibpRangeStateStore.PathFor(filterPath);
 
       /// <summary>
+      /// Where a full build writes the new filter, until it is complete and takes
+      /// the place of <paramref name="filterPath"/>. An interrupted build leaves it
+      /// there, with its own sidecar, for the next one to resume.
+      /// </summary>
+      public static string GetBuildingPath(string filterPath)
+      {
+         ArgumentException.ThrowIfNullOrWhiteSpace(filterPath);
+         return filterPath + BUILDING_SUFFIX;
+      }
+
+      /// <summary>
       /// Refreshes an existing filter in place using its on-disk sizing. A missing
       /// sidecar skips the refresh and keeps the filter. A corrupt / unusable
       /// <c>.pkbf</c> throws <see cref="HibpBloomCorruptException"/> — never
@@ -274,7 +285,7 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
             _ = Directory.CreateDirectory(directory);
          }
 
-         string tempPath = outputPath + BUILDING_SUFFIX;
+         string tempPath = GetBuildingPath(outputPath);
          string tempStatePath = GetRangeStatePath(tempPath);
          (ulong bitCount, int hashFunctions) = BloomSizing.For(capacity, falsePositiveRate);
 

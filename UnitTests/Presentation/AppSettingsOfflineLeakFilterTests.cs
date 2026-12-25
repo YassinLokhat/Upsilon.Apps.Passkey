@@ -9,6 +9,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Utils;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
 
 namespace UnitTests.Presentation
@@ -389,6 +390,87 @@ namespace UnitTests.Presentation
          _ = vm.CancelOfflineLeakFilterCommand.CanExecute(null).Should().BeFalse();
          vm.CancelOfflineLeakFilterCommand.Execute(null);
          _ = vm.OfflineLeakFilterProgress.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * What an interrupted build left can be deleted, even when no build was ever
+       * complete: the partial file is as big as the whole filter.
+      */
+      public async Task Case11_DeleteFilter_RemovesAnInterruptedBuild()
+      {
+         string[] interrupted = await _interruptBuildAsync();
+         using AppSettingsViewModel vm = new();
+         vm.OfflineLeakFilterProgress = Strings.Msg_OfflineLeakBuildCancelled;
+
+         ViewModelTestServices.Dialogs.ConfirmAnswer = DialogResult.No;
+         await vm.DeleteOfflineLeakFilterCommand.ExecuteAsync(null);
+         _ = interrupted.Should().OnlyContain(file => File.Exists(file));
+
+         ViewModelTestServices.Dialogs.ConfirmAnswer = DialogResult.Yes;
+         await vm.DeleteOfflineLeakFilterCommand.ExecuteAsync(null);
+         _ = interrupted.Should().NotContain(file => File.Exists(file));
+         _ = vm.OfflineLeakFilterProgress.Should().BeEmpty();
+         _ = ViewModelTestServices.Dialogs.ConfirmCount.Should().Be(2);
+         _ = ViewModelTestServices.Dialogs.Infos.Should().BeEmpty();
+
+         await vm.DeleteOfflineLeakFilterCommand.ExecuteAsync(null);
+         _ = ViewModelTestServices.Dialogs.Infos.Should().ContainSingle("nothing is left");
+      }
+
+      [TestMethod]
+      /*
+       * Windows does not delete a file that another copy of the application uses. The user is
+       * told, nothing is lost, and the filter is loaded again. Elsewhere, an open file can go.
+      */
+      public async Task Case12_DeleteFilterInUse_IsReported()
+      {
+         string[] interrupted = await _interruptBuildAsync();
+         string[] files = [_filterPath, HibpBloomBuilder.GetRangeStatePath(_filterPath)];
+         File.Move(interrupted[0], files[0]);
+         File.Move(interrupted[1], files[1]);
+
+         LeakFilterConfig config = AppServices.Settings!.Current.LeakFilterConfig;
+         PasswordFactory factory = new(config);
+         AppServices.PasswordFactory = factory;
+         _ = factory.HasLocalFilter.Should().BeTrue();
+         using AppSettingsViewModel vm = new();
+         ViewModelTestServices.Dialogs.ConfirmAnswer = DialogResult.Yes;
+
+         using (ILocalLeakFilter? otherCopy = config.TryOpenConfiguredFilter())
+         {
+            _ = otherCopy.Should().NotBeNull();
+            await vm.DeleteOfflineLeakFilterCommand.ExecuteAsync(null);
+         }
+
+         bool refused = OperatingSystem.IsWindows();
+         _ = ViewModelTestServices.Dialogs.Warnings.Should().HaveCount(refused ? 1 : 0);
+         _ = files.Select(File.Exists).Should().Equal(refused, refused);
+         _ = factory.HasLocalFilter.Should().Be(refused);
+
+         await vm.DeleteOfflineLeakFilterCommand.ExecuteAsync(null);
+         _ = files.Should().NotContain(file => File.Exists(file));
+         _ = factory.HasLocalFilter.Should().BeFalse();
+      }
+
+      /// <summary>
+      /// Leaves what a cancelled build leaves: the partial filter, tiny here, and its sidecar.
+      /// It is cancelled before its first request.
+      /// </summary>
+      private async Task<string[]> _interruptBuildAsync()
+      {
+         Func<Task> build = () => HibpBloomBuilder.RunAsync(
+            _filterPath,
+            HibpBloomBuildMode.BuildIfMissing,
+            capacity: 1_000,
+            maxDegreeOfParallelism: 1,
+            cancellationToken: new CancellationToken(canceled: true));
+         _ = await build.Should().ThrowAsync<OperationCanceledException>();
+
+         string partial = HibpBloomBuilder.GetBuildingPath(_filterPath);
+         string[] files = [partial, HibpBloomBuilder.GetRangeStatePath(partial)];
+         _ = files.Should().OnlyContain(file => File.Exists(file));
+         return files;
       }
 
       /// <summary>Runs <see cref="Reading"/> each time the settings are read.</summary>

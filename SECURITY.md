@@ -508,7 +508,8 @@ login:
   **application-scoped** (shared by all vaults on the machine): enabling or
   disabling it never deletes the `.pkbf`; only an explicit delete (App Settings
   or `LeakFilterConfig.TryDeleteFilterFile`) removes it, along with its
-  sidecar. Quality preset (`LeakFilterConfig.FalsePositiveRate`, app setting
+  sidecar and what an interrupted build left. Quality preset
+  (`LeakFilterConfig.FalsePositiveRate`, app setting
   `LocalLeakDatabaseQuality` — `Balanced` / `Strict` / `Paranoid`) is applied
   only on a full build or rebuild; incremental updates keep the on-disk sizing.
   `LeakFilterConfig.AutoUpdateFrequency` (app setting

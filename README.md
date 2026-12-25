@@ -877,7 +877,7 @@ local Bloom filter built from the HIBP NTLM corpus:
 *   Order: HIBP → XposedOrNot → Bloom (if enabled and present) → fail-open
 *   Quality (target false-positive rate) applies only on a full build or rebuild;
     incremental updates keep the on-disk bit-array sizing
-*   Disable never deletes the file; only **Delete offline database** in **App Settings** (or deleting the `.pkbf` manually) removes it — the sidecar goes with it
+*   Disable never deletes the file; only **Delete offline database** in **App Settings** (or deleting the `.pkbf` manually) removes it — the sidecar goes with it, and so does what an interrupted build left
 *   Build / update / enable / delete from **App Settings** (`Ctrl+,`, section **Offline leak database**), or from your own host through `HibpBloomBuilder.RunAsync`
 *   **Auto-update** (`LocalLeakDatabaseAutoUpdateFrequency`): at WPF startup, if
     offline use is enabled, a `.pkbf` and its `.ranges` sidecar already exist,
@@ -1055,7 +1055,8 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
     the text goes to the username field. Close the message on a username without
     a vault with Enter: it does not come back.
 16. In App settings, start the build of the offline leak database, then press
-    **Cancel**: it stops.
+    **Cancel**: it stops. **Delete offline database** then removes what it left
+    (`pwned-ntlm.pkbf.building`, as big as the whole filter).
 
 **CI**
 ------

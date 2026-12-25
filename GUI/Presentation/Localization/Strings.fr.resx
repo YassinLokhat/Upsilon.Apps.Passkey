@@ -1266,6 +1266,10 @@ Cela concerne tous les utilisateurs du coffre. Désactiver l'option ne supprime 
   <data name="Title_DeleteOfflineLeakDatabase" xml:space="preserve">
     <value>Supprimer la base de fuites hors ligne</value>
   </data>
+  <data name="Msg_OfflineLeakDeleteFailed" xml:space="preserve">
+    <value>La base de fuites hors ligne n'a pas pu être supprimée : {0}.
+Une autre copie de Passkey l'utilise peut-être.</value>
+  </data>
   <data name="Title_IdleResetCredentialTimeout" xml:space="preserve">
     <value> - Identifiants de connection réinitialisés dans {0}</value>
   </data>

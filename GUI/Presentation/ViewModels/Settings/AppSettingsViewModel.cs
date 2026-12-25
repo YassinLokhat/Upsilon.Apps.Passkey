@@ -374,8 +374,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
+         // An interrupted build counts too: its partial file is as big as a complete one.
          LeakFilterConfig config = _store.Current.LeakFilterConfig;
-         if (!File.Exists(config.FilterPath))
+         if (!File.Exists(config.FilterPath) && !File.Exists(HibpBloomBuilder.GetBuildingPath(config.FilterPath)))
          {
             await dialogs.InfoAsync(Strings.Msg_NoOfflineLeakDatabase, Strings.Title_OfflineLeakDatabase).ConfigureAwait(true);
             return;
@@ -386,13 +387,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         if (AppServices.PasswordFactory is PasswordFactory factory)
+         PasswordFactory? factory = AppServices.PasswordFactory as PasswordFactory;
+         factory?.AttachLocalFilter(null);
+         try
          {
-            factory.AttachLocalFilter(null);
+            _ = config.TryDeleteFilterFile();
+            OfflineLeakFilterProgress = string.Empty;
+         }
+         // Windows refuses while another copy of the application uses the files.
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            factory?.ReloadLocalFilter(config);
+            await dialogs.WarnAsync(Strings.Format(nameof(Strings.Msg_OfflineLeakDeleteFailed), ErrorText.Describe(ex)), Strings.Title_DeleteOfflineLeakDatabase).ConfigureAwait(true);
          }
 
-         _ = config.TryDeleteFilterFile();
-         OfflineLeakFilterProgress = string.Empty;
          RefreshOfflineLeakFilterStatus();
          _refreshAlerts();
       }

@@ -335,6 +335,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Msg_OfflineLeakBuildProgress => Get(nameof(Msg_OfflineLeakBuildProgress));
       public static string Msg_OfflineLeakBuildSkipped => Get(nameof(Msg_OfflineLeakBuildSkipped));
       public static string Msg_OfflineLeakBuildStarting => Get(nameof(Msg_OfflineLeakBuildStarting));
+      public static string Msg_OfflineLeakDeleteFailed => Get(nameof(Msg_OfflineLeakDeleteFailed));
       public static string Msg_OfflineLeakFileAbsent => Get(nameof(Msg_OfflineLeakFileAbsent));
       public static string Msg_OfflineLeakFilePresent => Get(nameof(Msg_OfflineLeakFilePresent));
       public static string Msg_OfflineLeakFilePresentDisabled => Get(nameof(Msg_OfflineLeakFilePresentDisabled));
