@@ -71,22 +71,34 @@ namespace Upsilon.Apps.Passkey.Utils.LeakFilter
          => HibpBloomFile.TryReadBuiltUtc(FilterPath, out builtUtc);
 
       /// <summary>
-      /// Deletes the resolved <c>.pkbf</c> when present, along with its range
-      /// sidecar. Does not change <see cref="LeakFilterConfig.Enabled"/>.
+      /// Deletes the resolved <c>.pkbf</c> and what an interrupted build left (see
+      /// <see cref="HibpBloomBuilder.GetBuildingPath"/>), each with its range sidecar.
+      /// Returns <see langword="false"/> when there was neither.
+      /// Does not change <see cref="LeakFilterConfig.Enabled"/>.
       /// </summary>
+      /// <exception cref="IOException">
+      /// A file is in use, by another copy of the application for example.
+      /// </exception>
       public bool TryDeleteFilterFile()
       {
-         // The sidecar goes first: an orphaned one would be rejected on the next
-         // build anyway, but leaving it behind wastes tens of megabytes.
-         HibpRangeStateStore.DeleteFor(FilterPath);
+         bool interrupted = _tryDeleteWithSidecar(HibpBloomBuilder.GetBuildingPath(FilterPath));
+         return _tryDeleteWithSidecar(FilterPath) || interrupted;
+      }
 
-         if (!File.Exists(FilterPath))
+      private static bool _tryDeleteWithSidecar(string path)
+      {
+         // The filter goes first: one that is in use keeps its sidecar, without which
+         // it could not be updated any more.
+         bool exists = File.Exists(path);
+         if (exists)
          {
-            return false;
+            File.Delete(path);
          }
 
-         File.Delete(FilterPath);
-         return true;
+         // An orphaned sidecar would be rejected on the next build anyway, but
+         // leaving it behind wastes tens of megabytes.
+         HibpRangeStateStore.DeleteFor(path);
+         return exists;
       }
    }
 }

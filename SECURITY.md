@@ -192,18 +192,30 @@ login:
   in its place.
 - If any check fails, login is **not** blocked; instead a reviewable
   `ActivityLogTampered` activity is recorded so the user is alerted. A log that
-  cannot be loaded at all (for example one over the resource budgets) makes
-  login fail instead, and is left unsealed.
+  cannot be loaded at all (for example one over the resource budgets) makes the
+  opening or the login fail instead, and is left unsealed. So is the log of a
+  vault closed during a login, or after one that failed: it may not have been
+  checked yet.
 
 ### Storage format (`.pku`)
 
 - A `.pku` file is a **ZIP archive** containing four entries: `header`,
   `database`, `autosave`, and `activity`. Unexpected entry names, more than
-  four entries, archives larger than **64 MiB**, or per-entry stored/decoded
-  payloads above **64 MiB** are refused (`CorruptedSourceException`) so a
-  forged file cannot zip-bomb the process. Activity decrypt also caps at
-  **100,000** entries. Plaintext import files are similarly capped at **64 MiB**
-  (`ImportFileTooLarge`).
+  four entries, archives larger than **72 MiB**, per-entry stored/decoded
+  payloads above **128 MiB**, or a `header` above **4 KiB** are refused
+  (`CorruptedSourceException`) so a forged file cannot zip-bomb the process. So
+  is an activity log of more than **250,000** entries, or one that would exceed
+  128 MiB once written again (JSON writes some characters in six). Plaintext
+  import files are similarly capped at **64 MiB** (`ImportFileTooLarge`).
+- What a session writes stays within these limits, so the next one can read it:
+  a write that would exceed them fails with an `IOException` and leaves the file
+  as it was. A `Save` stops earlier, at an archive of **64 MiB**, and keeps the
+  unsaved changes. The room above that is for what a session writes around its
+  saves (the activity log and the unsaved changes). A full vault still opens and
+  logs its user in, and saves again once its activity log is shorter. Meanwhile,
+  the changes recovered at login stay unsaved, and what does not fit stays in
+  memory (new unsaved changes, and activities, failed logins included): closing
+  the vault loses it.
 - The `header` entry holds the sticky `KdfParameters` (algorithm, iterations,
   output length, salt). It is not passkey-encrypted — only the shared
   JSON → GZip → Base64 pipeline applies — because those values must be readable
@@ -249,14 +261,19 @@ login:
   At login, an `autosave` the session cannot read (damaged, left sealed
   with other passkeys by an earlier version, or in a form this version does not
   read) is deleted instead of blocking the login, once a reviewable
-  `AutoSaveDiscarded` activity is written.
+  `AutoSaveDiscarded` activity is written (just before, in a full vault, which
+  only has room for it afterwards).
 - **Deferred persistence**: while a user is logged in, autosave and activity-log
   ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field
   edits becomes a single disk write. Pending work is flushed on explicit `Save`
-  and on `Close`. `Close` also waits for a Save, a deferred write or another
-  `Close` that has already started: once it returns, nothing is still writing to
-  the vault. Pre-login events (open, failed login) still write immediately so the
-  audit trail survives a crash before the session starts.
+  and on `Close`. When field edits are undone and nothing is left to save, the
+  next of these writes removes the `autosave` entry. `Close` also waits for a
+  Save, a deferred write or another `Close` that has already started: once it
+  returns, nothing is still writing to the vault. It does not wait for a login:
+  nobody is logged in, and nothing can be saved, until one succeeds. A vault
+  closed before that keeps its unsaved changes for the next login. Pre-login
+  events (open, failed login) still write immediately so the audit trail survives
+  a crash before the session starts.
   The `.pku` handle is held open for the whole session
   (`FileShare.Read | FileShare.Delete`), except during the brief atomic replace
   and after a refused reopen or deletion (see above); other processes may still
@@ -307,12 +324,14 @@ login:
   protector without changing Core.
 - **Session undo/redo (`IEditHistory`)**: vault field edits, adds, and deletes
   are recorded in a process-memory stack (capped) for Undo/Redo within the same
-  unlocked session. Entries reuse the same JSON shape as autosave `Change`
-  payloads, so password and account blobs may be retained as plaintext strings
-  in RAM until logout (same Reveal-into-JSON path as autosave). The stack is
-  never written to the `.pku`, is cleared on `Close` / auto-logout, and must not
-  surface Old/New values in UI labels, logs, or activity `FieldValue`. Master
-  username and passkeys are excluded from the stack. See also "Known Limitations".
+  unlocked session. An entry holds the value its edit replaced and the new one;
+  each validated password is an entry of its own. Entries reuse the same JSON
+  shape as autosave `Change` payloads, so password and account blobs may be
+  retained as plaintext strings in RAM until logout (same Reveal-into-JSON path as
+  autosave). The stack is never written to the `.pku`, is cleared on `Close` /
+  auto-logout, and must not surface Old/New values in UI labels, logs, or activity
+  `FieldValue`. Master username and passkeys are excluded from the stack. See also
+  "Known Limitations".
 - `IDatabase.Login` takes a plain `string` passkey (there is no `SecureString`
   overload on the Core API). The WPF GUI keeps the typed secret in
   `PasswordBox.SecurePassword` and copies it out through the
@@ -489,7 +508,8 @@ login:
   **application-scoped** (shared by all vaults on the machine): enabling or
   disabling it never deletes the `.pkbf`; only an explicit delete (App Settings
   or `LeakFilterConfig.TryDeleteFilterFile`) removes it, along with its
-  sidecar. Quality preset (`LeakFilterConfig.FalsePositiveRate`, app setting
+  sidecar and what an interrupted build left. Quality preset
+  (`LeakFilterConfig.FalsePositiveRate`, app setting
   `LocalLeakDatabaseQuality` — `Balanced` / `Strict` / `Paranoid`) is applied
   only on a full build or rebuild; incremental updates keep the on-disk sizing.
   `LeakFilterConfig.AutoUpdateFrequency` (app setting

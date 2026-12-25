@@ -6,20 +6,23 @@ using Upsilon.Apps.Passkey.Interfaces.Utils;
 namespace Upsilon.Apps.Passkey.Core.Models
 {
    /// <summary>
-   /// Session-scoped compensating undo/redo stack. Entries mirror autosave
-   /// <see cref="Change"/> payloads (including secret-bearing JSON). Never
-   /// persisted; cleared on vault close.
+   /// Session-scoped compensating undo/redo stack. Entries hold the values of
+   /// each <see cref="Change"/> before and after the edit (including
+   /// secret-bearing JSON). Never persisted; cleared on vault close.
    /// </summary>
    internal sealed class EditHistory : IEditHistory
    {
       internal const int MaxDepth = 50;
 
       // Serializes stack mutations across concurrent UI/editor threads.
-      // Never hold across Host.Replay (it re-enters Record).
+      // Never hold across Host.Replay (it takes the locks of the vault).
       private readonly Lock _gate = new();
       private readonly Stack<HistoryEntry> _undo = new();
       private readonly Stack<HistoryEntry> _redo = new();
-      private bool _suppressRecording;
+
+      // True while the newest step takes in the next edits of its field.
+      private bool _stepOpen;
+      private bool _closed;
 
       internal IEditHistoryHost Host
       {
@@ -63,7 +66,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             }
 
             entry = _undo.Pop();
-            _suppressRecording = true;
+            _stepOpen = false;
          }
 
          try
@@ -72,11 +75,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
-            lock (_gate)
-            {
-               _suppressRecording = false;
-               _redo.Push(entry);
-            }
+            _push(_redo, entry);
          }
 
          HistoryChanged?.Invoke(this, EventArgs.Empty);
@@ -94,7 +93,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             }
 
             entry = _redo.Pop();
-            _suppressRecording = true;
+            _stepOpen = false;
          }
 
          try
@@ -103,11 +102,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
-            lock (_gate)
-            {
-               _suppressRecording = false;
-               _undo.Push(entry);
-            }
+            _push(_undo, entry);
          }
 
          HistoryChanged?.Invoke(this, EventArgs.Empty);
@@ -137,53 +132,77 @@ namespace Upsilon.Apps.Passkey.Core.Models
       }
 
       /// <summary>
-      /// Records a coalesced autosave change. No-op while Undo/Redo is applying,
-      /// and for credential fields that must not be undoable.
+      /// Drops both stacks for good when the session ends: an edit, an undo or a
+      /// redo still running on another thread leaves nothing in them.
       /// </summary>
-      internal void Record(Change change, ChangeMergeKind mergeKind, string readableValue, bool needsReview)
+      internal void Close()
       {
-         bool raised = false;
-
          lock (_gate)
          {
-            if (_suppressRecording
-               || !_isUndoable(change))
+            _closed = true;
+         }
+
+         Clear();
+      }
+
+      /// <summary>
+      /// Ends the newest step: the next edit starts another one, even in the same
+      /// field. A save calls it, so that undoing what was typed since brings the
+      /// saved value back.
+      /// </summary>
+      internal void EndStep()
+      {
+         lock (_gate)
+         {
+            _stepOpen = false;
+         }
+      }
+
+      /// <summary>
+      /// Records an edit, which Undo reverts to the value it replaced
+      /// (<see cref="Change.OldValue"/>). Successive edits of one field, as typing
+      /// makes, are one step, until an edit elsewhere, an undo, a redo or a save;
+      /// a step that comes back to the value it started from is dropped. A
+      /// password is always a step of its own: it is validated, not typed into
+      /// the vault. No-op for credential fields that must not be undoable.
+      /// </summary>
+      internal void Record(Change change, string readableValue, bool needsReview)
+      {
+         lock (_gate)
+         {
+            if (_closed)
             {
                return;
             }
 
-            if (mergeKind == ChangeMergeKind.Cancelled)
+            if (!_isUndoable(change))
             {
-               _dropMatchingUndo(change);
-               _redo.Clear();
-               raised = true;
+               _stepOpen = false;
+               return;
             }
-            else if (mergeKind == ChangeMergeKind.Recorded)
+
+            string? before = change.OldValue;
+
+            if (_stepOpen
+               && _undo.TryPeek(out HistoryEntry? step)
+               && step.TakesIn(change))
             {
-               if (change.ActionType == ActivityEventType.ItemUpdated
-                  && _undo.Count > 0)
-               {
-                  HistoryEntry top = _undo.Peek();
+               before = step.BeforeJson;
+               _ = _undo.Pop();
+            }
 
-                  if (top.ActionType == ActivityEventType.ItemUpdated
-                     && top.ItemId == change.ItemId
-                     && top.FieldName == change.FieldName)
-                  {
-                     _ = _undo.Pop();
-                  }
-               }
+            _stepOpen = before != change.NewValue;
 
-               _undo.Push(HistoryEntry.FromChange(change, readableValue, needsReview));
-               _redo.Clear();
+            if (_stepOpen)
+            {
+               _undo.Push(HistoryEntry.FromChange(change, before, readableValue, needsReview));
                _trimToMaxDepth();
-               raised = true;
             }
+
+            _redo.Clear();
          }
 
-         if (raised)
-         {
-            HistoryChanged?.Invoke(this, EventArgs.Empty);
-         }
+         HistoryChanged?.Invoke(this, EventArgs.Empty);
       }
 
       private void _apply(HistoryEntry entry, bool undo)
@@ -192,22 +211,14 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Host.Replay(change, _readableForReplay(change, entry), entry.NeedsReview);
       }
 
-      // Caller must hold _gate.
-      private void _dropMatchingUndo(Change change)
+      private void _push(Stack<HistoryEntry> stack, HistoryEntry entry)
       {
-         if (_undo.Count == 0
-            || change.ActionType != ActivityEventType.ItemUpdated)
+         lock (_gate)
          {
-            return;
-         }
-
-         HistoryEntry top = _undo.Peek();
-
-         if (top.ActionType == ActivityEventType.ItemUpdated
-            && top.ItemId == change.ItemId
-            && top.FieldName == change.FieldName)
-         {
-            _ = _undo.Pop();
+            if (!_closed)
+            {
+               stack.Push(entry);
+            }
          }
       }
 
@@ -255,24 +266,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
             return false;
          }
 
-         // AddAccount seeds Password with empty OldValue + JSON string NewValue.
-         // Real commits serialize the Passwords dictionary as an object ({...}).
-         return (change.ActionType != ActivityEventType.ItemUpdated
-            || change.FieldName != nameof(Account.Password)
-            || !_isEmptyPasswordSeedOldValue(change.OldValue)
-            || change.NewValue.Length == 0
-            || change.NewValue[0] != '"') && change.ActionType is ActivityEventType.ItemUpdated
+         return change.ActionType is ActivityEventType.ItemUpdated
             or ActivityEventType.ItemAdded
             or ActivityEventType.ItemDeleted;
       }
-
-      internal static bool IsEmptyPasswordSeedOldValue(string? oldValue)
-         => _isEmptyPasswordSeedOldValue(oldValue);
-
-      private static bool _isEmptyPasswordSeedOldValue(string? oldValue)
-         => oldValue is null
-            || oldValue.Length == 0
-            || oldValue is "\"\"" or "null" or "{}";
 
       private sealed class HistoryEntry
       {
@@ -283,19 +280,29 @@ namespace Upsilon.Apps.Passkey.Core.Models
          public required string AfterJson { get; init; }
          public required string AfterReadable { get; init; }
          public required bool NeedsReview { get; init; }
+         public int? Position { get; init; }
 
-         public static HistoryEntry FromChange(Change change, string readableValue, bool needsReview) => new()
+         public static HistoryEntry FromChange(Change change, string? before, string readableValue, bool needsReview) => new()
          {
             ActionType = change.ActionType,
             ItemId = change.ItemId,
             FieldName = change.FieldName,
-            BeforeJson = change.OldValue,
+            BeforeJson = before,
             AfterJson = change.NewValue,
             AfterReadable = change.FieldName is nameof(Account.Password) or nameof(User.Passkeys)
                ? string.Empty
                : readableValue,
             NeedsReview = needsReview,
+            Position = change.Position,
          };
+
+         /// <summary>True when <paramref name="change"/> goes on typing in the field of this step.</summary>
+         public bool TakesIn(Change change)
+            => ActionType == ActivityEventType.ItemUpdated
+               && change.ActionType == ActivityEventType.ItemUpdated
+               && ItemId == change.ItemId
+               && FieldName == change.FieldName
+               && FieldName != nameof(Account.Password);
 
          public Change ToApplyChange(bool undo)
          {
@@ -326,17 +333,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   FieldName = string.Empty,
                   OldValue = null,
                   NewValue = AfterJson,
+                  Position = Position,
                },
                _ => throw new InvalidEnumArgumentException(nameof(ActionType), (int)ActionType, typeof(ActivityEventType)),
             };
          }
       }
-   }
-
-   internal enum ChangeMergeKind
-   {
-      Recorded,
-      Cancelled,
    }
 
    /// <summary>

@@ -109,6 +109,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
             return;
          }
 
+         // The view model may have selected an account out of sight: one just
+         // added is at the end of the list.
+         ScrollToSelectedAccount();
+
          ContentTransition? transition = _switchingService ? null : ContentTransition.Capture(_account_AV);
          _account_AV.SetDataContext(_accounts_LB.SelectedItem as AccountViewModel);
          transition?.Play(ContentTransition.Direction(_accounts_LB, e));
@@ -141,8 +145,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views.Controls
       }
 
       /// <summary>
-      /// Scrolls the selected account into view, once the view model has restored
-      /// it (after a save or a "Go to").
+      /// Scrolls the selected account into view, when the view model has selected
+      /// it (after an addition, an undo, a filter, a save or a "Go to").
       /// </summary>
       internal void ScrollToSelectedAccount()
       {

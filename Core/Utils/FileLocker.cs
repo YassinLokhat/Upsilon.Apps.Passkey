@@ -153,6 +153,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// changed or none. An entry whose <see cref="ArchiveEntry.Json"/> is
       /// <see langword="null"/> is removed.
       /// </summary>
+      /// <exception cref="VaultFullException">The next read would refuse the result for its size: nothing is written.</exception>
       /// <exception cref="ArgumentException">An entry name is not allowed, or is given twice.</exception>
       /// <exception cref="InvalidOperationException">The database or the autosave is given without a key.</exception>
       internal void Commit(IEnumerable<ArchiveEntry> entries)
@@ -324,8 +325,10 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                   $"Vault archive contains unexpected entry '{entry.FullName}'.");
             }
 
-            if (entry.CompressedLength > ResourceBudgets.MaxEntryStoredBytes
-               || entry.Length > ResourceBudgets.MaxEntryStoredBytes)
+            long maxBytes = ResourceBudgets.GetMaxStoredBytes(entry.FullName);
+
+            if (entry.CompressedLength > maxBytes
+               || entry.Length > maxBytes)
             {
                throw new CorruptedSourceException(
                   $"Vault entry '{entry.FullName}' exceeds the maximum stored size.");
@@ -352,6 +355,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       private static string _compressString(string text)
       {
          byte[] bytes = Encoding.UTF8.GetBytes(text);
+         if (bytes.LongLength > ResourceBudgets.MaxEntryDecodedBytes)
+         {
+            throw new VaultFullException(
+               $"Vault entry would exceed the maximum of {ResourceBudgets.MaxEntryDecodedBytes} bytes.");
+         }
+
          using MemoryStream msi = new(bytes);
          using MemoryStream mso = new();
          using (GZipStream gs = new(mso, CompressionLevel.SmallestSize))
@@ -468,6 +477,7 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       }
 
       private const string ACTIVITY_ENTRY = "activity";
+      private const string DATABASE_ENTRY = "database";
 
       // The only entries written without a key: the stretching parameters, read
       // before any key exists, and the activity log, whose records are already
@@ -504,10 +514,13 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // leave trailing garbage when the archive shrinks, and a crash mid-
          // rewrite can leave a half-updated .pku with no intact predecessor.
          byte[] updated = _buildArchive(payloads);
-         if (updated.LongLength > ResourceBudgets.MaxArchiveBytes)
+         long maxBytes = payloads.Any(static x => x.Key == DATABASE_ENTRY)
+            ? ResourceBudgets.MaxSavedArchiveBytes
+            : ResourceBudgets.MaxArchiveBytes;
+
+         if (updated.LongLength > maxBytes)
          {
-            throw new CorruptedSourceException(
-               $"Vault archive would exceed the maximum of {ResourceBudgets.MaxArchiveBytes} bytes.");
+            throw new VaultFullException($"Vault archive would exceed the maximum of {maxBytes} bytes.");
          }
 
          // A refused write that only adds to the activity log, or only removes an

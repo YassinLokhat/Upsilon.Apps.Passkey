@@ -391,8 +391,9 @@ namespace UnitTests.Presentation
          ViewModelTestServices.Dialogs.ViewResults[typeof(InsertIdentifierRequest)] = new Identifier(IdentifierType.Email, "gamma@test");
          await ((AsyncRelayCommand)vm.AddAccountCommand).ExecuteAsync(null);
          _ = service.Accounts.Should().HaveCount(3);
-         _ = vm.Accounts[0].Account.Identifiers.Single().Value.Should().Be("gamma@test");
-         _ = vm.SelectedAccount.Should().Be(vm.Accounts[0]);
+         _ = vm.Accounts.Select(a => a.Account).Should().Equal(service.Accounts, "the account is listed where the vault holds it");
+         _ = vm.Accounts[^1].Account.Identifiers.Single().Value.Should().Be("gamma@test");
+         _ = vm.SelectedAccount.Should().Be(vm.Accounts[^1]);
 
          vm.ApplyFilters("alpha", string.Empty, false, IdentifierViewModel.AllIdentifierType);
          _ = vm.Accounts.Select(a => a.Account).Should().Equal(alpha);

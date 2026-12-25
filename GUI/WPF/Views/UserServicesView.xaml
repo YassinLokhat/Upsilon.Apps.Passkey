@@ -111,32 +111,38 @@
             <StackPanel DockPanel.Dock="Left"
                         Orientation="Horizontal"
                         VerticalAlignment="Center">
-               <Button Margin="0,0,6,0"
-                       BorderBrush="{DynamicResource AccentBrush}"
-                       ToolTip="Ctrl+S"
-                       Command="{Binding SaveCommand}">
-                  <StackPanel Orientation="Horizontal">
-                     <AccessText VerticalAlignment="Center"
-                                 Text="{loc:Loc Menu_Save}"/>
-                     <Grid Margin="8,0,0,0"
-                           VerticalAlignment="Center"
-                           helper:Motion.PopOnValue="{Binding ChangeCount}"
-                           helper:Motion.AnimateVisibility="{Binding ChangeCount, Converter={StaticResource CountToVisibilityConverter}}">
-                        <helper:GlowHalo Color="{DynamicResource Glow.SoftColor}"
-                                         Strength="{DynamicResource Glow.SoftStrength}"/>
-                        <Border Padding="5,1"
-                                Background="{DynamicResource AccentBrush}">
-                           <TextBlock FontFamily="{StaticResource MonoFontFamily}"
-                                      FontSize="10"
-                                      Foreground="{DynamicResource AccentForegroundBrush}"
-                                      Text="{Binding ChangeBadge}"/>
-                        </Border>
-                     </Grid>
-                     <ContentControl Style="{StaticResource KeyChip}"
-                                     Margin="8,0,0,0"
-                                     Content="Ctrl S"/>
-                  </StackPanel>
-               </Button>
+               <!-- The number of changes sits on the button's border, out of the layout:
+                    the buttons that follow stay in place when it comes and goes. -->
+               <Grid Margin="0,0,6,0">
+                  <Button Margin="0"
+                          BorderBrush="{DynamicResource AccentBrush}"
+                          ToolTip="Ctrl+S"
+                          Command="{Binding SaveCommand}">
+                     <StackPanel Orientation="Horizontal">
+                        <AccessText VerticalAlignment="Center"
+                                    Text="{loc:Loc Menu_Save}"/>
+                        <ContentControl Style="{StaticResource KeyChip}"
+                                        Margin="8,0,0,0"
+                                        Content="Ctrl S"/>
+                     </StackPanel>
+                  </Button>
+                  <Grid Margin="0,-6,-4,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        IsHitTestVisible="False"
+                        helper:Motion.PopOnValue="{Binding ChangeCount}"
+                        helper:Motion.AnimateVisibility="{Binding ChangeCount, Converter={StaticResource CountToVisibilityConverter}}">
+                     <helper:GlowHalo Color="{DynamicResource Glow.SoftColor}"
+                                      Strength="{DynamicResource Glow.SoftStrength}"/>
+                     <Border Padding="5,1"
+                             Background="{DynamicResource AccentBrush}">
+                        <TextBlock FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource AccentForegroundBrush}"
+                                   Text="{Binding ChangeBadge}"/>
+                     </Border>
+                  </Grid>
+               </Grid>
                <Button Style="{StaticResource GhostIconButton}"
                        Margin="0,0,6,0"
                        Command="{Binding UndoCommand}"

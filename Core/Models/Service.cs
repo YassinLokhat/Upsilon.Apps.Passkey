@@ -110,7 +110,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             oldValue: oldPasswords,
             newValue: account.Passwords,
             readableValue: string.Empty,
-            apply: x => account.Passwords = x);
+            apply: x => account.Passwords = x,
+            undoable: false);
 
          return account;
       }
@@ -135,7 +136,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
          Account accountToRemove = Accounts.FirstOrDefault(x => x.ItemId == account.ItemId)
             ?? throw new KeyNotFoundException($"The {account}' was not found into the {this}'s accounts list");
 
-         Host.AutoSave.DeleteValue(ItemId, readableValue: accountToRemove.ToString(), needsReview: true, accountToRemove, apply: x => _ = Accounts.Remove(x));
+         Host.AutoSave.DeleteValue(ItemId, readableValue: accountToRemove.ToString(), needsReview: true, accountToRemove, apply: x =>
+         {
+            int position = Accounts.IndexOf(x);
+            _ = Accounts.Remove(x);
+            return position;
+         });
       }
 
       #endregion
@@ -193,7 +199,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
             oldValue: oldPasswords,
             newValue: account.Passwords,
             readableValue: string.Empty,
-            apply: x => account.Passwords = x);
+            apply: x => account.Passwords = x,
+            undoable: false);
 
          return account;
       }
@@ -228,7 +235,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             case ActivityEventType.ItemAdded:
                Account accountToAdd = change.NewValue.DeserializeTo<Account>(Host.SerializationCenter);
                accountToAdd.Service = this;
-               Accounts.Add(accountToAdd);
+               Accounts.Insert(change.PositionIn(Accounts.Count), accountToAdd);
                break;
             case ActivityEventType.ItemDeleted:
                Account accountToDelete = change.NewValue.DeserializeTo<Account>(Host.SerializationCenter);

@@ -38,12 +38,13 @@ Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `
 | `DatabaseFile` | Path to the `.pku` |
 | `User` | `null` until login completes (except after `Create`) |
 | `SessionLeftTime` | Seconds remaining before auto-logout; `null` when logged out |
+| `EditHistory` | Undo / redo of the session's edits, never written to the file. `Undo` gives back the value the edit replaced, whether it was saved or not. What is typed in one field is one step, until an edit elsewhere, a save, an undo or a redo; each validated password is a step; adding an account with its passwords is one step. A service or an account that was deleted comes back at its place in the list. Both can replace services and accounts with new instances: look items up by `ItemId` afterwards. |
 | `Activities` / `CoreAlerts` | Current audit trail and computed alerts |
 | `SecretMemoryProtector` | Injected at Create/Open; wraps account passwords, passkeys, and the RSA private key as `IProtectedSecret` |
-| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key. **No rollback.** An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
-| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A Save that fails before that replace (for example with an `IOException`) keeps the session's keys and unsaved changes. An edit made on another thread during a Save is either saved or still unsaved. The activity log is written again after the replace: when the disk refuses only that write, Save succeeds and the entries stay pending; it throws when another program has just replaced the file (`ExternalVaultReplacedException`) or when its archive no longer opens (`InvalidDataException`, `CorruptedSourceException`). |
+| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key: until then nobody is logged in, `User` is `null` (in the `AutoSaveDetected` and `DatabaseSaved` handlers that a login calls too) and nothing can be saved. **No rollback.** After a login that threw, close the vault and open it again. An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
+| `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A Save that fails before that replace (for example with an `IOException`, also thrown when the vault would exceed 64 MiB: see [[Vault Format]]) keeps the session's keys and unsaved changes. An edit made on another thread during a Save is either saved or still unsaved. The activity log is written again after the replace: when the disk refuses only that write, Save succeeds and the entries stay pending; it throws when another program has just replaced the file (`ExternalVaultReplacedException`) or when its archive no longer opens (`InvalidDataException`, `CorruptedSourceException`). |
 | `Delete` | Delete the vault file and end the session. Requires login. Waits for a `Save` running on another thread. When the file cannot be deleted, it throws and the session stays open, with its unsaved changes. |
-| `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. Waits for a `Save` or another `Close` running on another thread; a failure of that other `Close` is thrown there only. A `Save` that starts later throws `NullValueException`. |
+| `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. Waits for a `Save` or another `Close` running on another thread; a failure of that other `Close` is thrown there only. A `Save` that starts later throws `NullValueException`. Does not wait for a `Login`, which then throws or returns `null`; the `autosave` entry stays for the next one. |
 | `HasChanged(itemId)` / `HasChanged(itemId, fieldName)` | Dirty tracking for UI |
 | `ImportFromFile` / `ExportToFile` (+ Async) | `.json` or `.csv` only — returns `ImportExportError` (see [[Import Export]]) |
 | `RefreshAlerts` | Re-run the Core alert scan without saving (e.g. after host posture changes) |
@@ -139,7 +140,7 @@ Hosts wire the filter through `LeakFilterConfig` (`Enabled` / `AutoUpdateFrequen
 
 | Exception | When |
 | --------- | ---- |
-| `IOException` | `Create` when the `.pku` already exists |
+| `IOException` | `Create` when the `.pku` already exists; a write the disk refuses, or that would take the vault over its size limit |
 | `WrongPasswordException` | Wrong onion (often swallowed by `Login`, which returns `null`) |
 | `CorruptedSourceException` | Payload is not a Passkey vault, or AEAD failed as corruption |
 | `InsufficientKdfParametersException` | Header below the KDF floor |

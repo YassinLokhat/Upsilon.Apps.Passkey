@@ -63,13 +63,16 @@ Forged `.pku` / import files are local but untrusted. `ResourceBudgets` enforces
 
 | Limit | Value |
 | ----- | ----- |
-| Archive size | 64 MiB |
-| Per-entry stored / decoded size | 64 MiB each |
+| Archive size | 72 MiB (64 MiB for a `Save`, see below) |
+| Per-entry stored / decoded size | 128 MiB each (an activity log, once written again too: JSON writes some characters in six) |
+| `header` size in the archive | 4 KiB |
 | ZIP entry count / names | at most 4; only `header`, `database`, `autosave`, `activity` |
-| Activity entries decrypted at login | 100,000 |
+| Activity entries | 250,000 |
 | Import JSON/CSV file size | 64 MiB |
 
 GZip decompression uses a bounded copy; oversize or unexpected vault layout raises `CorruptedSourceException`. Plaintext import files above the size cap return `ImportExportError.ImportFileTooLarge` (not an exception).
+
+What a session writes stays within these limits, so the next one can read it: a write that would exceed them throws an `IOException` and leaves the file as it was. `Save` stops earlier, at an archive of 64 MiB, and keeps the unsaved changes. The room above that is for what a session writes around its saves (the activity log and the unsaved changes). A full vault still opens and logs its user in, and saves again once its activity log is shorter (`ISettings.NumberOfMonthActivitiesToKeep`). Meanwhile, the changes recovered at login stay unsaved, and what does not fit (new unsaved changes, activities) stays in memory: closing the vault loses it. An activity takes 0.7 to 0.9 KB in the archive, so the log alone fills a vault at 75,000 to 100,000 activities.
 
 ## Atomic writes and locking
 
@@ -80,7 +83,7 @@ GZip decompression uses a bounded copy; oversize or unexpected vault layout rais
 
 ### Deferred persistence
 
-While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started, and `Close` for a `Save` or another `Close` running on another thread. Pre-login events still write immediately.
+While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. When field edits are undone and nothing is left to save, the next of these writes removes the `autosave` entry. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started, and `Close` for a `Save` or another `Close` running on another thread. `Close` does not wait for a login: a vault closed during one, or after one that failed, keeps its `autosave` entry for the next login, and its activity log is not sealed. Pre-login events still write immediately.
 
 ## Concrete scenario: crash during edits
 
@@ -90,18 +93,18 @@ While a user is logged in, autosave and activity-log ZIP rewrites are coalesced 
 
 | Value | Meaning |
 | ----- | ------- |
-| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database` and drop the autosave entry in the same replace (a failed or interrupted save keeps the entry) |
+| `MergeAndSaveThenRemoveAutoSaveFile` | Take autosave, persist as `database` and drop the autosave entry in the same replace (a failed or interrupted save keeps the entry; in a full vault, the changes are taken and stay unsaved) |
 | `MergeWithoutSavingAndKeepAutoSaveFile` | Load autosave in memory, keep the ZIP entry |
 | `DontMergeAndRemoveAutoSaveFile` | Discard unsaved work and drop autosave |
 | `DontMergeAndKeepAutoSaveFile` | Ignore for now, keep the entry |
 
 `Undefined` is the default before the handler chooses. The GUI should always set an explicit behaviour.
 
-An `autosave` entry the session cannot read is deleted at login instead: a damaged one, one sealed with other passkeys (an earlier version could leave one when it was interrupted while saving new passkeys), or one in a form this version does not read (written by a newer version). `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity, written to the file before the entry is deleted, records that its unsaved changes are lost.
+An `autosave` entry the session cannot read is deleted at login instead: a damaged one, one sealed with other passkeys (an earlier version could leave one when it was interrupted while saving new passkeys), or one in a form this version does not read (written by a newer version). `AutoSaveDetected` is not raised, and a reviewable `AutoSaveDiscarded` activity, written to the file before the entry is deleted (after it, in a full vault), records that its unsaved changes are lost.
 
 **Ids shared by older vaults:** services and accounts used to take an id hashed from the service name, or from the account label and identifiers, so two items made alike could share one. Login gives every later holder an id derived from the shared one, before the autosave is replayed and again after each replayed change. The same vault always gets the same ids, so the changes kept in its autosave still find their item. The next `Save()` writes the new ids; activities already logged keep the shared one.
 
-**Older clients and the autosave:** a saved `database` with a setting an older Core does not know (such as `ISettings.Accent`) still opens there; the field is ignored. A pending `autosave` is stricter: Core 2.0.0 refuses a settings change it does not know, so merging an autosave that holds an `Accent` change (an accent picked, then the process killed before `Save()`) throws `InvalidDataException` ("FieldName not valid") at login. Open the vault once with a current client to merge or discard that autosave first.
+**Older clients and the autosave:** a saved `database` with a setting an older Core does not know (such as `ISettings.Accent`) still opens there; the field is ignored. A pending `autosave` is stricter: Core 2.0.0 refuses a settings change it does not know, so merging an autosave that holds an `Accent` change (an accent picked, then the process killed before `Save()`) throws `InvalidDataException` ("FieldName not valid") at login. Open the vault once with a current client to merge or discard that autosave first. A deletion that was undone is kept with the place its item had: an older Core ignores that place and puts the item at the end of its list, as a current one does with an autosave written without it.
 
 ## Related offline format (not part of `.pku`)
 

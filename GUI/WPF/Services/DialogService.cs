@@ -1,6 +1,7 @@
 ﻿using Microsoft.Win32;
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.WPF.Helper;
 using Upsilon.Apps.Passkey.GUI.WPF.Views;
@@ -29,6 +30,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          }
 
          Window? owner = _resolveOwner();
+         _keepFocus();
          return Task.FromResult(ToDialogResult(ThemedMessageBoxView.Show(owner, text, title, ToButton(buttons), ToImage(icon), cancellationToken)));
       }
 
@@ -139,6 +141,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          ArgumentNullException.ThrowIfNull(window);
 
          window.Owner = _resolveOwner();
+         _keepFocus();
          return window.ShowDialog();
       }
 
@@ -190,6 +193,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       public MessageBoxResult Confirm(string text, string title, MessageBoxButton button = MessageBoxButton.YesNo, MessageBoxImage image = MessageBoxImage.Question)
       {
          Window? owner = _resolveOwner();
+         _keepFocus();
          return ThemedMessageBoxView.Show(owner, text, title, button, image);
       }
 
@@ -210,6 +214,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             InitialDirectory = defaultPath,
          };
 
+         _keepFocus();
          return (dialog.ShowDialog() ?? false) ? dialog.FolderName : null;
       }
 
@@ -221,6 +226,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             Filter = filter,
          };
 
+         _keepFocus();
          return (dialog.ShowDialog() ?? false) ? dialog.FileName : null;
       }
 
@@ -238,7 +244,23 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             dialog.InitialDirectory = initialDirectory;
          }
 
+         _keepFocus();
          return (dialog.ShowDialog() ?? false) ? dialog.FileName : null;
+      }
+
+      /// <summary>
+      /// Before a modal dialog: the button that opens it is disabled while its
+      /// command runs, so it could not take the keyboard focus back, and the
+      /// window would hear no shortcut until the next click. The window takes the
+      /// focus instead. The button must not get it back either: one Enter too many
+      /// after the answer would press it again.
+      /// </summary>
+      private static void _keepFocus()
+      {
+         if (Keyboard.FocusedElement is UIElement { IsEnabled: false } button)
+         {
+            _ = Window.GetWindow(button)?.Focus();
+         }
       }
 
       private static Window? _resolveOwner()

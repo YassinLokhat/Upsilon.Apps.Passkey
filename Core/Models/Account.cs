@@ -58,7 +58,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                // another thread may be reading the current one.
                Dictionary<DateTime, IProtectedSecret> passwords = new(Passwords)
                {
-                  [DateTime.Now] = _protectSecret(value),
+                  [_newPasswordDate()] = _protectSecret(value),
                };
 
                if (Service.User.Settings.NumberOfOldPasswordToKeep > 0)
@@ -235,6 +235,22 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public override string ToString() => $"{Label} ({string.Join(", ", Identifiers.Select(x => x.Value))})".Trim();
 
       public bool HasChanged() => Host.HasPendingChanges(ItemId);
+
+      // The latest date marks the current password: a replay picks it (see
+      // Apply), and the retention drops the earliest ones first. A clock that went
+      // back since the last change must not date the new password before it.
+      private DateTime _newPasswordDate()
+      {
+         DateTime now = DateTime.Now;
+
+         if (Passwords.Count == 0)
+         {
+            return now;
+         }
+
+         DateTime last = Passwords.Keys.Max();
+         return now > last || last == DateTime.MaxValue ? now : last.AddTicks(1);
+      }
 
       private IProtectedSecret _protectSecret(string? secret)
          => _service is not null

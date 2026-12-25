@@ -37,7 +37,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       private async Task _lookAtAlertsAsync(int generation)
       {
-         if (User is null)
+         if (_loggedInUser is not { } user)
          {
             return;
          }
@@ -83,7 +83,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             if (_tryCommitAndPublish(generation, leakSnapshot, () =>
                 {
-                   foreach (Account account in User.Services.SelectMany(static x => x.Accounts))
+                   foreach (Account account in user.Services.SelectMany(static x => x.Accounts))
                    {
                       account.PasswordLeaked = false;
                    }

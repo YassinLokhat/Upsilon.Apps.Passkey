@@ -1177,13 +1177,14 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       [TestMethod]
       /*
        * Login puts the vault's own key back before anything that can fail: when
-       * a log with a substituted key also holds more entries than the resource
-       * budget allows, login fails and the session stays logged out, so closing
-       * it writes no entry with the substituted key and does not seal the log.
+       * a log with a substituted key also holds as many entries as the resource
+       * budget allows, the one written when the vault opens makes login fail. The
+       * session stays logged out, so closing it writes no entry with the
+       * substituted key and does not seal the log.
       */
       public void Case27_ActivityLogKeySubstitution_FailedLoginWritesNothingForTheOtherKey()
       {
-         // Given (a log with a substituted key, over the resource budget)
+         // Given (a log with a substituted key, as long as the resource budget allows)
          string username = UnitTestsHelper.GetUsername();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
          string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
@@ -1196,7 +1197,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          int sealedCount = UnitTestsHelper.ReadActivityLogSealedCount(databaseFile);
 
          UnitTestsHelper.TamperActivityLogPublicKey(databaseFile, out string attackerPrivateKey);
-         UnitTestsHelper.InjectActivityLogEntry(databaseFile, filler, ResourceBudgets.MaxActivityEntries);
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, filler,
+            ResourceBudgets.MaxActivityEntries - UnitTestsHelper.ReadActivityLogEntries(databaseFile).Length);
 
          // When
          IDatabase databaseLoaded = Database.Open(UnitTestsHelper.CryptographyCenter,
@@ -1303,6 +1305,90 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          databaseLoaded.Delete();
          _ = File.Exists(databaseFile).Should().BeFalse();
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      [DoNotParallelize]
+      /*
+       * Nothing purges the activity log by default. A vault whose log has grown to
+       * 60,000 rows still opens, and keeps every one of them. It takes memory: not
+       * at the same time as other tests.
+      */
+      public void Case30_VeryLongActivityLog_StillOpens()
+      {
+         // Given
+         const int rowCount = 60_000;
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase();
+         databaseCreated.Close();
+         int storedCount = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Length;
+
+         // The length of a row about an account with long names. Nothing reads its
+         // content before the login.
+         UnitTestsHelper.InjectActivityLogEntry(databaseFile, new string('x', 1_200), rowCount);
+
+         // When
+         IDatabase databaseLoaded = Database.Open(UnitTestsHelper.CryptographyCenter,
+            UnitTestsHelper.SerializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            UnitTestsHelper.GetUsername());
+         databaseLoaded.Close();
+
+         // Then (the opening and the close are recorded too)
+         _ = UnitTestsHelper.ReadActivityLogEntries(databaseFile).Should().HaveCount(storedCount + rowCount + 2);
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A file of a few KB can hold what no session writes: a log six times as long
+       * once written again, in characters JSON escapes, or more entries than the
+       * limit. A header, copied at each write, could take the room of the rest.
+       * Opening the vault fails before it writes to the file, and releases it.
+      */
+      public void Case31_ForgedFile_ThrowsCorruptedSourceAndReleasesIt()
+      {
+         // Given
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase databaseCreated = UnitTestsHelper.CreateTestDatabase(passkeys);
+         databaseCreated.Close();
+
+         byte[] intact = File.ReadAllBytes(databaseFile);
+
+         (string Name, Action Forge)[] forgeries =
+         [
+            ("a log to escape", () => UnitTestsHelper.InjectUnescapedActivityLogEntry(databaseFile, new string('+', (int)(ResourceBudgets.MaxEntryDecodedBytes / 6)))),
+            ("too many entries", () => UnitTestsHelper.InjectActivityLogEntry(databaseFile, string.Empty, ResourceBudgets.MaxActivityEntries)),
+            ("a long header", () => UnitTestsHelper.PadHeader(databaseFile, (int)ResourceBudgets.MaxHeaderStoredBytes)),
+         ];
+
+         foreach ((string name, Action forge) in forgeries)
+         {
+            File.WriteAllBytes(databaseFile, intact);
+            forge();
+            byte[] forged = File.ReadAllBytes(databaseFile);
+
+            // When
+            Action open = () => UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+
+            // Then
+            _ = open.Should().Throw<CorruptedSourceException>(name);
+            _ = File.ReadAllBytes(databaseFile).Should().Equal(forged, name);
+            _ = File.Exists(databaseFile + ".lock").Should().BeFalse(name);
+         }
 
          // Finally
          UnitTestsHelper.ClearTestEnvironment();

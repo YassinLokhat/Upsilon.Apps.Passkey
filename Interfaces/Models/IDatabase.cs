@@ -11,6 +11,12 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
    {
       string DatabaseFile { get; set; }
 
+      /// <summary>
+      /// The logged-in user. <see langword="null"/> until <see cref="Login"/>
+      /// succeeds, in the <see cref="AutoSaveDetected"/> and
+      /// <see cref="DatabaseSaved"/> handlers it calls too, and once the vault is
+      /// closed.
+      /// </summary>
       IUser? User { get; }
 
       /// <summary>
@@ -66,6 +72,13 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <exception cref="CorruptedSourceException">
       /// The database entry is corrupted or not a Passkey vault payload.
       /// </exception>
+      /// <remarks>
+      /// Nothing can be saved until a login succeeds: closing the vault during one,
+      /// or after one that threw, leaves its unsaved changes in the file for the
+      /// next one. Throws, or returns <see langword="null"/>, when another thread
+      /// closes the vault meanwhile. After an exception, close the vault and open
+      /// it again.
+      /// </remarks>
       IUser? Login(string passkey);
 
       /// <summary>
@@ -80,7 +93,7 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <summary>
       /// Persist the logged-in user. Throws <see cref="NullValueException"/> if not
       /// logged in, or when the vault closes first. When the vault cannot be
-      /// written, throws (<see cref="IOException"/>,
+      /// written, or would exceed its size limit, throws (<see cref="IOException"/>,
       /// <see cref="UnauthorizedAccessException"/>) and keeps the unsaved changes.
       /// When another program has replaced the file
       /// (<see cref="ExternalVaultReplacedException"/>), or when its archive no
@@ -129,11 +142,11 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <summary>
       /// End the session. Unsaved changes stay in the vault file, for the next login
       /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> running
-      /// on another thread. When the last write fails, throws once the vault is
-      /// closed. When another thread is already closing the vault, only waits until
-      /// nothing is left to write: that thread is the one that gets a failure, and it
-      /// may raise <see cref="DatabaseClosed"/> after this returns. No effect on a
-      /// closed vault.
+      /// on another thread, but not for a <see cref="Login"/>. When the last write
+      /// fails, throws once the vault is closed. When another thread is already
+      /// closing the vault, only waits until nothing is left to write: that thread is
+      /// the one that gets a failure, and it may raise <see cref="DatabaseClosed"/>
+      /// after this returns. No effect on a closed vault.
       /// </summary>
       void Close();
 

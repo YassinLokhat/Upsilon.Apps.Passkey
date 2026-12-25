@@ -478,5 +478,51 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
             BloomTestHelper.DeleteQuietly(path);
          }
       }
+
+      [TestMethod]
+      /*
+       * An interrupted build leaves a partial filter, as big as a complete one, for the
+       * next build to resume. Deleting the offline database takes it too, with or without
+       * a complete filter. The build is cancelled before its first request.
+      */
+      public async Task Case12_DeletingTheFilter_AlsoDeletesAnInterruptedBuild()
+      {
+         string path = BloomTestHelper.TempPkbfPath();
+         string[] interrupted = [path + ".building", path + ".building.ranges"];
+         string[] complete = [path, path + ".ranges"];
+         LeakFilterConfig config = new(path);
+         Func<Task> build = () => HibpBloomBuilder.RunAsync(
+            path,
+            HibpBloomBuildMode.Rebuild,
+            capacity: 1_000,
+            maxDegreeOfParallelism: 1,
+            cancellationToken: new CancellationToken(canceled: true));
+         try
+         {
+            _ = config.TryDeleteFilterFile().Should().BeFalse("nothing is there yet");
+
+            _ = await build.Should().ThrowAsync<OperationCanceledException>().ConfigureAwait(false);
+            _ = interrupted.Should().OnlyContain(file => File.Exists(file));
+            _ = HibpBloomBuilder.GetBuildingPath(path).Should().Be(interrupted[0]);
+
+            _ = config.TryDeleteFilterFile().Should().BeTrue();
+            _ = interrupted.Should().NotContain(file => File.Exists(file));
+
+            BloomTestHelper.WriteBloomContaining(path, BloomTestHelper.LeakedPassword);
+            await File.WriteAllBytesAsync(complete[1], [1]).ConfigureAwait(false);
+            _ = await build.Should().ThrowAsync<OperationCanceledException>().ConfigureAwait(false);
+            _ = complete.Concat(interrupted).Should().OnlyContain(file => File.Exists(file));
+
+            _ = config.TryDeleteFilterFile().Should().BeTrue();
+            _ = complete.Concat(interrupted).Should().NotContain(file => File.Exists(file));
+         }
+         finally
+         {
+            foreach (string file in complete.Concat(interrupted))
+            {
+               BloomTestHelper.DeleteQuietly(file);
+            }
+         }
+      }
    }
 }

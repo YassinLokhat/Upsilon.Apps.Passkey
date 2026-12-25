@@ -362,11 +362,16 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * Showing an account edits nothing, whatever the number of its identifiers.
+       * The blank row of an empty account is stored once it is typed in.
+      */
       public void Case15_LoadIdentifiers_RebuildsRowsAndAddsBlankForEmptyAccount()
       {
          IService service = _database!.User!.AddService("Load Service");
          IAccount filled = service.AddAccount("Filled", UnitTestsHelper.Ids("a@test", "b@test"), "pw-a");
          IAccount empty = service.AddAccount("Empty", UnitTestsHelper.Ids(), "pw-b");
+         _database.Save();
 
          using AccountViewModel filledVm = new(filled);
          filledVm.LoadIdentifiers();
@@ -376,6 +381,11 @@ namespace UnitTests.Presentation
          using AccountViewModel emptyVm = new(empty);
          emptyVm.LoadIdentifiers();
          _ = emptyVm.Identifiers.Should().ContainSingle().Which.Identifier.Should().BeEmpty();
+         _ = emptyVm.AccountDisplay.Should().Be("Empty");
+         _ = _database.User.HasChanged().Should().BeFalse();
+
+         emptyVm.Identifiers[0].Identifier = "c@test";
+         _ = empty.Identifiers.Select(i => i.Value).Should().Equal("c@test");
       }
 
       [TestMethod]

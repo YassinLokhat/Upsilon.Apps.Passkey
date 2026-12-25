@@ -1266,6 +1266,10 @@ This affects all vault users. Disabling the option alone does not delete the fil
   <data name="Title_DeleteOfflineLeakDatabase" xml:space="preserve">
     <value>Delete offline leak database</value>
   </data>
+  <data name="Msg_OfflineLeakDeleteFailed" xml:space="preserve">
+    <value>The offline leak database could not be deleted: {0}.
+Another copy of Passkey may be using it.</value>
+  </data>
   <data name="Title_IdleResetCredentialTimeout" xml:space="preserve">
     <value> - Credentials reset in {0}</value>
   </data>

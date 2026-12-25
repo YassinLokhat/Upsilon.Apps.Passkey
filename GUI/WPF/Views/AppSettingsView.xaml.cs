@@ -59,7 +59,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private void _offlineLeakFilterEnabled_Click(object sender, RoutedEventArgs e)
          => _viewModel.ApplyOfflineLeakFilterEnabled(_viewModel.OfflineLeakFilterEnabled);
 
-      private void _offlineLeakFilterBuild_Click(object sender, RoutedEventArgs e) => _viewModel.BuildOfflineLeakFilterCommand.Execute(null);
+      private void _offlineLeakFilterBuild_Click(object sender, RoutedEventArgs e) => _viewModel.OfflineLeakFilterBuildButtonCommand.Execute(null);
 
       private void _offlineLeakFilterDelete_Click(object sender, RoutedEventArgs e) => _viewModel.DeleteOfflineLeakFilterCommand.Execute(null);
    }

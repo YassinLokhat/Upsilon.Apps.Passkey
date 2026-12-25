@@ -14,7 +14,7 @@ Upsilon.Apps.Passkey is four layers and three solution files. The only **OS-spec
 | `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (an empty host for now). Shares `GUI/Presentation` with WPF. |
 | `UnitTests/Multiplateform/` | OS-independent Core/Utils tests (`net10.0`). |
 | `UnitTests/Presentation/` | Presentation ports, services and shared ViewModels (`net10.0`). |
-| `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows (`net10.0-windows`; references WPF + Multiplateform). |
+| `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows, keyboard focus and held keys (`net10.0-windows`; references WPF + Multiplateform). |
 
 | Solution | Projects |
 | -------- | -------- |

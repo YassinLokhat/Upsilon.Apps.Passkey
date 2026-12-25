@@ -181,6 +181,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          if (!_isLeaving)
          {
             Show();
+
+            // The reset came first, while this window was hidden and could not have the focus.
+            _focusCredential();
          }
       }
 

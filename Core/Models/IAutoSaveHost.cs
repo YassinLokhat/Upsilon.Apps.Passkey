@@ -45,8 +45,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
       void SaveAutoSave(AutoSave autoSave);
 
       /// <summary>
-      /// Notifies the session edit history after a change is merged (or cancelled).
+      /// Hands an edit to the session edit history. <see cref="Change.OldValue"/>
+      /// is the value the edit replaced, not the last saved one.
       /// </summary>
-      void NotifyEditHistory(Change change, ChangeMergeKind mergeKind, string readableValue, bool needsReview);
+      void NotifyEditHistory(Change change, string readableValue, bool needsReview);
    }
 }

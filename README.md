@@ -877,7 +877,7 @@ local Bloom filter built from the HIBP NTLM corpus:
 *   Order: HIBP → XposedOrNot → Bloom (if enabled and present) → fail-open
 *   Quality (target false-positive rate) applies only on a full build or rebuild;
     incremental updates keep the on-disk bit-array sizing
-*   Disable never deletes the file; only **Delete offline database** in **App Settings** (or deleting the `.pkbf` manually) removes it — the sidecar goes with it
+*   Disable never deletes the file; only **Delete offline database** in **App Settings** (or deleting the `.pkbf` manually) removes it — the sidecar goes with it, and so does what an interrupted build left
 *   Build / update / enable / delete from **App Settings** (`Ctrl+,`, section **Offline leak database**), or from your own host through `HibpBloomBuilder.RunAsync`
 *   **Auto-update** (`LocalLeakDatabaseAutoUpdateFrequency`): at WPF startup, if
     offline use is enabled, a `.pkbf` and its `.ranges` sidecar already exist,
@@ -992,7 +992,7 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     `AppServices` seam and fakes, on Windows and Linux.
     Localized activity rendering is covered there (`ActivityViewModelMessageTests`).
     `UnitTests/Windows` keeps the WPF host tests (theme, `{loc:Loc}` extension,
-    language delivery to open windows).
+    language delivery to open windows, keyboard focus and held keys).
     No UI automation (FlaUI / WinAppDriver): login `PasswordBox`, keyboard shortcuts, themed
     confirmation dialogs (`ThemedMessageBoxView` via `DialogService`), and
     `CredentialsConfirmationView` stay out of the automated suite. ViewModel
@@ -1046,6 +1046,17 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
     the text is absent from `Win+V` history and cleared after the vault's timeout;
     Ctrl+Z then brings the cut text back. Do the same with rows selected in
     Activities (Ctrl+C), and with the username on the login window (30 s timeout).
+14. In the vault, open a dialog with the mouse (add an account, delete one, App
+    settings), close it, and press Ctrl+F without clicking: the filter takes the
+    focus. Answer the deletion question by holding Enter down for a second: only
+    one account goes, and Undo brings it back at its place, selected.
+15. With the keyboard only: hold Enter down on **+ Add**, then on **Delete**: the
+    window that opens waits for a new press. Log out with Enter and type at once:
+    the text goes to the username field. Close the message on a username without
+    a vault with Enter: it does not come back.
+16. In App settings, start the build of the offline leak database, then press
+    **Cancel**: it stops. **Delete offline database** then removes what it left
+    (`pwned-ntlm.pkbf.building`, as big as the whole filter).
 
 **CI**
 ------

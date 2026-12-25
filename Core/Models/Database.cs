@@ -18,9 +18,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
    {
       public string DatabaseFile { get; set; }
 
-      IUser? IDatabase.User => User;
+      IUser? IDatabase.User => _loggedInUser;
       IEditHistory IDatabase.EditHistory => EditHistory;
-      int? IDatabase.SessionLeftTime => User?.SessionLeftTime;
+      int? IDatabase.SessionLeftTime => _loggedInUser?.SessionLeftTime;
 
       IEnumerable<IActivity>? IDatabase.Activities => Get(ActivityCenter.GetActivitiesOrdered());
 
@@ -39,7 +39,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       {
          lock (_sessionGate)
          {
-            if (User is null)
+            if (_loggedInUser is null)
             {
                throw new NullValueException(nameof(User));
             }
@@ -51,8 +51,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
             // A save that waited for the deletion finds no user, as after any
             // close. Close, below, ends the rest of the session.
-            User.StopTimer();
-            User = null;
+            _logOut_NoLock();
          }
 
          Close(logCloseEvent: false, loginTimeoutReached: false);
@@ -60,13 +59,21 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public void Dispose() => Close(logCloseEvent: true, loginTimeoutReached: false);
 
-      public void Save() => _save(logSaveEvent: true);
+      public void Save()
+      {
+         if (_loggedInUser is null)
+         {
+            throw new NullValueException(nameof(User));
+         }
+
+         _save(logSaveEvent: true);
+      }
 
       public void RefreshAlerts() => _queueAlertScan();
 
       public void FlushPendingChanges()
       {
-         if (User is null)
+         if (_loggedInUser is null)
          {
             return;
          }
@@ -75,16 +82,42 @@ namespace Upsilon.Apps.Passkey.Core.Models
          ActivityCenter.FlushPending();
       }
 
+      public IUser? Login(string passkey)
+      {
+         bool hasSucceeded = false;
+
+         try
+         {
+            _login(passkey);
+            hasSucceeded = true;
+         }
+         finally
+         {
+            _endLogin(hasSucceeded);
+         }
+
+         if (_loggedInUser is not { } user)
+         {
+            return null;
+         }
+
+         _queueAlertScan();
+
+         user.ResetTimer();
+
+         return user;
+      }
+
       // Progressive onion login: each call appends a stretched passkey and never
       // rolls back on failure. A wrong attempt poisons the stack until Close/Open,
       // which is deliberate online brute-force friction (see SECURITY.md).
-      public IUser? Login(string passkey)
+      private void _login(string passkey)
       {
          Passkeys = [.. Passkeys, CryptographyCenter.GetSlowHash(passkey, _slowHashParameters)];
 
          try
          {
-            User = FileLocker.Open<User>(DatabaseFileEntry, Passkeys);
+            _beginSession(FileLocker.Open<User>(DatabaseFileEntry, Passkeys));
          }
          catch (WrongPasswordException passwordException)
          {
@@ -104,48 +137,32 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          // CorruptedSourceException and other failures propagate to the GUI.
 
-         if (User is not null)
+         if (User is { } user)
          {
-            User.Host = this;
+            user.Host = this;
 
-            bool activityLogIntact;
+            // Entries are encrypted with the log's public key: put the vault's own
+            // key back first, so that no entry written from here on, the alert
+            // below included, uses a substituted key, even when this login fails.
+            bool publicKeyRestored = ActivityCenter.RestoreTrustedPublicKey();
 
-            try
-            {
-               // Entries are encrypted with the log's public key: put the
-               // vault's own key back first, so that no entry written from
-               // here on, the alert below included, uses a substituted key,
-               // even when this login fails.
-               bool publicKeyRestored = ActivityCenter.RestoreTrustedPublicKey();
+            // A vault written by another build, or by hand, can hold settings
+            // out of their bounds: bring them back before anything reads them.
+            user.NormalizeSettings();
 
-               // A vault written by another build, or by hand, can hold settings
-               // out of their bounds: bring them back before anything reads them.
-               User.NormalizeSettings();
+            // Services or accounts made alike by an earlier version can share
+            // an id: split them before anything looks one up, the same way at
+            // every login, so autosaved changes still find their item.
+            user.EnsureUniqueItemIds();
 
-               // Services or accounts made alike by an earlier version can share
-               // an id: split them before anything looks one up, the same way at
-               // every login, so autosaved changes still find their item.
-               User.EnsureUniqueItemIds();
+            ActivityCenter.LoadStringActivities(Username);
 
-               ActivityCenter.LoadStringActivities(Username);
-
-               // Assert the log's sealed portion is intact now that the private key
-               // (the verification anchor) is available. On failure we record a
-               // reviewable activity rather than blocking access, so the user is
-               // alerted while still being able to log in. A key that had to be
-               // put back is a failure too.
-               activityLogIntact = ActivityCenter.VerifyIntegrity() && !publicKeyRestored;
-            }
-            catch
-            {
-               // A log that could not be loaded or verified must not be sealed:
-               // leave the session logged out, so that Close neither records a
-               // logout nor seals the log.
-               User = null;
-               throw;
-            }
-
-            if (!activityLogIntact)
+            // Assert the log's sealed portion is intact now that the private key
+            // (the verification anchor) is available. On failure we record a
+            // reviewable activity rather than blocking access, so the user is
+            // alerted while still being able to log in. A key that had to be
+            // put back is a failure too.
+            if (!ActivityCenter.VerifyIntegrity() || publicKeyRestored)
             {
                ActivityCenter.AddActivity(itemId: string.Empty,
                   username: Username,
@@ -185,7 +202,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   // This session cannot read it: drop it, and leave a
                   // reviewable trace of the unsaved changes lost with it. The
                   // trace reaches the file first, so a crash in between
-                  // cannot lose both.
+                  // cannot lose both. A full vault only has room for it once
+                  // the entry is gone.
                   ActivityCenter.AddActivity(itemId: string.Empty,
                      username: Username,
                      serviceName: null,
@@ -195,17 +213,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      parentName: null,
                      eventType: ActivityEventType.AutoSaveDiscarded,
                      needsReview: true);
-                  ActivityCenter.FlushPending();
+                  _ = _writeIfRoom(ActivityCenter.FlushPending);
                   FileLocker.Delete(AutoSaveFileEntry);
+                  _ = _writeIfRoom(ActivityCenter.FlushPending);
                }
             }
-
-            _queueAlertScan();
-
-            User.ResetTimer();
          }
-
-         return User;
       }
 
       public void Close() => Dispose();
@@ -315,6 +328,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
                   PublicKey = publicKey,
                }
                : FileLocker.Open<ActivityCenter>(ActivityFileEntry);
+
+            ActivityCenter.EnsureWithinBudget();
          }
          catch
          {
@@ -386,6 +401,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
             Username = username,
             Passkeys = [.. passkeyList.Select(secretMemoryProtector.Protect)],
          };
+         database._loggedInUser = database.User;
 
          database.ActivityCenter.AddActivity(itemId: string.Empty,
             username: username,
