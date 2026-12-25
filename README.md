@@ -992,7 +992,7 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
     `AppServices` seam and fakes, on Windows and Linux.
     Localized activity rendering is covered there (`ActivityViewModelMessageTests`).
     `UnitTests/Windows` keeps the WPF host tests (theme, `{loc:Loc}` extension,
-    language delivery to open windows).
+    language delivery to open windows, keyboard focus and held keys).
     No UI automation (FlaUI / WinAppDriver): login `PasswordBox`, keyboard shortcuts, themed
     confirmation dialogs (`ThemedMessageBoxView` via `DialogService`), and
     `CredentialsConfirmationView` stay out of the automated suite. ViewModel
@@ -1049,7 +1049,13 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 14. In the vault, open a dialog with the mouse (add an account, delete one, App
     settings), close it, and press Ctrl+F without clicking: the filter takes the
     focus. Answer the deletion question by holding Enter down for a second: only
-    one account goes, and Undo brings it back at its place.
+    one account goes, and Undo brings it back at its place, selected.
+15. With the keyboard only: hold Enter down on **+ Add**, then on **Delete**: the
+    window that opens waits for a new press. Log out with Enter and type at once:
+    the text goes to the username field. Close the message on a username without
+    a vault with Enter: it does not come back.
+16. In App settings, start the build of the offline leak database, then press
+    **Cancel**: it stops.
 
 **CI**
 ------

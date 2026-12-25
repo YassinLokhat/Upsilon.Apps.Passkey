@@ -686,6 +686,69 @@ namespace UnitTests.Presentation
          string[] accountIds() => [.. service.Accounts.Select(x => x.ItemId)];
       }
 
+      [TestMethod]
+      /*
+       * Undo and Redo select the account or the service that they bring back, and ask the
+       * host to scroll it into view. The selection stays where it is when nothing comes
+       * back, and when a filter hides what does.
+      */
+      public async Task Case23_UndoAndRedo_SelectWhatTheyBringBack()
+      {
+         IService mail = _database!.User!.AddService("Mail");
+         string mainId = mail.AddAccount("Main", UnitTestsHelper.Ids("main@test"), "pw-1").ItemId;
+         string oldId = mail.AddAccount("Old", UnitTestsHelper.Ids("old@test"), "pw-2").ItemId;
+         string shopId = _database.User.AddService("Shop").AddAccount("Buyer", UnitTestsHelper.Ids("buyer@test"), "pw-3").ItemId;
+         ViewModelTestServices.Dialogs.ViewResults[typeof(InsertIdentifierRequest)] = UnitTestsHelper.Id("added@test");
+         using UserServicesViewModel vm = new("Test");
+         List<bool> restored = [];
+         vm.SelectionRestored += (_, e) => restored.Add(e.Activate);
+
+         // A deleted account.
+         _ = vm.TrySelectItem(oldId).Should().BeTrue();
+         _ = vm.SelectedService!.DeleteAccount(vm.SelectedService.SelectedAccount!);
+         _ = vm.TrySelectItem(shopId).Should().BeTrue();
+         vm.UndoCommand.Execute(null);
+         _ = selection().Should().Be(("Mail", oldId));
+
+         // An addition, undone then made again.
+         await ((AsyncRelayCommand)vm.SelectedService!.AddAccountCommand).ExecuteAsync(null);
+         string addedId = selection().AccountId!;
+         _ = addedId.Should().NotBe(oldId);
+         vm.UndoCommand.Execute(null);
+         _ = selection().Should().Be(("Mail", mainId));
+         vm.RedoCommand.Execute(null);
+         _ = selection().Should().Be(("Mail", addedId));
+
+         // A deleted service.
+         _ = vm.DeleteService(vm.Services.Single(x => x.ServiceName == "Shop"));
+         vm.UndoCommand.Execute(null);
+         _ = selection().Should().Be(("Shop", shopId));
+         _ = restored.Should().Equal(false, false, false);
+
+         // Nothing comes back: an edit undone in another service.
+         mail.Notes = "edited";
+         vm.UndoCommand.Execute(null);
+         _ = selection().Should().Be(("Shop", shopId));
+
+         // What comes back is hidden: a service, then an account of the service shown.
+         _ = vm.TrySelectItem(mainId).Should().BeTrue();
+         _ = vm.DeleteService(vm.Services.Single(x => x.ServiceName == "Shop"));
+         vm.ServiceFilter = "Mail";
+         vm.UndoCommand.Execute(null);
+         _ = _database.User.Services.Should().HaveCount(2);
+         _ = selection().Should().Be(("Mail", mainId));
+
+         _ = vm.SelectedService!.DeleteAccount(vm.SelectedService.Accounts.Single(x => x.Account.ItemId == oldId));
+         vm.IdentifierFilter = "main@test";
+         vm.UndoCommand.Execute(null);
+         _ = mail.Accounts.Should().Contain(x => x.ItemId == oldId);
+         _ = selection().Should().Be(("Mail", mainId));
+         _ = restored.Should().HaveCount(3);
+
+         (string? Service, string? AccountId) selection()
+            => (vm.SelectedService?.ServiceName, vm.SelectedService?.SelectedAccount?.Account.ItemId);
+      }
+
       private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)
       {
          IAccount[] live = [.. service.Accounts];

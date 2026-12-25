@@ -419,9 +419,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public event EventHandler? FiltersRefreshed;
 
       /// <summary>
-      /// Raised once the selection is settled after <see cref="SaveAsync"/> or a
-      /// "Go to" (<see cref="NavigateToAsync"/>): the host scrolls the selected
-      /// service and account into view, and brings the vault forward when
+      /// Raised once the selection is settled after <see cref="SaveAsync"/>, a
+      /// "Go to" (<see cref="NavigateToAsync"/>), or an undo or redo that brings a
+      /// service or an account back: the host scrolls the selected service and
+      /// account into view, and brings the vault forward when
       /// <see cref="SelectionRestoredEventArgs.Activate"/> is set.
       /// </summary>
       public event EventHandler<SelectionRestoredEventArgs>? SelectionRestored;
@@ -916,18 +917,28 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          => _ = await _dialogs.ShowAsync(request).ConfigureAwait(true);
 
       private void _undo()
-      {
-         AppServices.Session.Database?.EditHistory.Undo();
-         _reloadAfterHistory();
-      }
+         => _replay(static history => history.Undo());
 
       private void _redo()
+         => _replay(static history => history.Redo());
+
+      private void _replay(Action<IEditHistory> replay)
       {
-         AppServices.Session.Database?.EditHistory.Redo();
-         _reloadAfterHistory();
+         HashSet<string> known = [.. _itemIds()];
+         if (AppServices.Session.Database is { } database)
+         {
+            replay(database.EditHistory);
+         }
+
+         _reloadAfterHistory(_itemIds().FirstOrDefault(id => !known.Contains(id)));
       }
 
-      private void _reloadAfterHistory()
+      // A service comes before its accounts.
+      private static IEnumerable<string> _itemIds()
+         => AppServices.Session.User?.Services
+            .SelectMany(service => service.Accounts.Select(account => account.ItemId).Prepend(service.ItemId)) ?? [];
+
+      private void _reloadAfterHistory(string? broughtBackId)
       {
          // Undo / redo can restore the user's alert mask as well.
          AppServices.Session.Alerts.RefreshSavedMask();
@@ -955,6 +966,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             SelectedService.SelectedAccount = SelectedService.Accounts
                .FirstOrDefault(x => x.Account.ItemId == selectedAccountId)
                ?? SelectedService.SelectedAccount;
+         }
+
+         // The service or account that comes back is selected, unless a filter hides it.
+         if (broughtBackId is not null
+            && Services.FirstOrDefault(x => x.Service.ItemId == broughtBackId
+               || x.Accounts.Any(y => y.Account.ItemId == broughtBackId)) is { } broughtBack)
+         {
+            SelectedService = broughtBack;
+            broughtBack.SelectedAccount = broughtBack.Accounts.FirstOrDefault(x => x.Account.ItemId == broughtBackId)
+               ?? broughtBack.SelectedAccount;
+            SelectionRestored?.Invoke(this, new SelectionRestoredEventArgs(activate: false));
          }
 
          AppServices.Session.Database?.RefreshAlerts();

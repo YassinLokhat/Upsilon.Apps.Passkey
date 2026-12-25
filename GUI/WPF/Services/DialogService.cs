@@ -252,8 +252,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       /// Before a modal dialog: the button that opens it is disabled while its
       /// command runs, so it could not take the keyboard focus back, and the
       /// window would hear no shortcut until the next click. The window takes the
-      /// focus instead. The button must not get it back either: an Enter still
-      /// held down after the answer would press it again.
+      /// focus instead. The button must not get it back either: one Enter too many
+      /// after the answer would press it again.
       /// </summary>
       private static void _keepFocus()
       {

@@ -2,6 +2,8 @@ using System.ComponentModel;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Alerts;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -124,7 +126,7 @@ namespace UnitTests.Presentation
 
          AppServices.Dialogs = null;
          await vm.BrowseDefaultDirectoryAsync();
-         await vm.BuildOrCancelOfflineLeakFilterAsync();
+         await vm.BuildOfflineLeakFilterAsync();
          await vm.DeleteOfflineLeakFilterAsync();
       }
 
@@ -230,7 +232,7 @@ namespace UnitTests.Presentation
          _ = vm.SupportsOfflineLeakFilter.Should().BeFalse();
          _ = vm.OfflineLeakFilterStatus.Should().Be(Upsilon.Apps.Passkey.GUI.Presentation.Localization.Strings.Msg_OfflineLeakFileAbsent);
          vm.ApplyOfflineLeakFilterEnabled(!AppServices.Settings!.Current.LeakFilterConfig.Enabled);
-         await vm.BuildOrCancelOfflineLeakFilterAsync();
+         await vm.BuildOfflineLeakFilterAsync();
          await vm.DeleteOfflineLeakFilterAsync();
          _ = File.Exists(_filterPath).Should().BeTrue();
          _ = ViewModelTestServices.Dialogs.ConfirmCount.Should().Be(0);
@@ -333,6 +335,84 @@ namespace UnitTests.Presentation
          _ = await service.RunAsync(HibpBloomBuildMode.BuildIfMissing);
 
          _ = shown.Should().Equal(0, 1);
+      }
+
+      [TestMethod]
+      /*
+       * The button that builds then cancels, while the command that builds still runs. It is
+       * pressed when the build reads the settings, before any file or download. The folder of
+       * the filter cannot be created: a build that went further would fail there.
+      */
+      public async Task Case10_BuildButton_CancelsTheBuildThatRuns()
+      {
+         string file = Path.Join(_root, "file");
+         File.WriteAllBytes(file, []);
+         AppServices.Paths = new FakeAppPaths(_root) { OfflineLeakFilterPath = Path.Join(file, "pwned-ntlm.pkbf") };
+         WatchedStore store = new(new JsonAppSettingsStore(AppServices.Paths));
+         AppServices.Settings = store;
+         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
+         ViewModelTestServices.Dialogs.ConfirmAnswer = DialogResult.Yes;
+         using AppSettingsViewModel vm = new();
+         List<string?> changed = [];
+         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+         _ = vm.OfflineLeakFilterBuildButtonCommand.Should().BeSameAs(vm.BuildOfflineLeakFilterCommand);
+
+         string textWhileBuilding = string.Empty;
+         bool cancelled = false;
+         store.Reading = () =>
+         {
+            if (!update.IsBusy)
+            {
+               return;
+            }
+
+            store.Reading = null;
+            textWhileBuilding = vm.OfflineLeakFilterBuildButtonText;
+            vm.OfflineLeakFilterBuildButtonCommand.Execute(null);
+            cancelled = update.IsCancellationRequested;
+
+            // Ends the build here, whatever the button did.
+            throw new OperationCanceledException();
+         };
+
+         await ((AsyncRelayCommand)vm.OfflineLeakFilterBuildButtonCommand).ExecuteAsync(null);
+
+         _ = textWhileBuilding.Should().Be(Strings.Button_Cancel);
+         _ = cancelled.Should().BeTrue();
+         _ = vm.OfflineLeakFilterBusy.Should().BeFalse();
+         _ = vm.OfflineLeakFilterProgress.Should().Be(Strings.Msg_OfflineLeakBuildCancelled);
+         _ = vm.OfflineLeakFilterBuildButtonCommand.Should().BeSameAs(vm.BuildOfflineLeakFilterCommand);
+         _ = changed.Should().Contain(nameof(vm.OfflineLeakFilterBuildButtonCommand));
+
+         // Nothing runs any more: nothing to cancel, and the message stays as it is.
+         vm.OfflineLeakFilterProgress = string.Empty;
+         _ = vm.CancelOfflineLeakFilterCommand.CanExecute(null).Should().BeFalse();
+         vm.CancelOfflineLeakFilterCommand.Execute(null);
+         _ = vm.OfflineLeakFilterProgress.Should().BeEmpty();
+      }
+
+      /// <summary>Runs <see cref="Reading"/> each time the settings are read.</summary>
+      private sealed class WatchedStore(IAppSettingsStore store) : IAppSettingsStore
+      {
+         public Action? Reading { get; set; }
+
+         public AppSettings Current
+         {
+            get
+            {
+               Reading?.Invoke();
+               return store.Current;
+            }
+            set => store.Current = value;
+         }
+
+         public string ConfigFilePath => store.ConfigFilePath;
+
+         public bool Load() => store.Load();
+
+         public void Save() => store.Save();
+
+         public AppSettings CreateDefault() => store.CreateDefault();
       }
 
       private sealed class ManualProgress : IProgress<HibpBloomBuildProgress>

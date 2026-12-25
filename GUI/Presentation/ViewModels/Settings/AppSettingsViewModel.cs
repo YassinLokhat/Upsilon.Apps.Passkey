@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -26,7 +27,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          SaveCommand = new RelayCommand(_ => _close(Save), _ => OfflineLeakFilterIdle);
          ResetCommand = new RelayCommand(_ => _close(Reset), _ => OfflineLeakFilterIdle);
          BrowseCommand = new AsyncRelayCommand(BrowseDefaultDirectoryAsync, () => OfflineLeakFilterIdle && SupportsFileSystemPaths);
-         BuildOfflineLeakFilterCommand = new AsyncRelayCommand(BuildOrCancelOfflineLeakFilterAsync, () => SupportsOfflineLeakFilter);
+         BuildOfflineLeakFilterCommand = new AsyncRelayCommand(BuildOfflineLeakFilterAsync, () => OfflineLeakFilterIdle && SupportsOfflineLeakFilter);
+         CancelOfflineLeakFilterCommand = new RelayCommand(CancelOfflineLeakFilter, () => OfflineLeakFilterBusy);
          DeleteOfflineLeakFilterCommand = new AsyncRelayCommand(DeleteOfflineLeakFilterAsync, () => OfflineLeakFilterIdle && SupportsOfflineLeakFilter);
 
          if (SupportsOfflineLeakFilter)
@@ -43,6 +45,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       public RelayCommand ResetCommand { get; }
       public AsyncRelayCommand BrowseCommand { get; }
       public AsyncRelayCommand BuildOfflineLeakFilterCommand { get; }
+      public RelayCommand CancelOfflineLeakFilterCommand { get; }
       public AsyncRelayCommand DeleteOfflineLeakFilterCommand { get; }
 
       /// <summary>Raised after Save or Reset so the host closes the settings view.</summary>
@@ -149,10 +152,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             {
                OnPropertyChanged(nameof(OfflineLeakFilterIdle));
                OnPropertyChanged(nameof(OfflineLeakFilterBuildButtonText));
+               OnPropertyChanged(nameof(OfflineLeakFilterBuildButtonCommand));
                OnPropertyChanged(nameof(OfflineLeakFilterAutoUpdateEditable));
                SaveCommand?.RaiseCanExecuteChanged();
                ResetCommand?.RaiseCanExecuteChanged();
                BrowseCommand?.RaiseCanExecuteChanged();
+               BuildOfflineLeakFilterCommand?.RaiseCanExecuteChanged();
+               CancelOfflineLeakFilterCommand?.RaiseCanExecuteChanged();
                DeleteOfflineLeakFilterCommand?.RaiseCanExecuteChanged();
             }
          }
@@ -162,6 +168,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       public string OfflineLeakFilterBuildButtonText
          => OfflineLeakFilterBusy ? Strings.Button_Cancel : Strings.Label_BuildUpdate;
+
+      /// <summary>
+      /// What the button that shows <see cref="OfflineLeakFilterBuildButtonText"/> runs.
+      /// Two commands: the one that builds refuses to run again until the build ends, so it
+      /// cannot cancel it.
+      /// </summary>
+      public ICommand OfflineLeakFilterBuildButtonCommand
+         => OfflineLeakFilterBusy ? CancelOfflineLeakFilterCommand : BuildOfflineLeakFilterCommand;
 
       public string OfflineLeakFilterProgress
       {
@@ -265,18 +279,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _refreshAlerts();
       }
 
-      public async Task BuildOrCancelOfflineLeakFilterAsync()
+      public async Task BuildOfflineLeakFilterAsync()
       {
-         if (!SupportsOfflineLeakFilter || AppServices.Dialogs is not { } dialogs)
+         if (OfflineLeakFilterBusy || !SupportsOfflineLeakFilter || AppServices.Dialogs is not { } dialogs)
          {
-            return;
-         }
-
-         OfflineLeakFilterUpdateService update = AppServices.OfflineLeakFilterUpdate;
-         if (OfflineLeakFilterBusy)
-         {
-            update.Cancel();
-            OfflineLeakFilterProgress = Strings.Msg_OfflineLeakBuildCancelled;
             return;
          }
 
@@ -308,7 +314,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          OfflineLeakFilterProgress = Strings.Msg_OfflineLeakBuildStarting;
          try
          {
-            HibpBloomBuildResult? result = await update.RunAsync(mode, progress: null, CancellationToken.None).ConfigureAwait(true);
+            HibpBloomBuildResult? result = await AppServices.OfflineLeakFilterUpdate.RunAsync(mode, progress: null, CancellationToken.None).ConfigureAwait(true);
             if (result is null)
             {
                _syncBusyFromService();
@@ -348,6 +354,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             _syncBusyFromService();
             _refreshAlerts();
+         }
+      }
+
+      /// <summary>Stops the build or the update that runs, automatic ones included.</summary>
+      public void CancelOfflineLeakFilter()
+      {
+         if (OfflineLeakFilterBusy)
+         {
+            AppServices.OfflineLeakFilterUpdate.Cancel();
+            OfflineLeakFilterProgress = Strings.Msg_OfflineLeakBuildCancelled;
          }
       }
 

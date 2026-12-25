@@ -8,7 +8,7 @@ Three test projects:
 | ------- | --- | ----- |
 | `UnitTests/Multiplateform/` | `net10.0` | Core + Utils (vault lifecycle, import/export, crypto, models). Asserts structured activity fields via `ExpectedActivity` — not localized UI strings. |
 | `UnitTests/Presentation/` | `net10.0` | Shared Presentation ports, services and ViewModels used by the GUI host, including localized activity messages (`ActivityViewModelMessageTests`). Runs in the Windows and Linux workflows. |
-| `UnitTests/Windows/` | `net10.0-windows` | WPF host code only: theme service, `{loc:Loc}` extension, language delivery to open windows. |
+| `UnitTests/Windows/` | `net10.0-windows` | WPF host code only: theme service, `{loc:Loc}` extension, language delivery to open windows, keyboard focus and held keys. |
 
 There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard shortcuts, and themed confirmation dialogs (`ThemedMessageBoxView`) stay on the [[WPF Client]] manual smoke list.
 

@@ -42,6 +42,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          WpfAppServices.Install();
          LanguageAwareNotify.Install();
          SelectionCopy.Install();
+         StrayKeys.Install();
 
          AppBootstrapper.Start();
 

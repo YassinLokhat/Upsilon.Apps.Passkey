@@ -149,8 +149,9 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       }
 
       /// <summary>
-      /// After a save or a "Go to": the selected service and account scroll into
-      /// view, and a "Go to" brings the vault forward.
+      /// After a save, a "Go to", or an undo or redo that brings an item back: the
+      /// selected service and account scroll into view, and a "Go to" brings the
+      /// vault forward.
       /// </summary>
       private void _viewModel_SelectionRestored(object? sender, SelectionRestoredEventArgs e)
       {
