@@ -300,6 +300,76 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * One more passkey is given to a vault already open, created or logged in: it
+       * is refused, the session goes on, and its next save does not use that passkey.
+       * The vault still opens with its own.
+       */
+      public void Case08_LoginOnAnOpenVault_IsRefusedAndChangesNoKey()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(2);
+
+         IDatabase created = UnitTestsHelper.CreateTestDatabase(passkeys);
+         _ = created.Invoking(x => x.Login(passkeys[0])).Should().Throw<InvalidOperationException>();
+         _ = created.User!.AddService("Created");
+         created.Save();
+         created.Close();
+
+         IDatabase opened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = opened.Invoking(x => x.Login(UnitTestsHelper.GetRandomString())).Should().Throw<InvalidOperationException>();
+         _ = opened.User!.AddService("Opened");
+         opened.Save();
+         opened.Close();
+
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = reopened.User!.Services.Select(x => x.ServiceName).Should().BeEquivalentTo("Created", "Opened");
+
+         reopened.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A second login starts while the first one stretches its passkey: it is refused,
+       * and the vault opens with the passkeys of the first one.
+       */
+      public void Case09_LoginDuringAnotherLogin_IsRefused()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(2);
+         UnitTestsHelper.CreateTestDatabase(passkeys).Close();
+
+         SealGuardCryptographyCenter cryptographyCenter = new();
+         IDatabase database = _openDatabase(cryptographyCenter);
+         Exception? refusal = null;
+         cryptographyCenter.SlowHashing = () =>
+         {
+            cryptographyCenter.SlowHashing = null;
+            Thread second = new(() =>
+            {
+               try
+               {
+                  _ = database.Login(UnitTestsHelper.GetRandomString());
+               }
+               catch (InvalidOperationException ex)
+               {
+                  refusal = ex;
+               }
+            });
+            second.Start();
+            _ = second.Join(_timeout);
+         };
+
+         _ = database.Login(passkeys[0]).Should().BeNull();
+         _ = refusal.Should().NotBeNull();
+         _ = database.Login(passkeys[1]).Should().NotBeNull();
+
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       // As the vault file does at its size limit: neither the activity log nor the
       // database can be written.
       private static void _refuseForSize(object value)

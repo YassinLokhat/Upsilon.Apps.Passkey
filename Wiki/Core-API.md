@@ -25,7 +25,7 @@ IDatabase Database.Open(
    string username);
 ```
 
-* `Create` — the file must **not** already exist (`IOException` if it does). Directories on the path are created. Returns an **already logged-in** database (`User` is set). Do not call `Login` afterwards.
+* `Create` — the file must **not** already exist (`IOException` if it does). Directories on the path are created. Returns an **already logged-in** database (`User` is set): `Login` then throws, as on any vault already unlocked.
 * `Open` — the file must exist. `User` stays `null` until progressive login succeeds with every passkey, **in order**.
 * Async twins: `CreateAsync`, `OpenAsync`. Prefer them from a UI thread (RSA-4096 keygen plus one PBKDF2 stretch per passkey).
 
@@ -41,7 +41,7 @@ Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `
 | `EditHistory` | Undo / redo of the session's edits, never written to the file. `Undo` gives back the value the edit replaced, whether it was saved or not. What is typed in one field is one step, until an edit elsewhere, a save, an undo or a redo; each validated password is a step; adding an account with its passwords is one step. A service or an account that was deleted comes back at its place in the list. Both can replace services and accounts with new instances: look items up by `ItemId` afterwards. |
 | `Activities` / `CoreAlerts` | Current audit trail and computed alerts |
 | `SecretMemoryProtector` | Injected at Create/Open; wraps account passwords, passkeys, and the RSA private key as `IProtectedSecret` |
-| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key: until then nobody is logged in, `User` is `null` (in the `AutoSaveDetected` and `DatabaseSaved` handlers that a login calls too) and nothing can be saved. **No rollback.** After a login that threw, close the vault and open it again. An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
+| `Login` / `LoginAsync` | Append one stretched passkey. Returns `IUser` only on the last correct key: until then nobody is logged in, `User` is `null` (in the `AutoSaveDetected` and `DatabaseSaved` handlers that a login calls too) and nothing can be saved. **No rollback.** After a login that threw, close the vault and open it again, unless the login was only refused: the vault was already unlocked, or another login was running. An `autosave` entry the session cannot read (other passkeys, damage, or a form this version does not read) is deleted, after a reviewable `AutoSaveDiscarded` activity is written, instead of raising `AutoSaveDetected`. |
 | `Save` / `SaveAsync` | Persist the logged-in user: the `database` is written and the `autosave` entry removed in one atomic replace. Throws `NullValueException` if not logged in. A Save that fails before that replace (for example with an `IOException`, also thrown when the vault would exceed 64 MiB: see [[Vault Format]]) keeps the session's keys and unsaved changes. An edit made on another thread during a Save is either saved or still unsaved. The activity log is written again after the replace: when the disk refuses only that write, Save succeeds and the entries stay pending; it throws when another program has just replaced the file (`ExternalVaultReplacedException`) or when its archive no longer opens (`InvalidDataException`, `CorruptedSourceException`). |
 | `Delete` | Delete the vault file and end the session. Requires login. Waits for a `Save` running on another thread. When the file cannot be deleted, it throws and the session stays open, with its unsaved changes. |
 | `Close` / `Dispose` | End the session. Unsaved work remains in the `autosave` ZIP entry. Waits for a `Save` or another `Close` running on another thread; a failure of that other `Close` is thrown there only. A `Save` that starts later throws `NullValueException`. Does not wait for a `Login`, which then throws or returns `null`; the `autosave` entry stays for the next one. |
@@ -66,7 +66,7 @@ Each `Login` call appends the passkey to the in-memory onion stack and attempts 
 
 That is intentional online anti-brute-force friction on top of PBKDF2 — not a UX bug. Details: [[Security]].
 
-`Login` returns `null` for an incomplete onion or a wrong passkey (both caught internally). It throws `CorruptedSourceException` when the database entry is corrupted or not a Passkey vault payload.
+`Login` returns `null` for an incomplete onion or a wrong passkey (both caught internally). It throws `CorruptedSourceException` when the database entry is corrupted or not a Passkey vault payload, and `InvalidOperationException` when the vault is already unlocked or another `Login` is running: that passkey is not added, and the session, or the other login, goes on.
 
 ## `IUser`, `IService`, `IAccount`
 

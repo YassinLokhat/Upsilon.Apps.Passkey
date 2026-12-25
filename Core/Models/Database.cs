@@ -84,6 +84,28 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public IUser? Login(string passkey)
       {
+         // One at a time, and none once the vault is unlocked: this passkey would join those
+         // of the session, the next save would seal the vault with it, and nobody could open
+         // it again.
+         if (Interlocked.Exchange(ref _isLoggingIn, 1) != 0)
+         {
+            throw new InvalidOperationException("Another login is running.");
+         }
+
+         try
+         {
+            return User is null
+               ? _loginAlone(passkey)
+               : throw new InvalidOperationException("The vault is already unlocked.");
+         }
+         finally
+         {
+            Volatile.Write(ref _isLoggingIn, 0);
+         }
+      }
+
+      private User? _loginAlone(string passkey)
+      {
          bool hasSucceeded = false;
 
          try
