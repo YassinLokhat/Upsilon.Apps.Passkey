@@ -39,13 +39,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          Folders = folders;
          _workingDirectory = workingDirectory;
-         _time = time ?? TimeProvider.System;
+         _time = time ?? AppServices.Time;
          Writer = new FolderWriter(folders, _time);
       }
 
       internal IVaultFolders Folders { get; }
 
       internal FolderWriter Writer { get; }
+
+      /// <summary>
+      /// What became of the changes that an earlier run could not send, looked for by
+      /// <see cref="SendUnsentAtStart"/>; <c>null</c> once told (<see cref="TryConsumeStartReport"/>).
+      /// </summary>
+      public Task<UnsentReport>? StartReport { get; private set; }
 
       public string Locate(string folder, string fileName) => $"{folder}{SEPARATOR}{fileName}";
 
@@ -98,6 +104,28 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// </param>
       public Task<UnsentReport> GetUnsentAsync(bool send)
          => _runAsync(() => _getUnsent(send));
+
+      /// <summary>
+      /// Sends to their folder the changes that an earlier run could not, without waiting for
+      /// it. The login tells the result (<see cref="StartReport"/>). UI thread, once, before
+      /// any vault opens.
+      /// </summary>
+      public void SendUnsentAtStart() => StartReport = GetUnsentAsync(send: true);
+
+      /// <summary>
+      /// Whether <paramref name="report"/> is still to be told. True once, on the UI thread: a
+      /// login screen that goes away before it could tell it leaves it to the next one.
+      /// </summary>
+      public bool TryConsumeStartReport(Task<UnsentReport> report)
+      {
+         if (!ReferenceEquals(StartReport, report))
+         {
+            return false;
+         }
+
+         StartReport = null;
+         return true;
+      }
 
       /// <summary>
       /// Sends to another folder a vault that <see cref="GetUnsentAsync"/> left. The private
@@ -472,12 +500,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          _areUnusedGrantsGivenBack = true;
-         HashSet<string> used = new(StringComparer.Ordinal);
-         used.UnionWith(WorkingCopy.Enumerate(_workingDirectory).Select(static copy => copy.Record?.Folder).OfType<string>());
-         if (AppServices.DefaultVaultDirectory is { } folder)
+
+         // No folder in the settings: none was picked yet, or the settings could not be read.
+         // Giving everything back would then take the user's own folder away.
+         if (AppServices.DefaultVaultDirectory is not { } folder)
          {
-            _ = used.Add(folder);
+            return;
          }
+
+         HashSet<string> used = new(StringComparer.Ordinal) { folder };
+         used.UnionWith(WorkingCopy.Enumerate(_workingDirectory).Select(static copy => copy.Record?.Folder).OfType<string>());
 
          try
          {

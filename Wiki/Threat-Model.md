@@ -53,6 +53,15 @@ They have write access to the `.pku` (stolen disk, sync conflict, backup restore
 
 They still cannot read `database` / `autosave` without the passkeys.
 
+## Scenario: a phone left with the vault open, app hidden (MAUI client, in progress)
+
+Someone picks up the unlocked phone and brings the app back.
+
+* After 30 s away by default (300 at most), the vault is locked before the app does anything else. Setting the phone's clock back does not shorten the time away: a steady clock, which must also count the device's sleep, counts too, and the longer of the two wins.
+* Within that delay, or two minutes when the app itself had opened a system picker, the vault is still open: they see what the user would see. A delay of `0` locks it on every return, pickers aside.
+* A login that was not finished starts again from the username, and a QR code is closed. What was typed for a new vault, or shown by the generator, before any login stays there.
+* While the app stays hidden, the vault is unlocked in memory until auto-logout or the return: reading that memory takes a compromised phone, which is out of scope.
+
 ## Scenario: vault unlocked, malware on the same PC
 
 Out of scope. The default `ProtectedSecret` (via injected `ISecretMemoryProtector`) shrinks the window (ciphertext in RAM, `***` in logs) but `Reveal()` still produces a `string` for display, copy, QR, and save. Clipboard and screen are OS surfaces. Auto-logout and clipboard timeouts reduce *casual* exposure; they do not stop a scraper with equal privilege to the process.

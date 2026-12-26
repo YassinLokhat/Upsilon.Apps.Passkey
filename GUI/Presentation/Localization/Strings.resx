@@ -1414,6 +1414,12 @@ Another copy of Passkey may be using it.</value>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Your last changes are not saved yet, not even on this device: {0}</value>
   </data>
+  <data name="Login_LockFailed" xml:space="preserve">
+    <value>Your vault was locked, but its last changes may not be saved: {0}</value>
+  </data>
+  <data name="Login_Unsent" xml:space="preserve">
+    <value>The last changes to a vault are not in the folder "{0}" yet: {1}. They are kept on this device; do not uninstall the app before they are there.</value>
+  </data>
   <data name="Login_VaultDeleteRefused" xml:space="preserve">
     <value>The vault source changed elsewhere, so it was not deleted.</value>
   </data>

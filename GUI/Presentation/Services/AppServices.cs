@@ -56,7 +56,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public static ILauncher? Launcher { get; set; }
 
+      /// <summary>Set by hosts whose app the system can hide or kill (mobile), before <see cref="AppBootstrapper.Start"/>.</summary>
       public static IAppLifecycle? Lifecycle { get; set; }
+
+      /// <summary>
+      /// What to do when the app leaves the screen and comes back; <c>null</c> without a
+      /// <see cref="Lifecycle"/>. Created by <see cref="AppBootstrapper.Start"/>.
+      /// </summary>
+      public static AppBackground? Background { get; set; }
+
+      /// <summary>
+      /// The app's clocks. A host whose steady clock stops while the device sleeps replaces
+      /// it, first of all: the services read it when they are created.
+      /// </summary>
+      public static TimeProvider Time { get; set; } = TimeProvider.System;
 
       public static IVaultSourceFactory? VaultSources { get; set; }
 
@@ -96,6 +109,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          Theme = null;
          Launcher = null;
          Lifecycle = null;
+         Background?.Dispose();
+         Background = null;
+         Time = TimeProvider.System;
          VaultSources = null;
          Clipboard = null;
          Files = null;

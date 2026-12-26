@@ -125,6 +125,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       {
       }
 
+      public void ClearIfDue()
+      {
+      }
+
       public void ClearBeforeExit()
       {
       }

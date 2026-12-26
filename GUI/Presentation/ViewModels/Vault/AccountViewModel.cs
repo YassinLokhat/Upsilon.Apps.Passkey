@@ -220,9 +220,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// differs. The editor is not cleared: it goes on showing the stored
       /// password. An emptied editor commits nothing, since Core keeps the stored
       /// password: the editor is given it back. A disposed view model commits
-      /// nothing. Not to be called while the vault saves (see
-      /// <see cref="UserServicesViewModel.IsSaving"/>): Core writes it on a worker
-      /// thread.
+      /// nothing. While the vault saves (see <see cref="UserServicesViewModel.IsSaving"/>),
+      /// it waits for Core to write it: only when the app leaves the screen.
       /// </summary>
       /// <returns>True when the password changed.</returns>
       public bool CommitPassword(ISecretInput input)

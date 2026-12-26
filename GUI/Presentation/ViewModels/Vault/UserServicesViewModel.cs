@@ -21,6 +21,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       private readonly IUiTimer _titleTimer;
       private readonly IUiTimer _filterDebounceTimer;
       private readonly INavigationService _navigation;
+      private readonly AppBackground? _background;
       private bool _disposed;
 
       public string Title
@@ -479,6 +480,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          // The instance is kept: Dispose leaves the one subscribed to.
          _navigation = AppServices.Navigation;
          _navigation.ItemRequested += _navigation_ItemRequested;
+         _background = AppServices.Background;
+         _background?.Leaving += _background_Leaving;
       }
 
       public void OnLanguageChanged()
@@ -547,6 +550,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _filterDebounceTimer.Dispose();
 
          _navigation.ItemRequested -= _navigation_ItemRequested;
+         _background?.Leaving -= _background_Leaving;
 
          // Drop UI listeners so EndSession's Windows language/theme Apply cannot
          // refresh a closing vault view (the WPF alerts menu reorder would throw).
@@ -1017,6 +1021,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             SelectedService?.SelectedAccount?.CopyPasswordCommand.Execute(null);
          }
       }
+
+      // The system may kill the hidden app: a password being typed is stored first. Even
+      // while the vault saves, at the price of a wait: nothing is on screen any more.
+      private void _background_Leaving(object? sender, EventArgs e)
+         => SelectedService?.SelectedAccount?.CommitPendingPassword();
 
       // "Go to" in an alert or the activity log, on the UI thread. Awaited, so
       // that a failure surfaces through the host's unhandled-exception handler.

@@ -45,6 +45,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       void ClearIfStillOwned();
 
       /// <summary>
+      /// Clears the copy that waits for its auto-clear if its delay has passed, by either
+      /// clock, or if a clear was already refused. For a host that has just got the focus
+      /// back: its timers may have slept, and the system may refuse a clear without the
+      /// focus. So it tries at once, even right after a refusal.
+      /// </summary>
+      void ClearIfDue();
+
+      /// <summary>
       /// Like <see cref="ClearIfStillOwned"/>, but for the last time: the app ends and
       /// nothing tries again after it. So it also tries right after a refusal.
       /// </summary>

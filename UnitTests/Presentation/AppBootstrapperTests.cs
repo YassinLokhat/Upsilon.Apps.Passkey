@@ -4,6 +4,7 @@ using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using Upsilon.Apps.Passkey.Utils;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
 
@@ -155,6 +156,47 @@ namespace UnitTests.Presentation
          Action start = AppBootstrapper.Start;
 
          _ = start.Should().Throw<InvalidOperationException>();
+      }
+
+      [TestMethod]
+      /*
+       * Only a host whose app the system can hide has a departure to watch.
+       */
+      public void Case09_Background_FollowsTheLifecycleOfTheHost()
+      {
+         AppBootstrapper.Start();
+         _ = AppServices.Background.Should().BeNull();
+
+         FakeLifecycle lifecycle = new();
+         AppServices.Lifecycle = lifecycle;
+         AppBootstrapper.Start();
+         int left = 0;
+         AppServices.Background!.Leaving += (_, _) => left++;
+         lifecycle.Background();
+         _ = left.Should().Be(1);
+
+         AppServices.Reset();
+         lifecycle.Background();
+         _ = left.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * What an earlier run could not write in the user's folder is sent at the start.
+       */
+      public async Task Case10_UnsentChanges_AreSentAtTheStart()
+      {
+         using FolderHost host = new();
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("old"));
+         await host.LeaveUnsentAsync(TestVault.Build("new"));
+         AppServices.VaultSources = host.Vaults;
+
+         AppBootstrapper.Start();
+
+         UnsentReport report = await host.Vaults.StartReport!;
+         _ = report.Left.Should().BeEmpty();
+         _ = host.EditsIn().Should().Be("new");
+         _ = host.PrivateCopies.Should().BeEmpty();
       }
 
       private sealed class StubLeakFilter : ILocalLeakFilter

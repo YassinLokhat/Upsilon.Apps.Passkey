@@ -552,6 +552,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Login_WorkingCopyDamaged => Get(nameof(Login_WorkingCopyDamaged));
       public static string Login_WorkingCopyDamagedWithConflict => Get(nameof(Login_WorkingCopyDamagedWithConflict));
       public static string Login_LocalSaveFailed => Get(nameof(Login_LocalSaveFailed));
+      public static string Login_LockFailed => Get(nameof(Login_LockFailed));
+      public static string Login_Unsent => Get(nameof(Login_Unsent));
       public static string Login_VaultDeleteRefused => Get(nameof(Login_VaultDeleteRefused));
       public static string Login_RecoveredLocalChanges => Get(nameof(Login_RecoveredLocalChanges));
       public static string Login_StaleCopyKeptAsConflict => Get(nameof(Login_StaleCopyKeptAsConflict));

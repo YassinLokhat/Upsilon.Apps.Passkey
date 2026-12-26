@@ -381,6 +381,23 @@ login:
   its own delay timer; ending the session clears an owned clip at once, unless
   another program holds the clipboard. Opening a vault does not: what was copied
   before the login keeps its own delay.
+- **App hidden, then back** (hosts whose system hides or stops apps: MAUI client,
+  in progress): when the app leaves the screen, the shared `AppBackground` closes a
+  QR code, resets a login that is not finished, commits a password still in its
+  editor and writes the pending changes, encrypted, in the vault's autosave. Back
+  after 30 s by default (0 to 300, app settings), the vault is locked before
+  anything else happens; at least two minutes are left when the app itself opened a
+  system picker. The time away is the longer of a steady clock and the time of day:
+  setting the clock back does not shorten it, as long as the host gives a steady
+  clock that also counts the device's sleep (`AppServices.Time`). The vault is **not**
+  locked while the app stays hidden, except by auto-logout when the system lets the
+  app run, and it stays unlocked in memory until then. A question about unsaved
+  changes that is still open at login is cancelled, and the changes are kept. What is
+  typed for a new vault, or shown by the generator, before any login is not cleared:
+  no session ends there. A lock that fails still closes the session, and the login
+  says so. Leaving also sends the vault to the user's folder, and the next start
+  sends what an interrupted run could not. A copied secret whose delay has passed is
+  cleared when the app gets the focus back, in case the timer slept with the device.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are

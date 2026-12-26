@@ -3,6 +3,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -27,16 +28,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       private string? _pickedVault;
       private string _pickedVaultName = string.Empty;
       private string _statusMessage = string.Empty;
+
+      // What a session left to tell. It comes back after each reset, since the end of a
+      // session resets the login, until the user goes on with a username.
+      private string _notice = string.Empty;
       private readonly ISessionService _session;
+      private readonly AppBackground? _background;
       private readonly LoginIdleTimer _idleTimer;
       private bool _disposed;
       private bool _vaultOperationRunning;
       private bool _resetPending;
 
+      // Closes the question about the autosave, which holds the login, when the user leaves.
+      private CancellationTokenSource? _question;
+
       public LoginViewModel()
       {
          _session = AppServices.Session;
          _session.WriteBackCompleted += _onWriteBackCompleted;
+         _background = AppServices.Background;
+         _background?.Leaving += _onLeaving;
+         _background?.LockFailed += _onLockFailed;
          _idleTimer = new LoginIdleTimer(AppServices.Timers);
          _idleTimer.Changed += (_, _) => OnPropertyChanged(nameof(Title));
          _idleTimer.Elapsed += _onIdleTimeout;
@@ -44,6 +56,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          NewUserCommand = new AsyncRelayCommand(() => _showToolAsync(new UserSettingsRequest()), () => MenusEnabled);
          AppSettingsCommand = new AsyncRelayCommand(() => _showToolAsync(new AppSettingsRequest()), () => MenusEnabled);
          GeneratePasswordCommand = new AsyncRelayCommand(() => _showToolAsync(new GeneratePasswordRequest()), () => MenusEnabled);
+
+         if (AppServices.FolderVaults is { StartReport: { } report } vaults)
+         {
+            _ = _tellUnsentAsync(vaults, report);
+         }
       }
 
       /// <summary>Picks a vault file through <see cref="IDialogService.PickOpenFileAsync"/> (desktop hosts).</summary>
@@ -72,7 +89,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
 
          _disposed = true;
+         _question?.Cancel();
          _session.WriteBackCompleted -= _onWriteBackCompleted;
+         _background?.Leaving -= _onLeaving;
+         _background?.LockFailed -= _onLockFailed;
          _idleTimer.Dispose();
          LoggedIn = null;
          SessionEnded = null;
@@ -127,6 +147,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       }
 
       public bool IsIdle => !_isBusy;
+
+      private bool _isWaitingForUsername => IsIdle && !DatabaseOpened;
 
       public string StatusMessage
       {
@@ -242,6 +264,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
 
          _idleTimer.Stop();
+         _notice = string.Empty;
 
          if (AppServices.DefaultVaultDirectory is not { } vaultDirectory
              || AppServices.VaultSources is null
@@ -486,6 +509,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          if (_vaultOperationRunning)
          {
             _resetPending = true;
+            _question?.Cancel();
             return;
          }
 
@@ -515,7 +539,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
          finally
          {
-            StatusMessage = string.Empty;
+            StatusMessage = _notice;
             CredentialsReset?.Invoke(this, EventArgs.Empty);
          }
       }
@@ -607,14 +631,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          // Checked on the UI thread, where the login is reset or disposed: the user
          // then left and nobody answers. The vault closes once the login returns, and
          // the autosave waits for the next one.
-         Task<DialogResult>? prompt = ui.Send(() => _resetPending || _disposed
-            ? null
-            : dialogs.ConfirmAsync(
-               Strings.Msg_AutosaveDetected,
-               Strings.Title_AutosaveDetected,
-               DialogButtons.YesNoCancel));
+         using CancellationTokenSource question = new();
+         DialogResult? answer;
+         try
+         {
+            Task<DialogResult>? prompt = ui.Send(() =>
+            {
+               if (_resetPending || _disposed)
+               {
+                  return null;
+               }
 
-         e.MergeBehavior = prompt?.GetAwaiter().GetResult() switch
+               _question = question;
+               return dialogs.ConfirmAsync(
+                  Strings.Msg_AutosaveDetected,
+                  Strings.Title_AutosaveDetected,
+                  DialogButtons.YesNoCancel,
+                  cancellationToken: question.Token);
+            });
+
+            answer = prompt?.GetAwaiter().GetResult();
+
+            // The user left while it was asked: whatever it returns is not their answer.
+            if (question.IsCancellationRequested)
+            {
+               answer = null;
+            }
+         }
+         finally
+         {
+            // Cancelled on the UI thread only: from here on, nothing does.
+            _ = ui.Send<CancellationTokenSource?>(() => _question = null);
+         }
+
+         e.MergeBehavior = answer switch
          {
             null => AutoSaveMergeBehavior.DontMergeAndKeepAutoSaveFile,
             DialogResult.Yes => AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile,
@@ -654,8 +704,79 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       {
          if (e.Message.Length != 0)
          {
-            StatusMessage = e.Message;
+            // The last write of a session that did not close cleanly comes after that news. A
+            // conflict copy is told once only: the user can leave to look at it, and come back.
+            string message = _join(_notice, e.Message);
+            if (_isWaitingForUsername)
+            {
+               _notice = message;
+            }
+
+            StatusMessage = message;
          }
       }
+
+      // The typed text, the picked vault and a vault half open go. One that is open stays:
+      // it locks on the way back, if the user was away for too long.
+      private void _onLeaving(object? sender, EventArgs e)
+      {
+         if (!IsLoggedIn)
+         {
+            Reset();
+         }
+      }
+
+      private void _onLockFailed(object? sender, LockFailedEventArgs e)
+      {
+         _notice = _join(_notice, e.Message);
+         _reportError(Strings.Title_Error, _notice);
+      }
+
+      // Nobody waits for it: a failure is logged here.
+      private async Task _tellUnsentAsync(FolderVaults vaults, Task<UnsentReport> report)
+      {
+         string news = string.Empty;
+         string left = string.Empty;
+         try
+         {
+            UnsentReport unsent = await report.ConfigureAwait(false);
+            news = _join(unsent.News);
+            left = _join(unsent.Left.Select(static vault => Strings.Format(nameof(Strings.Login_Unsent), vault.FolderName, vault.Reason)));
+         }
+         catch (Exception ex) when (_logUnsentFailure(ex))
+         {
+            // Logged by the filter. The report is consumed below all the same.
+         }
+
+         UiThread.Post(() =>
+         {
+            if (_disposed || !vaults.TryConsumeStartReport(report))
+            {
+               return;
+            }
+
+            // A vault that opens meanwhile sends what was left: the next start looks again.
+            if (!_isWaitingForUsername)
+            {
+               _notice = _join(_notice, news);
+               return;
+            }
+
+            _notice = _join(_notice, news, left);
+            if (_notice.Length != 0)
+            {
+               StatusMessage = _notice;
+            }
+         });
+      }
+
+      private static bool _logUnsentFailure(Exception exception)
+      {
+         AppServices.Log.Warn($"The changes of an earlier run could not be looked for: {ErrorText.ForLog(exception)}");
+         return true;
+      }
+
+      private static string _join(params IEnumerable<string> messages)
+         => string.Join(' ', messages.Where(static message => message.Length != 0).Distinct(StringComparer.Ordinal));
    }
 }

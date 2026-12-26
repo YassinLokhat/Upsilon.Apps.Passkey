@@ -12,6 +12,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    /// </summary>
    internal sealed class QrCodeViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable
    {
+      private readonly AppBackground? _background = AppServices.Background;
       private IUiTimer? _timer;
 
       /// <summary>Encodes <paramref name="content"/> and starts the display timer.</summary>
@@ -24,13 +25,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          Modules = QrCode.Generate(content);
          Title = _title();
+         _background?.Leaving += _onExpired;
 
          if (delayMilliseconds > 0
             && (timers ?? AppServices.Timers) is { } factory)
          {
             _timer = factory.Create();
             _timer.Interval = TimeSpan.FromMilliseconds(delayMilliseconds);
-            _timer.Tick += _timer_Tick;
+            _timer.Tick += _onExpired;
             _timer.Start();
          }
       }
@@ -53,8 +55,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       }
 
       /// <summary>
-      /// Raised once when the display delay elapses, after the matrix is
-      /// cleared: the host closes the view.
+      /// Raised once when the display delay elapses, or when the app leaves the screen,
+      /// after the matrix is cleared: the host closes the view.
       /// </summary>
       public event EventHandler? CloseRequested;
 
@@ -76,6 +78,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          }
 
          IsClosed = true;
+         _background?.Leaving -= _onExpired;
          _stopTimer();
 
          foreach (bool[] row in Modules)
@@ -87,7 +90,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          OnPropertyChanged(nameof(Size));
       }
 
-      private void _timer_Tick(object? sender, EventArgs e)
+      private void _onExpired(object? sender, EventArgs e)
       {
          if (IsClosed)
          {
@@ -105,7 +108,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
             return;
          }
 
-         _timer.Tick -= _timer_Tick;
+         _timer.Tick -= _onExpired;
          _timer.StopTimer();
          _timer.Dispose();
          _timer = null;
