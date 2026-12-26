@@ -363,5 +363,10 @@ namespace UnitTests.Presentation.Fakes
       }
 
       public void ClearBeforeExit() => ClearIfStillOwned();
+
+      /// <summary>How often the content was asked to be cleared if it was due.</summary>
+      public int ClearIfDueCount { get; private set; }
+
+      public void ClearIfDue() => ClearIfDueCount++;
    }
 }

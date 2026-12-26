@@ -28,8 +28,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       public const int DEFAULT_BACKGROUND_LOCK_SECONDS = 30;
 
       /// <summary>
+      /// Most seconds an open vault may stay in the background. A longer delay in a
+      /// <c>config.json</c> counts as this one.
+      /// </summary>
+      public const int MAX_BACKGROUND_LOCK_SECONDS = 300;
+
+      /// <summary>
       /// Seconds the app may stay in the background before an open vault is closed on
-      /// resume. <c>0</c> closes it on every return. Only hosts with
+      /// resume, at most <see cref="MAX_BACKGROUND_LOCK_SECONDS"/>. <c>0</c> closes it on
+      /// every return. Only hosts with
       /// <see cref="Ports.IAppLifecycle"/> (mobile) use it.
       /// </summary>
       public int BackgroundLockSeconds { get; set; } = DEFAULT_BACKGROUND_LOCK_SECONDS;

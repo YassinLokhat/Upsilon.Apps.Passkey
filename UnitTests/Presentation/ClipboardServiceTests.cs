@@ -539,6 +539,78 @@ namespace UnitTests.Presentation
          _ = _platform.Content.Should().Be("secret");
       }
 
+      [TestMethod]
+      /*
+       * The timer stops while the device sleeps. The copy goes as soon as the app is back,
+       * and nothing is tried after that.
+      */
+      public void Case22_ClearIfDue_AfterASleep_ClearsAtOnce()
+      {
+         _clipboard.SetText("secret", _delay);
+         _time.ShiftClock(_delay);
+
+         _clipboard.ClearIfDue();
+
+         _ = _platform.Content.Should().BeNull();
+         _ = _clipboard.PendingClear.Should().BeNull();
+         _clipboard.ClearIfDue();
+         _time.Advance(TimeSpan.FromHours(1));
+         _ = _platform.ClearCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * A copy that is not due keeps its delay, and one without a delay is left alone.
+      */
+      public void Case23_ClearIfDue_BeforeTheTime_DoesNothing()
+      {
+         _clipboard.SetText("plain");
+         _clipboard.ClearIfDue();
+
+         _clipboard.SetText("secret", _delay);
+         _time.Advance(_delay - TimeSpan.FromMilliseconds(1));
+         _clipboard.ClearIfDue();
+         _ = _platform.ClearCount.Should().Be(0);
+
+         _time.Advance(TimeSpan.FromMilliseconds(1));
+         _ = _platform.Content.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * The clock was set back since the copy, and the timer has not fired yet: the steady
+       * clock tells that the copy is due.
+      */
+      public void Case24_ClearIfDue_AfterTheClockWasSetBack_StillClears()
+      {
+         _clipboard.SetText("secret", _delay);
+         _time.ShiftClock(TimeSpan.FromHours(-1));
+         _time.AdvanceWithoutTimers(_delay);
+
+         _clipboard.ClearIfDue();
+
+         _ = _platform.Content.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * A hidden app may be refused the clipboard. Back on screen, it tries at once, even
+       * right after a refusal.
+      */
+      public void Case25_ClearIfDue_AfterARefusal_TriesAtOnce()
+      {
+         _clipboard.SetText("secret", _delay);
+         _platform.IsHeld = true;
+         _time.Advance(_delay);
+         _ = _clipboard.PendingClear!.IsBlocked.Should().BeTrue();
+         _platform.IsHeld = false;
+
+         _clipboard.ClearIfDue();
+
+         _ = _platform.ClearCount.Should().Be(2);
+         _ = _platform.Content.Should().BeNull();
+      }
+
       /// <summary>A UI thread that finishes <paramref name="before"/> ahead of each call.</summary>
       private sealed class BusyUiDispatcher(Action before) : IUiDispatcher
       {

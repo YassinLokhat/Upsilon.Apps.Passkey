@@ -1414,6 +1414,12 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Vos dernières modifications ne sont pas encore enregistrées, même sur cet appareil : {0}</value>
   </data>
+  <data name="Login_LockFailed" xml:space="preserve">
+    <value>Votre coffre a été verrouillé, mais ses dernières modifications ne sont peut-être pas enregistrées : {0}</value>
+  </data>
+  <data name="Login_Unsent" xml:space="preserve">
+    <value>Les dernières modifications d&apos;un coffre ne sont pas encore dans le dossier « {0} » : {1}. Elles sont conservées sur cet appareil ; ne désinstallez pas l&apos;application avant qu&apos;elles y soient.</value>
+  </data>
   <data name="Login_VaultDeleteRefused" xml:space="preserve">
     <value>La source du coffre a été modifiée ailleurs ; elle n&apos;a donc pas été supprimée.</value>
   </data>

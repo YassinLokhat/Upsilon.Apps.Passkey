@@ -23,12 +23,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private static readonly TimeSpan _restAfterRefusal = TimeSpan.FromSeconds(1);
 
       private readonly IClipboardPlatform _platform = platform ?? throw new ArgumentNullException(nameof(platform));
-      private readonly TimeProvider _time = time ?? TimeProvider.System;
+      private readonly TimeProvider _time = time ?? AppServices.Time;
 
       private volatile PendingClipboardClear? _pending;
 
       // The copy waiting for its clear, as the platform names it.
       private object? _copy;
+      private long _copiedAt;
+      private TimeSpan _clearAfter;
       private ITimer? _timer;
 
       // Numbers the timers and the tries: a clear queued by an earlier timer, or a try
@@ -70,6 +72,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
+      public void ClearIfDue()
+      {
+         if (_pending is not null)
+         {
+            UiThread.Send(_clearIfDue);
+         }
+      }
+
       public void ClearBeforeExit()
       {
          if (_pending is not null)
@@ -104,6 +114,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          if (clearAfter is { } delay)
          {
             _copy = copy;
+            _copiedAt = _time.GetTimestamp();
+            _clearAfter = delay;
             _retryDelay = _firstRetryDelay;
             _pending = new PendingClipboardClear(_time.GetUtcNow() + delay, IsBlocked: false);
             _arm(delay);
@@ -128,6 +140,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
          else
          {
+            _tryClear();
+         }
+      }
+
+      private void _clearIfDue()
+      {
+         // The clock may have been set back since the copy, or the steady one have slept.
+         if (_pending is { } pending
+            && (pending.IsBlocked || _time.GetUtcNow() >= pending.DueUtc || _time.GetElapsedTime(_copiedAt) >= _clearAfter))
+         {
+            _retryDelay = _firstRetryDelay;
             _tryClear();
          }
       }

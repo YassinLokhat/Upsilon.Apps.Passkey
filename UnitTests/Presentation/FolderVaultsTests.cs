@@ -1280,6 +1280,19 @@ namespace UnitTests.Presentation
          _ = _host.PrivateCopies.Should().BeEmpty();
       }
 
+      [TestMethod]
+      /*
+       * Without a folder in the settings, which may have been unreadable, nobody knows what
+       * the user still needs: every access stays.
+       */
+      public async Task Case50_NoFolderInTheSettings_KeepsEveryGrant()
+      {
+         _ = await _host.Vaults.GetUnsentAsync(send: true);
+
+         _ = _folders.Calls.Should().NotContain("KeepOnly");
+         _ = _folders.Kept.Should().BeNull();
+      }
+
       /// <summary>
       /// A session saves these <paramref name="edits"/>, and the app is stopped as it starts to
       /// send them. Then the app starts again.

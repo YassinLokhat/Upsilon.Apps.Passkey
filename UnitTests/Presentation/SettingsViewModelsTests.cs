@@ -674,8 +674,19 @@ namespace UnitTests.Presentation
 
          new AppSettingsViewModel().SupportsBackgroundLock.Should().BeFalse();
 
-         AppServices.Lifecycle = new SilentLifecycle();
+         AppServices.Lifecycle = new FakeLifecycle();
          new AppSettingsViewModel().SupportsBackgroundLock.Should().BeTrue();
+      }
+
+      [TestMethod]
+      [DataRow(-1, 0)]
+      [DataRow(300, 300)]
+      [DataRow(301, 300)]
+      public void AppSettings_BackgroundLock_StaysWithinItsBounds(int typed, int kept)
+      {
+         AppServices.Settings = new FakeSettingsStore();
+
+         new AppSettingsViewModel { BackgroundLockSeconds = typed }.BackgroundLockSeconds.Should().Be(kept);
       }
 
       [TestMethod]
@@ -981,13 +992,6 @@ namespace UnitTests.Presentation
          AccentPreferences.GetCodeOrDefault(null).Should().Be(AccentPreferences.DefaultCode);
          AccentPreferences.GetOptionOrDefault("nope").Code.Should().Be(AccentPreferences.DefaultCode);
          AccentPreferences.Options.Should().OnlyContain(o => !string.IsNullOrWhiteSpace(o.DisplayName));
-      }
-
-      private sealed class SilentLifecycle : IAppLifecycle
-      {
-         public event EventHandler? EnteredBackground { add { } remove { } }
-
-         public event EventHandler? Resumed { add { } remove { } }
       }
 
       private sealed class FakeFileExchange : IFileExchange

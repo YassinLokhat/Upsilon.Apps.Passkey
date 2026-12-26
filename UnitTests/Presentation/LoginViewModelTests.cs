@@ -843,7 +843,7 @@ namespace UnitTests.Presentation
          using FolderHost host = _configureFolderHost(out _);
          byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
          host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
-         await _leaveUnsentAsync(host, isChangedElsewhere ? TestVault.Build("unsent") : vault);
+         await host.LeaveUnsentAsync(isChangedElsewhere ? TestVault.Build("unsent") : vault);
          if (isChangedElsewhere)
          {
             host.Folders.Put(FolderHost.Vault, vault);
@@ -873,7 +873,7 @@ namespace UnitTests.Presentation
          using FolderHost host = _configureFolderHost(out _);
          if (hasCopy)
          {
-            await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+            await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          }
 
          host.Folders.Put(FolderHost.Vault, TestVault.Build("damaged")[..40]);
@@ -895,7 +895,7 @@ namespace UnitTests.Presentation
       public async Task Case24_FolderHost_AccessLost_IsSaid_AndKeepsTheUnsentChanges()
       {
          using FolderHost host = _configureFolderHost(out _);
-         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Revoked = true;
          using LoginViewModel viewModel = new();
 
@@ -970,7 +970,7 @@ namespace UnitTests.Presentation
          using FolderHost host = _configureFolderHost(out _);
          byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
          host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
-         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Put(FolderHost.Vault, vault);
          host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
          using LoginViewModel viewModel = new();
@@ -1008,7 +1008,7 @@ namespace UnitTests.Presentation
             host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
          }
 
-         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          if (hasConflictCopy)
          {
             host.Folders.Put(FolderHost.Vault, vault);
@@ -1047,7 +1047,7 @@ namespace UnitTests.Presentation
       public async Task Case29_FolderHost_ResetDuringTheOpening_LeavesTheNewsToTheNextOne()
       {
          using FolderHost host = _configureFolderHost(out _);
-         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
          File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
          using LoginViewModel viewModel = new();
@@ -1070,6 +1070,131 @@ namespace UnitTests.Presentation
          _ = host.PrivateCopies.Should().BeEmpty();
       }
 
+      [TestMethod]
+      /*
+       * What the start of the app could not send is told by the login, which keeps it through
+       * its resets until the user goes on. Another login does not tell it again.
+       */
+      public async Task Case30_FolderHost_UnsentAtTheStart_IsTold()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
+         host.Folders.Revoked = true;
+         host.Vaults.SendUnsentAtStart();
+         Task<UnsentReport> report = host.Vaults.StartReport!;
+         _ = await report;
+         using LoginViewModel viewModel = new();
+
+         string expected = Strings.Format(nameof(Strings.Login_Unsent), InMemoryVaultFolders.FolderName, Strings.Error_FolderAccessLost);
+         _ = viewModel.StatusMessage.Should().Be(expected);
+         viewModel.Reset();
+         _ = viewModel.StatusMessage.Should().Be(expected);
+         _ = host.Vaults.StartReport.Should().BeNull();
+
+         using LoginViewModel next = new();
+         _ = next.StatusMessage.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A login that closes before the folder answered leaves the news to the next one.
+       */
+      public async Task Case31_FolderHost_UnsentReport_WaitsForALoginThatIsThere()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         await host.LeaveUnsentAsync(TestVault.Build("unsent"));
+         host.RemoveElsewhere();
+         using ManualResetEventSlim gate = new();
+         host.Folders.Gate = gate;
+         host.Vaults.SendUnsentAtStart();
+         Task<UnsentReport> report = host.Vaults.StartReport!;
+         new LoginViewModel().Dispose();
+         gate.Set();
+         _ = await report;
+         _ = host.Vaults.StartReport.Should().NotBeNull();
+
+         using LoginViewModel viewModel = new();
+
+         _ = viewModel.StatusMessage.Should().Be(Strings.Login_WriteBackRestored);
+      }
+
+      [TestMethod]
+      /*
+       * The user leaves while the app asks about unsaved changes, with the vault unlocked: the
+       * question is cancelled, an answer given by someone else later counts for nothing, and
+       * the next login asks again.
+       */
+      [DataRow(DialogResult.Yes, false)]
+      [DataRow(DialogResult.No, false)]
+      [DataRow(DialogResult.No, true)]
+      public async Task Case32_LeavingDuringTheAutoSavePrompt_KeepsTheChanges(object answer, bool disposed)
+      {
+         string testName = $"{nameof(Case32_LeavingDuringTheAutoSavePrompt_KeepsTheChanges)}_{answer}_{disposed}";
+         string[] passkeys = _createVaultWithAutoSave(testName);
+         FakeDialogService dialogs = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         using LoginViewModel leaving = new();
+         await leaving.SubmitUsernameAsync(testName);
+         dialogs.ConfirmAnswer = (DialogResult)answer;
+         bool isCancelled = false;
+         dialogs.Confirming = () =>
+         {
+            (disposed ? (Action)leaving.Dispose : leaving.Reset)();
+            isCancelled = dialogs.LastConfirmToken.IsCancellationRequested;
+         };
+
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(leaving, passkey);
+         }
+
+         _ = isCancelled.Should().BeTrue();
+         _ = AppServices.Session.Database.Should().BeNull();
+
+         dialogs.Confirming = null;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         using LoginViewModel next = new();
+         await next.SubmitUsernameAsync(testName);
+         foreach (string passkey in passkeys)
+         {
+            _ = await _submitAsync(next, passkey);
+         }
+
+         _ = dialogs.ConfirmCount.Should().Be(2);
+         _ = next.User!.Services.Any(static s => s.ServiceName == "PendingService").Should().BeTrue();
+
+         next.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * The last write of a session ends in a conflict copy, which is told once. The user
+       * leaves the app to look at it: the login still says it when they come back.
+       */
+      public async Task Case33_FolderHost_LastWriteNews_SurvivesADeparture()
+      {
+         using FolderHost host = _configureFolderHost(out string[] passkeys);
+         FakeLifecycle lifecycle = new();
+         AppServices.Background = new AppBackground(lifecycle);
+         using LoginViewModel viewModel = new();
+         await _openFromFolderAsync(viewModel, host);
+         _ = await _submitAsync(viewModel, passkeys[0]);
+         _ = viewModel.User!.AddService("New");
+         viewModel.Database!.Save();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+         _ = viewModel.User.AddService("Newer");
+         host.OverwriteElsewhere("theirs");
+         viewModel.Database.Save();
+         viewModel.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+         string told = viewModel.StatusMessage;
+         _ = told.Should().Contain(CONFLICT_LABEL);
+
+         lifecycle.Background();
+
+         _ = viewModel.StatusMessage.Should().Be(told);
+      }
+
       /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>
       private static FolderHost _configureFolderHost(out string[] passkeys, [CallerMemberName] string testName = "")
       {
@@ -1088,18 +1213,6 @@ namespace UnitTests.Presentation
       {
          viewModel.SelectVault(host.Vaults.Locate(InMemoryVaultFolders.Folder, FolderHost.Vault), FolderHost.Vault);
          return viewModel.SubmitUsernameAsync(testName);
-      }
-
-      /// <summary>A session saves <paramref name="vault"/>, but the folder does not answer.</summary>
-      private static async Task _leaveUnsentAsync(FolderHost host, byte[] vault)
-      {
-         IVaultSource source = await host.OpenAsync();
-         FolderHost.Save(source, vault);
-         host.Folders.Offline = true;
-         Func<Task> closing = () => FolderHost.CloseAsync(source);
-         _ = await closing.Should().ThrowAsync<VaultFolderException>();
-         await FolderHost.DisposeAsync(source);
-         host.Folders.Offline = false;
       }
 
       private static Task<bool> _submitAsync(LoginViewModel viewModel, string passkey)

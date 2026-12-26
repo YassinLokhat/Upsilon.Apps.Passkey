@@ -63,7 +63,8 @@ namespace UnitTests.Presentation.Fakes
 
    /// <summary>
    /// A clock that moves only with <see cref="Advance"/>, which fires the timers due
-   /// on the way, on the calling thread. One-shot timers only.
+   /// on the way, on the calling thread. One-shot timers only. <see cref="ShiftClock"/>
+   /// moves the time of day alone.
    /// </summary>
    internal sealed class ManualTimeProvider : TimeProvider
    {
@@ -71,6 +72,7 @@ namespace UnitTests.Presentation.Fakes
 
       private readonly List<ManualTimer> _timers = [];
       private TimeSpan _elapsed;
+      private TimeSpan _wallOffset;
 
       public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
@@ -78,7 +80,7 @@ namespace UnitTests.Presentation.Fakes
 
       public override long GetTimestamp() => _elapsed.Ticks;
 
-      public override DateTimeOffset GetUtcNow() => _start + _elapsed;
+      public override DateTimeOffset GetUtcNow() => _start + _elapsed + _wallOffset;
 
       public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
       {
@@ -104,6 +106,15 @@ namespace UnitTests.Presentation.Fakes
 
          _elapsed = target;
       }
+
+      /// <summary>Time passes, but the timers due on the way have not fired yet.</summary>
+      public void AdvanceWithoutTimers(TimeSpan by) => _elapsed += by;
+
+      /// <summary>
+      /// The user changes the time of the device, or the device sleeps: the steady clock and
+      /// the timers stop then, while the time of day goes on.
+      /// </summary>
+      public void ShiftClock(TimeSpan by) => _wallOffset += by;
 
       private sealed class ManualTimer(ManualTimeProvider owner, TimerCallback callback, object? state) : ITimer
       {

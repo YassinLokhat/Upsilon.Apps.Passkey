@@ -91,11 +91,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       /// <summary>Only hosts that report background/resume transitions can honour it.</summary>
       public bool SupportsBackgroundLock { get; } = AppServices.Lifecycle is not null;
 
-      /// <summary>Seconds in the background before an open vault closes on resume; <c>0</c> closes it on every return.</summary>
+      /// <summary>
+      /// Seconds in the background before an open vault closes on resume, at most
+      /// <see cref="AppSettings.MAX_BACKGROUND_LOCK_SECONDS"/>; <c>0</c> closes it on every return.
+      /// </summary>
       public int BackgroundLockSeconds
       {
          get;
-         set => SetProperty(ref field, Math.Max(0, value));
+         set => SetProperty(ref field, Math.Clamp(value, 0, AppSettings.MAX_BACKGROUND_LOCK_SECONDS));
       } = AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS;
 
       public bool OfflineLeakFilterEnabled

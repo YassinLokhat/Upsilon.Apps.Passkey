@@ -12,8 +12,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       /// <summary>
       /// Loads the app settings and the offline leak filter they ask for, applies the
-      /// system's language and theme, then updates the filter in the background when it
-      /// is due. Call it once, on the UI thread.
+      /// system's language and theme, watches the app leave the screen on hosts that tell
+      /// it, sends to their folder the changes an earlier run could not, then updates the
+      /// filter in the background when it is due. Call it once, on the UI thread.
       /// </summary>
       /// <exception cref="InvalidOperationException">
       /// The host set neither <see cref="AppServices.Settings"/> nor <see cref="AppServices.Paths"/>.
@@ -36,6 +37,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          // and theme, with the default accent. A vault's own replace them on login.
          _ = LocalizationService.Apply(LocalizationService.SystemCode);
          AppServices.Theme?.Apply(ThemePreferences.SystemCode, AccentPreferences.DefaultCode);
+
+         // It reads the delay before a lock from the settings.
+         AppServices.Background = AppServices.Lifecycle is { } lifecycle ? new AppBackground(lifecycle) : null;
+
+         // Before any vault opens: the queue of the session keeps this order. It needs the
+         // settings too, to know the user's folder.
+         AppServices.FolderVaults?.SendUnsentAtStart();
 
          // Refreshes an existing .pkbf only, never a first full build (too heavy).
          AppServices.OfflineLeakFilterUpdate.TryStartAutoUpdate();

@@ -178,6 +178,25 @@ namespace UnitTests.Presentation.Fakes
          return result;
       }
 
+      /// <summary>A session saves <paramref name="vault"/>, but the folder does not answer.</summary>
+      public async Task LeaveUnsentAsync(byte[] vault)
+      {
+         IVaultSource source = await OpenAsync();
+         Save(source, vault);
+         Folders.Offline = true;
+         try
+         {
+            _ = await CloseAsync(source);
+            Assert.Fail("The folder answered.");
+         }
+         catch (VaultFolderException)
+         {
+            await DisposeAsync(source);
+         }
+
+         Folders.Offline = false;
+      }
+
       public void Dispose()
       {
          // A session that just ended may still be writing there.
