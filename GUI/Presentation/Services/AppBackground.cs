@@ -35,6 +35,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private Instant? _pickerExpectedAt;
       private Departure? _departure;
 
+      /// <summary>Follows the app from now on, until <see cref="Dispose"/>.</summary>
       /// <param name="lifecycle">The host's signals.</param>
       /// <param name="time">Both clocks; defaults to <see cref="AppServices.Time"/>.</param>
       public AppBackground(IAppLifecycle lifecycle, TimeProvider? time = null)
