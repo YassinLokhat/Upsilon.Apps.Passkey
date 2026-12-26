@@ -27,6 +27,7 @@ IDatabase Database.Open(
 
 * `Create` — the file must **not** already exist (`IOException` if it does). Directories on the path are created. Returns an **already logged-in** database (`User` is set): `Login` then throws, as on any vault already unlocked.
 * `Open` — the file must exist. `User` stays `null` until progressive login succeeds with every passkey, **in order**.
+* When either one throws, the file and its sibling `.pku.lock` are released.
 * Async twins: `CreateAsync`, `OpenAsync`. Prefer them from a UI thread (RSA-4096 keygen plus one PBKDF2 stretch per passkey).
 
 Default implementations in `Upsilon.Apps.Passkey.Utils`: `CryptographyCenter`, `JsonSerializationCenter`, `PasswordFactory`, `SecretMemoryProtector` (AES-GCM via `ProtectedSecret`). The host must still supply an OS-specific `IClipboardManager`. Core references only Interfaces; compose Utils at the host (WPF, tests, or your own app).

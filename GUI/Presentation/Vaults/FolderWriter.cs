@@ -253,10 +253,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          if (previous is not null)
          {
-            bool canGo = target is not null
-               && ((isThere && previous.Content == sending.Replaced)
-               || (previous.Vault is not null && previous.Edits == target.Edits));
-            _clearPrevious(record, previous, canGo ? target : null);
+            bool isReplaced = isThere && previous.Content == sending.Replaced;
+            bool hasSameData = previous.Vault is not null && previous.Edits == target?.Edits;
+            _clearPrevious(record, previous, isReplaced || hasSameData ? target : null);
          }
 
          // With no change in it, the write may not have begun: the version it replaces has the

@@ -927,6 +927,7 @@ namespace UnitTests.Presentation
          host.Folders.Put(FolderHost.Vault, vault);
          await _openFromFolderAsync(viewModel, host);
          _ = viewModel.DatabaseOpened.Should().BeTrue();
+         viewModel.Reset();
       }
 
       [TestMethod]
@@ -955,6 +956,7 @@ namespace UnitTests.Presentation
          _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
          _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
          _ = viewModel.User!.Services.Should().ContainSingle().Which.ServiceName.Should().Be("New");
+         viewModel.Reset();
       }
 
       [TestMethod]
@@ -984,6 +986,7 @@ namespace UnitTests.Presentation
          host.Folders.Offline = false;
          await _openFromFolderAsync(viewModel, host);
          _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
+         viewModel.Reset();
       }
 
       [TestMethod]

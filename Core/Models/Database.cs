@@ -367,7 +367,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// <summary>
       /// Creates a new <c>.pku</c> file, mints an RSA-4096 key pair, stretches
       /// every passkey, writes the vault, and returns an already-logged-in
-      /// database. <paramref name="databaseFile"/> must not already exist.
+      /// database. <paramref name="databaseFile"/> must not already exist. When the
+      /// creation fails, the file and its lock are released.
       /// Prefer <see cref="CreateAsync"/> from a UI thread.
       /// </summary>
       public static IDatabase Create(ICryptographyCenter cryptographicCenter,
@@ -415,27 +416,38 @@ namespace Upsilon.Apps.Passkey.Core.Models
             publicKey,
             passkeyList);
 
-         database.User = new()
+         try
          {
-            Host = database,
-            PrivateKey = secretMemoryProtector.Protect(privateKey),
-            ItemId = "U" + cryptographicCenter.GetHash(username),
-            Username = username,
-            Passkeys = [.. passkeyList.Select(secretMemoryProtector.Protect)],
-         };
-         database._loggedInUser = database.User;
+            database.User = new()
+            {
+               Host = database,
+               PrivateKey = secretMemoryProtector.Protect(privateKey),
+               ItemId = "U" + cryptographicCenter.GetHash(username),
+               Username = username,
+               Passkeys = [.. passkeyList.Select(secretMemoryProtector.Protect)],
+            };
+            database._loggedInUser = database.User;
 
-         database.ActivityCenter.AddActivity(itemId: string.Empty,
-            username: username,
-            serviceName: null,
-            accountName: null,
-            fieldName: null,
-            fieldValue: null,
-            parentName: null,
-            eventType: ActivityEventType.DatabaseCreated,
-            needsReview: false);
+            database.ActivityCenter.AddActivity(itemId: string.Empty,
+               username: username,
+               serviceName: null,
+               accountName: null,
+               fieldName: null,
+               fieldValue: null,
+               parentName: null,
+               eventType: ActivityEventType.DatabaseCreated,
+               needsReview: false);
 
-         database._save(logSaveEvent: false);
+            database._save(logSaveEvent: false);
+         }
+         catch
+         {
+            // The first write can fail, on a full disk for instance. Nobody gets the
+            // vault then, so nobody can close it: release its file and its lock now,
+            // not when the process exits.
+            database.Close(logCloseEvent: false, loginTimeoutReached: false);
+            throw;
+         }
 
          return database;
       }
@@ -443,7 +455,8 @@ namespace Upsilon.Apps.Passkey.Core.Models
       /// <summary>
       /// Opens an existing <c>.pku</c>. <see cref="IDatabase.User"/> stays
       /// <see langword="null"/> until progressive <see cref="Login"/> succeeds
-      /// with every passkey, in order. Prefer <see cref="OpenAsync"/> from a UI thread.
+      /// with every passkey, in order. When the opening fails, the file and its lock
+      /// are released. Prefer <see cref="OpenAsync"/> from a UI thread.
       /// </summary>
       public static IDatabase Open(ICryptographyCenter cryptographicCenter,
          ISerializationCenter serializationCenter,
@@ -464,15 +477,24 @@ namespace Upsilon.Apps.Passkey.Core.Models
             FileMode.Open,
             username);
 
-         database.ActivityCenter.AddActivity(itemId: string.Empty,
-            username: username,
-            serviceName: null,
-            accountName: null,
-            fieldName: null,
-            fieldValue: null,
-            parentName: null,
-            eventType: ActivityEventType.DatabaseOpened,
-            needsReview: false);
+         try
+         {
+            database.ActivityCenter.AddActivity(itemId: string.Empty,
+               username: username,
+               serviceName: null,
+               accountName: null,
+               fieldName: null,
+               fieldValue: null,
+               parentName: null,
+               eventType: ActivityEventType.DatabaseOpened,
+               needsReview: false);
+         }
+         catch
+         {
+            // Written at once, as nobody is logged in: as in Create, that can fail.
+            database.Close(logCloseEvent: false, loginTimeoutReached: false);
+            throw;
+         }
 
          return database;
       }
