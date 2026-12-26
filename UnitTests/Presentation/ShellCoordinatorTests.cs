@@ -1,6 +1,7 @@
 using FluentAssertions;
 using System.Globalization;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
@@ -8,6 +9,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
@@ -702,6 +704,80 @@ namespace UnitTests.Presentation
 
          _ = AppServices.Session.Database.Should().BeNull();
          _ = _navigator.Log.Should().EndWith(FakeShellNavigator.LoginShown);
+      }
+
+      [TestMethod]
+      [DataRow("exit")]
+      [DataRow("logout")]
+      [DataRow("auto-logout")]
+      /*
+       * The last write of the vault fails: here another program changed its file. However
+       * the vault ends, the app does not exit, and the login tells it once it is shown. The
+       * next username starts afresh.
+      */
+      public async Task Case25_LastWriteFails_ReturnsToTheLogin_WhichTellsIt(string end)
+      {
+         Database database = (Database)_login.Database!;
+         _ = _login.User!.AddService("Last");
+         List<string> told = [];
+         _login.ErrorReported += (_, e) => told.Add($"{_navigator.Log[^1]}: {e.Message}");
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+         File.SetLastWriteTimeUtc(database.DatabaseFile, File.GetLastWriteTimeUtc(database.DatabaseFile).AddMinutes(-5));
+
+         switch (end)
+         {
+            case "exit":
+               await _navigator.CloseVaultByUserAsync();
+               break;
+            case "logout":
+               _navigator.Vault!.ViewModel.LogoutCommand.Execute(null);
+               break;
+            default:
+               // On its timer's thread, Core has nobody else to give the failure to.
+               Action expire = () => database.Close(logCloseEvent: true, loginTimeoutReached: true);
+               _ = expire.Should().Throw<ExternalVaultReplacedException>();
+               break;
+         }
+
+         _ = (await shown).Should().Be(VaultEnd.SessionEnded);
+         string message = Strings.Format(nameof(Strings.Login_CloseFailed), Strings.Error_VaultReplaced);
+         _ = told.Should().Equal($"{FakeShellNavigator.LoginShown}: {message}");
+         _ = _login.StatusMessage.Should().Be(message);
+         _ = AppServices.Session.Database.Should().BeNull();
+
+         await _login.SubmitUsernameAsync("somebody else");
+         _ = _login.StatusMessage.Should().NotContain(message);
+         _ = _login.HasCloseFailure.Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * The user closes the vault while it saves: ignored, as a logout is, or they would not
+       * learn that the save failed. Nothing is asked, and the vault can be closed after.
+      */
+      public async Task Case26_ClosedWhileSaving_IsIgnored()
+      {
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+         VaultSurface vault = _navigator.Vault!;
+         Task? closing = null;
+         vault.ViewModel.PropertyChanged += (_, e) =>
+         {
+            if (e.PropertyName == nameof(UserServicesViewModel.IsSaving) && vault.ViewModel.IsSaving)
+            {
+               _ = vault.OnClosing().Should().BeFalse();
+               closing = _navigator.CloseVaultByUserAsync();
+            }
+         };
+
+         await vault.ViewModel.SaveAsync();
+         await closing!;
+
+         _ = vault.IsCloseRequested.Should().BeFalse();
+         _ = shown.IsCompleted.Should().BeFalse();
+         _ = ViewModelTestServices.Dialogs.ConfirmCount.Should().Be(0);
+
+         await _navigator.CloseVaultByUserAsync();
+         _ = (await shown).Should().Be(VaultEnd.Exit);
       }
 
       /// <summary>Interrupts the first timer creation, inside the view model's constructor.</summary>

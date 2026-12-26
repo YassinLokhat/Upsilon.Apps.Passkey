@@ -46,7 +46,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// returned <see langword="true"/>, never from <see cref="LoginViewModel.LoggedIn"/>.
       /// The login is shown again after a logout or the end of the session, and
       /// whenever this fails. After any other result the host exits
-      /// (<see cref="AppExitCoordinator.ExitAfterVault"/>).
+      /// (<see cref="AppExitCoordinator.ExitAfterVault"/>). A vault whose last changes
+      /// may be lost always returns to the login, which tells it: the app does not
+      /// exit then, even when the user asked for it.
       /// </summary>
       public async Task<VaultEnd> ShowVaultAsync()
       {
@@ -64,8 +66,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             || _login.Database is not { User: not null } database
             || !ReferenceEquals(AppServices.Session.Database, database))
          {
-            _returnToLogin(end);
-            return end;
+            return _returnToLogin(end);
          }
 
          try
@@ -85,7 +86,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
          finally
          {
-            _closeVault(end);
+            end = _closeVault(end);
          }
 
          return end;
@@ -106,7 +107,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          Vault?.Dispose();
       }
 
-      private void _closeVault(VaultEnd end)
+      // Returns how the vault ended after all: only its session's end tells whether it could be written.
+      private VaultEnd _closeVault(VaultEnd end)
       {
          try
          {
@@ -118,18 +120,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             Vault = null;
             if (!_disposed)
             {
-               _returnToLogin(end);
+               end = _returnToLogin(end);
             }
          }
+
+         return end;
       }
 
-      private void _returnToLogin(VaultEnd end)
+      private VaultEnd _returnToLogin(VaultEnd end)
       {
          bool showLogin = true;
          try
          {
             // First, since it also ends the login's session if it is still open.
             _login.Reset();
+            end = _login.HasCloseFailure ? VaultEnd.SessionEnded : end;
 
             // forceRefresh: the end of the session may already have switched language
             // and theme while the login view was hidden, whose bindings then missed
@@ -146,8 +151,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             if (showLogin)
             {
                _navigator.ShowLogin();
+               _login.TellCloseFailure();
             }
          }
+
+         return end;
       }
    }
 }

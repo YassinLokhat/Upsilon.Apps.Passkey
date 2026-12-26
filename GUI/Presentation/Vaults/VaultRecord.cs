@@ -21,6 +21,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    /// that log; empty when no line can prove it.
    /// </param>
    /// <param name="NewName">The name the file is being given, noted before it is; else <c>null</c>.</param>
+   /// <param name="SetAside">
+   /// The last conflict copy that holds someone else's version: they changed the vault while it
+   /// was being written. Noted before the file gets that name, then kept as long as the record,
+   /// so that it is told even after the app was stopped; <c>null</c> when there is none.
+   /// </param>
    internal sealed record VaultRecord(
       string Folder,
       string FolderName,
@@ -29,7 +34,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       VaultFingerprint? Base = null,
       VaultSending? Sending = null,
       string? Proof = null,
-      string? NewName = null)
+      string? NewName = null,
+      string? SetAside = null)
    {
       /// <summary>
       /// Whether <paramref name="mine"/> holds something the folder lacked when it was last read

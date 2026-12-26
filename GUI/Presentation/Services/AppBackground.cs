@@ -56,9 +56,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public event EventHandler? Leaving;
 
       /// <summary>
-      /// The vault closed on the way back, but not cleanly: its last changes may be lost.
+      /// The vault closed on the way back, but the clipboard may still hold what was copied
+      /// from it. The login learns by itself that the last changes could not be saved.
       /// </summary>
-      public event EventHandler<LockFailedEventArgs>? LockFailed;
+      public event EventHandler<ClipboardNotClearedEventArgs>? ClipboardNotCleared;
 
       /// <summary>
       /// The host calls it right before it opens a system picker, which hides the app: the
@@ -73,7 +74,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          _lifecycle.Resumed -= _onResumed;
          _lifecycle.FocusGained -= _onFocusGained;
          Leaving = null;
-         LockFailed = null;
+         ClipboardNotCleared = null;
       }
 
       private void _onEnteredBackground(object? sender, EventArgs e)
@@ -121,12 +122,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          AppServices.Log.Info("Session locked after staying in the background.");
-         if (_run(static () => AppServices.Session.EndSession(), "Locking the session") is { } failure)
+
+         // Apart from the end of the session, which asks for it too: what fails must be known.
+         Exception? failure = _run(static () => AppServices.Clipboard?.ClearIfStillOwned(), "Clearing the clipboard");
+         _ = _run(static () => AppServices.Session.EndSession(), "Locking the session");
+         if (failure is not null)
          {
             _ = _run(
-               () => LockFailed?.Invoke(this, new LockFailedEventArgs(
-                  Strings.Format(nameof(Strings.Login_LockFailed), ErrorText.Describe(failure)))),
-               "Reporting a lock that failed");
+               () => ClipboardNotCleared?.Invoke(this, new ClipboardNotClearedEventArgs(
+                  Strings.Format(nameof(Strings.Login_ClipboardNotCleared), ErrorText.Describe(failure)))),
+               "Reporting a clipboard that was not cleared");
          }
       }
 
@@ -174,7 +179,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private readonly record struct Departure(Instant At, bool IsForPicker);
    }
 
-   internal sealed class LockFailedEventArgs(string message) : EventArgs
+   internal sealed class ClipboardNotClearedEventArgs(string message) : EventArgs
    {
       /// <summary>Localized, path-free text for the user.</summary>
       public string Message { get; } = message;

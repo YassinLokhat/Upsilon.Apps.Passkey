@@ -1,10 +1,12 @@
 ﻿using System.Globalization;
+using System.Security;
 using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using System.Net.Http;
 using Upsilon.Apps.Passkey.Utils;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
@@ -24,9 +26,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _loadFrom(_store.Current);
          RefreshOfflineLeakFilterStatus();
 
-         SaveCommand = new RelayCommand(_ => _close(Save), _ => OfflineLeakFilterIdle);
-         ResetCommand = new RelayCommand(_ => _close(Reset), _ => OfflineLeakFilterIdle);
-         BrowseCommand = new AsyncRelayCommand(BrowseDefaultDirectoryAsync, () => OfflineLeakFilterIdle && SupportsFileSystemPaths);
+         SaveCommand = new AsyncRelayCommand(() => _closeAfterAsync(Save), () => OfflineLeakFilterIdle);
+         ResetCommand = new AsyncRelayCommand(() => _closeAfterAsync(Reset), () => OfflineLeakFilterIdle);
+         BrowseCommand = new AsyncRelayCommand(BrowseDefaultDirectoryAsync, () => OfflineLeakFilterIdle && (SupportsFileSystemPaths || _folders is not null));
          BuildOfflineLeakFilterCommand = new AsyncRelayCommand(BuildOfflineLeakFilterAsync, () => OfflineLeakFilterIdle && SupportsOfflineLeakFilter);
          CancelOfflineLeakFilterCommand = new RelayCommand(CancelOfflineLeakFilter, () => OfflineLeakFilterBusy);
          DeleteOfflineLeakFilterCommand = new AsyncRelayCommand(DeleteOfflineLeakFilterAsync, () => OfflineLeakFilterIdle && SupportsOfflineLeakFilter);
@@ -41,8 +43,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
-      public RelayCommand SaveCommand { get; }
-      public RelayCommand ResetCommand { get; }
+      public AsyncRelayCommand SaveCommand { get; }
+      public AsyncRelayCommand ResetCommand { get; }
       public AsyncRelayCommand BrowseCommand { get; }
       public AsyncRelayCommand BuildOfflineLeakFilterCommand { get; }
       public RelayCommand CancelOfflineLeakFilterCommand { get; }
@@ -57,6 +59,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private static IAppSettingsStore _store
          => AppServices.Settings ?? throw new InvalidOperationException("No application settings store registered.");
 
+      private static FolderVaults? _folders => AppServices.FolderVaults;
+
       public bool SupportsOfflineLeakFilter { get; } = AppServices.Capabilities.SupportsOfflineLeakFilter;
 
       public bool SupportsFileSystemPaths { get; } = AppServices.Capabilities.SupportsFileSystemPaths;
@@ -67,18 +71,33 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          private set => SetProperty(ref field, value);
       } = Strings.Format(nameof(Strings.Title_AppSettings), AppServices.Info.Title);
 
+      /// <summary>
+      /// Where the vaults are looked up and created: a path, or the address of a folder of the
+      /// user (<see cref="DefaultFolderLabel"/> is then what to show).
+      /// </summary>
       public string DefaultDatabaseDirectory
       {
          get;
          set
          {
-            if (!Directory.Exists(value))
+            // Only a path can be checked here.
+            if (SupportsFileSystemPaths && !Directory.Exists(value))
             {
                value = _store.CreateDefault().DefaultDatabaseDirectory;
             }
 
-            _ = SetProperty(ref field, value);
+            if (SetProperty(ref field, value))
+            {
+               _ = _showFolderAsync(value);
+            }
          }
+      } = string.Empty;
+
+      /// <summary>The path, or the own name of the folder; empty while it is not known, or none was chosen.</summary>
+      public string DefaultFolderLabel
+      {
+         get;
+         private set => SetProperty(ref field, value);
       } = string.Empty;
 
       /// <summary>Seconds of login-screen inactivity before credentials reset; <c>0</c> disables it.</summary>
@@ -196,7 +215,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          RefreshOfflineLeakFilterStatus();
       }
 
-      /// <summary>Writes the edited values to the store, persists them and re-checks the alerts they drive.</summary>
+      /// <summary>
+      /// Writes the edited values to the store, persists them and re-checks the alerts they drive.
+      /// They are used from now on, even when they cannot be written: it then throws what
+      /// <see cref="IAppSettingsStore.Save"/> does.
+      /// </summary>
       public void Save()
       {
          AppSettings settings = _store.Current;
@@ -208,6 +231,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          _persist();
       }
 
+      /// <summary>
+      /// The same with the values of a new installation. On hosts that keep the vaults in a
+      /// folder, there is none: the user has to pick theirs again, and nothing in it changes.
+      /// </summary>
       public void Reset()
       {
          _store.Current = _store.CreateDefault();
@@ -247,7 +274,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         string? directory = await dialogs.PickBrowseFolderAsync(Strings.Title_BrowseDatabaseDirectory, DefaultDatabaseDirectory).ConfigureAwait(true);
+         string? directory;
+         if (_folders is { } folders)
+         {
+            (directory, string problem) = await VaultFolderPrompt.PickAsync(folders).ConfigureAwait(true);
+            if (problem.Length != 0)
+            {
+               await dialogs.ErrorAsync(problem, Strings.Title_Error).ConfigureAwait(true);
+            }
+         }
+         else
+         {
+            directory = await dialogs.PickBrowseFolderAsync(Strings.Title_BrowseDatabaseDirectory, DefaultDatabaseDirectory).ConfigureAwait(true);
+         }
+
          if (directory is not null)
          {
             DefaultDatabaseDirectory = directory;
@@ -420,15 +460,43 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       public void OnClosed()
          => Dispose();
 
-      private void _close(Action action)
+      // The settings stay on screen when they cannot be written, so that the user can try again.
+      private async Task _closeAfterAsync(Action action)
       {
          if (OfflineLeakFilterBusy)
          {
             return;
          }
 
-         action();
+         try
+         {
+            action();
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+         {
+            AppServices.Log.Error($"App settings save failed: {ErrorText.ForLog(ex)}");
+            if (AppServices.Dialogs is { } dialogs)
+            {
+               await dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_AppSettingsSaveFailed), ErrorText.Describe(ex)), Strings.Title_Error).ConfigureAwait(true);
+            }
+
+            return;
+         }
+
          CloseRequested?.Invoke(this, EventArgs.Empty);
+      }
+
+      private async Task _showFolderAsync(string folder)
+      {
+         string label = _folders is { } folders && folder.Length != 0
+            ? await VaultFolderPrompt.GetNameAsync(folders, folder).ConfigureAwait(true)
+            : folder;
+
+         // Unless another one was chosen meanwhile.
+         if (DefaultDatabaseDirectory == folder)
+         {
+            DefaultFolderLabel = label;
+         }
       }
 
       private static void _onUi(Action action)
@@ -533,8 +601,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       private static void _persist()
       {
-         _store.Save();
-         _refreshAlerts();
+         try
+         {
+            _store.Save();
+         }
+         finally
+         {
+            // They apply at once, written or not.
+            _refreshAlerts();
+         }
       }
 
       private static IReadOnlyList<LeakFilterQualityOption> _qualityOptions()

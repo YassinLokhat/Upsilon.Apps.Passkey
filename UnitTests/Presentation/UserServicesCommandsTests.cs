@@ -10,6 +10,7 @@ using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
 {
@@ -612,7 +613,7 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * A failed save reaches the caller, and still ends IsSaving and restores
+       * A failed save is shown to the user, and still ends IsSaving and restores
        * the selection, so that the host shows it again. Here Core fails because
        * the session ends as the save starts: the list is then rebuilt empty.
       */
@@ -632,9 +633,9 @@ namespace UnitTests.Presentation
             }
          };
 
-         Func<Task> save = vm.SaveAsync;
-         _ = await save.Should().ThrowAsync<NullValueException>();
+         await vm.SaveAsync();
 
+         _ = ViewModelTestServices.Dialogs.LastError.Should().Be(Strings.Msg_SessionEndedBeforeSave);
          _ = vm.IsSaving.Should().BeFalse();
          _ = restored.Should().Equal(false);
          _ = vm.Services.Should().BeEmpty();
@@ -747,6 +748,75 @@ namespace UnitTests.Presentation
 
          (string? Service, string? AccountId) selection()
             => (vm.SelectedService?.ServiceName, vm.SelectedService?.SelectedAccount?.Account.ItemId);
+      }
+
+      [TestMethod]
+      [DataRow("replaced")]
+      [DataRow("disk")]
+      [DataRow("full")]
+      /*
+       * A save that fails is told with what the user can do about it: another program put
+       * its own file there, the disk refuses, or the vault is full and a shorter activity
+       * log makes room. The vault stays open with its changes, and can be saved again.
+      */
+      public async Task Case24_Save_WhenItFails_TellsWhatToDo(string cause)
+      {
+         HookSerializationCenter serialization = new();
+         AppServices.Session.EndSession();
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+         string file = UnitTestsHelper.ComputeDatabaseFilePath(TestUsername);
+         _database = Database.Create(
+            UnitTestsHelper.CryptographyCenter,
+            serialization,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            file,
+            TestUsername,
+            UnitTestsHelper.GetRandomStringArray(1));
+         AppServices.Session.StartSession(_database);
+         _ = _database.User!.AddService("Unsaved");
+         DateTime ours = DateTime.MinValue;
+         serialization.Serializing = value =>
+         {
+            if (value is not User)
+            {
+               return;
+            }
+
+            switch (cause)
+            {
+               case "replaced":
+                  ours = File.GetLastWriteTimeUtc(file);
+                  File.SetLastWriteTimeUtc(file, ours.AddMinutes(-5));
+                  break;
+               case "full":
+                  throw new VaultFullException();
+               default:
+                  throw new IOException("disk");
+            }
+         };
+         using UserServicesViewModel vm = new("Test");
+
+         await vm.SaveAsync();
+
+         _ = ViewModelTestServices.Dialogs.LastError.Should().Be(cause switch
+         {
+            "replaced" => Strings.Msg_VaultReplacedExternally,
+            "full" => Strings.Format(nameof(Strings.Msg_SaveFailed), Strings.Error_VaultFull),
+            _ => Strings.Format(nameof(Strings.Msg_SaveFailed), Strings.Error_FileAccess),
+         });
+         _ = vm.IsSaving.Should().BeFalse();
+         _ = _database.User.HasChanged().Should().BeTrue();
+
+         serialization.Serializing = null;
+         if (cause == "replaced")
+         {
+            File.SetLastWriteTimeUtc(file, ours);
+         }
+
+         await vm.SaveAsync();
+         _ = _database.User.HasChanged().Should().BeFalse();
       }
 
       private static void _assertViewModelsFollowTheModel(ServiceViewModel serviceViewModel, IService service)

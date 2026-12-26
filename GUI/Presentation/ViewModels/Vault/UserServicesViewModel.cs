@@ -551,6 +551,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
          _navigation.ItemRequested -= _navigation_ItemRequested;
          _background?.Leaving -= _background_Leaving;
+         FolderNotice?.Dispose();
 
          // Drop UI listeners so EndSession's Windows language/theme Apply cannot
          // refresh a closing vault view (the WPF alerts menu reorder would throw).
@@ -585,6 +586,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       /// <summary>Content of the alerts menu, rebuilt by <see cref="ApplyNotifiedAlerts"/>.</summary>
       public AlertsMenuViewModel AlertsMenu { get; } = new();
+
+      /// <summary>What to know about the folder of the vault; <c>null</c> on hosts with paths.</summary>
+      public FolderNoticeViewModel? FolderNotice { get; } = AppServices.FolderVaults is null ? null : new();
 
       public ICommand CommandFor(AlertGroup group) => group switch
       {
@@ -669,8 +673,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// <summary>
       /// Saves the vault, rebuilds the list, restores the service and account
       /// selection and raises <see cref="SelectionRestored"/>, also when the save
-      /// fails. A password edit in progress is committed first, as a click on Save
-      /// does by taking the focus from the editor.
+      /// fails: the user is then told why. A password edit in progress is committed
+      /// first, as a click on Save does by taking the focus from the editor.
       /// </summary>
       public async Task SaveAsync()
       {
@@ -684,10 +688,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          string? serviceId = SelectedService?.Service.ItemId;
          string? accountId = SelectedService?.SelectedAccount?.Account.ItemId;
 
+         string problem;
          IsSaving = true;
          try
          {
-            await database.SaveAsync().ConfigureAwait(true);
+            problem = await _trySaveAsync(database).ConfigureAwait(true);
          }
          finally
          {
@@ -700,6 +705,32 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             // shortcuts act on the selection.
             _restoreSelection(serviceId, accountId);
          }
+
+         if (problem.Length != 0)
+         {
+            await _dialogs.ErrorAsync(problem, Strings.Title_Error).ConfigureAwait(true);
+         }
+      }
+
+      /// <returns>Why the vault could not be saved, to tell the user; else empty.</returns>
+      private async Task<string> _trySaveAsync(IDatabase database)
+      {
+         try
+         {
+            await database.SaveAsync().ConfigureAwait(true);
+         }
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex))
+         {
+            AppServices.Log.Error($"Vault save failed: {ErrorText.ForLog(ex)}");
+            return SaveFailureText.Describe(database, ex);
+         }
+
+         if (FolderNotice is { } folder)
+         {
+            await folder.WaitForFolderAsync().ConfigureAwait(true);
+         }
+
+         return string.Empty;
       }
 
       private void _restoreSelection(string? serviceId, string? accountId)

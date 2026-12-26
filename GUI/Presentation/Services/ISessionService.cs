@@ -25,7 +25,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// <summary>
       /// Raised on the UI thread after a write-back or a deletion that needs the user's
       /// attention. For a working copy (<see cref="IVaultSource.IsWorkingCopy"/>), after every
-      /// write-back: its message is empty when there is nothing to say.
+      /// one of them: its message is empty when there is nothing to say.
       /// </summary>
       event EventHandler<VaultWriteBackEventArgs>? WriteBackCompleted;
 
@@ -88,7 +88,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       /// <summary>
       /// <see cref="DeleteVault"/>, completing with what became of the durable vault
-      /// once the source finished.
+      /// once the source finished. Throws what <see cref="IDatabase.Delete"/> throws when Core
+      /// cannot delete its file: the session then goes on.
       /// </summary>
       Task<VaultDeleteResult> DeleteVaultAsync();
 
@@ -124,6 +125,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       /// <summary>The source refused.</summary>
       Failed = 2,
+
+      /// <summary>
+      /// The session ended by itself just before (auto-logout): nothing was deleted, and the
+      /// vault was written back as after any session.
+      /// </summary>
+      SessionEnded = 3,
    }
 
    /// <summary>The new name of a vault whose username changed (<see cref="ISessionService.SaveThenRenameAtEndAsync"/>).</summary>
@@ -152,11 +159,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// <param name="Location">Where the vault is after the operation, as a text to show; <c>null</c> when unknown.</param>
    internal sealed record VaultRenameOutcome(bool Renamed, VaultWriteBackResult WriteBack, string? Location);
 
-   internal sealed class VaultWriteBackEventArgs(VaultWriteBackResult result, string message) : EventArgs
+   /// <summary>When a write to the durable vault took place, in the life of its session.</summary>
+   internal enum VaultWriteBackStage
+   {
+      /// <summary>The vault is open: a later write can still succeed.</summary>
+      Open = 0,
+
+      /// <summary>The last write of the session.</summary>
+      Last = 1,
+
+      /// <summary>The vault was to be deleted.</summary>
+      Deletion = 2,
+   }
+
+   internal sealed class VaultWriteBackEventArgs(VaultWriteBackResult result, string message, VaultWriteBackStage stage) : EventArgs
    {
       public VaultWriteBackResult Result { get; } = result;
 
       /// <summary>Localized, path-free status text. Empty when there is nothing to say.</summary>
       public string Message { get; } = message;
+
+      public VaultWriteBackStage Stage { get; } = stage;
    }
 }

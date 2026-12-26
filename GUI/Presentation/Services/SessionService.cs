@@ -73,30 +73,46 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public Task<VaultDeleteResult> DeleteVaultAsync()
       {
-         IDatabase database;
-         TaskCompletionSource<VaultDeleteResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-         TrackedVault? tracked;
+         IDatabase? database;
+         VaultDeletion deletion = new();
+         TrackedVault? tracked = null;
          lock (_gate)
          {
-            database = _database ?? throw new InvalidOperationException("No active session.");
-            if (_tracked.TryGetValue(database, out tracked))
+            database = _database;
+            if (database is not null && _tracked.TryGetValue(database, out tracked))
             {
-               tracked.Deletion = done;
+               tracked.Deletion = deletion;
             }
          }
 
+         // An auto-logout came first. Core may be the only one to know yet: see below.
+         if (database is null)
+         {
+            return Task.FromResult(VaultDeleteResult.SessionEnded);
+         }
+
+         bool isDeleted = false;
          try
          {
             database.Delete();
+            isDeleted = true;
          }
-         catch
+         catch (NullValueException)
          {
-            lock (_gate)
+            // The vault is closed, and its session ends as usual.
+            return Task.FromResult(VaultDeleteResult.SessionEnded);
+         }
+         finally
+         {
+            if (!isDeleted)
             {
-               tracked?.Deletion = null;
+               lock (_gate)
+               {
+                  tracked?.Deletion = null;
+               }
             }
 
-            throw;
+            deletion.SetDeletedByCore(isDeleted);
          }
 
          EndSession(closeDatabase: false);
@@ -104,10 +120,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          if (tracked is null)
          {
             // Untracked vaults are the real file: Core's delete is the whole job.
-            done.SetResult(VaultDeleteResult.Deleted);
+            deletion.SetResult(VaultDeleteResult.Deleted);
          }
 
-         return done.Task;
+         return deletion.Result;
       }
 
       public async Task SaveThenRenameAtEndAsync(IDatabase database, VaultRename rename)
@@ -315,7 +331,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       {
          try
          {
-            database.Close();
+            database.CloseQuietly();
          }
          finally
          {
@@ -348,7 +364,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private void _releaseSource(IDatabase database)
       {
          TrackedVault? tracked;
-         TaskCompletionSource<VaultDeleteResult>? deletion;
+         VaultDeletion? deletion;
          VaultRename? rename;
          Turn turn;
          lock (_gate)
@@ -365,10 +381,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
          database.DatabaseClosed -= _onDatabaseClosed;
          database.DatabaseSaved -= _onDatabaseSaved;
-         _ = turn.RunAsync(deletion is null
-            ? () => _writeBackThenDisposeAsync(tracked.Source, rename)
-            : () => _deleteThenDisposeAsync(tracked.Source, deletion));
+         _ = turn.RunAsync(() => _endAsync(tracked.Source, deletion, rename));
       }
+
+      // An auto-logout can close the vault right before Core deletes it: this session then ends
+      // like any other. ExecuteSynchronously, as an await would leave the UI thread here: a host
+      // with paths goes on inline.
+      private Task _endAsync(IVaultSource source, VaultDeletion? deletion, VaultRename? rename)
+         => deletion is null
+            ? _writeBackThenDisposeAsync(source, rename)
+            : deletion.CoreIsOver.ContinueWith(
+               _ => deletion.IsDeletedByCore ? _deleteThenDisposeAsync(source, deletion) : _writeBackThenDisposeAsync(source, rename),
+               CancellationToken.None,
+               TaskContinuationOptions.ExecuteSynchronously,
+               TaskScheduler.Default).Unwrap();
 
       /// <summary>
       /// One source operation at a time, in request order: a new session or a
@@ -421,7 +447,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             // Writing back the older file would claim the latest edits are saved.
             AppServices.Log.Warn($"Flushing pending changes failed: {ErrorText.ForLog(ex)}");
             failure = ex;
-            message = Strings.Format(nameof(Strings.Login_LocalSaveFailed), ErrorText.Describe(ex));
+            message = Strings.Format(nameof(Strings.Login_LocalSaveFailed), SaveFailureText.DescribeReason(ex));
          }
 
          if (failure is null)
@@ -435,7 +461,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             return null;
          }
 
-         _report(source, result, message ?? WriteBackText.Describe(result, source.ConflictLabel, failure));
+         _report(source, VaultWriteBackStage.Open, result, message ?? WriteBackText.Describe(result, source.ConflictLabel, failure));
          return result;
       }
 
@@ -480,7 +506,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             // whoever waits for its new name gets an answer.
             string location = source.Location;
             await _disposeAsync(source).ConfigureAwait(false);
-            _report(source, result, WriteBackText.Describe(result, source.ConflictLabel, failure));
+            _report(source, VaultWriteBackStage.Last, result, WriteBackText.Describe(result, source.ConflictLabel, failure));
             rename?.SetOutcome(new VaultRenameOutcome(renamed, result, location));
          }
       }
@@ -498,7 +524,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
-      private async Task _deleteThenDisposeAsync(IVaultSource source, TaskCompletionSource<VaultDeleteResult> done)
+      private async Task _deleteThenDisposeAsync(IVaultSource source, VaultDeletion deletion)
       {
          VaultDeleteResult result = VaultDeleteResult.Failed;
          try
@@ -515,18 +541,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          {
             // As at the end of any session: whoever waits gets an answer.
             await _disposeAsync(source).ConfigureAwait(false);
-            if (result != VaultDeleteResult.Deleted)
-            {
-               UiThread.Post(() => WriteBackCompleted?.Invoke(
-                  this,
-                  new VaultWriteBackEventArgs(
-                     VaultWriteBackResult.Failed,
-                     result == VaultDeleteResult.ChangedElsewhere ? Strings.Login_VaultDeleteRefused : Strings.Msg_VaultDeleteFailed)));
-            }
-
-            done.SetResult(result);
+            _report(
+               source,
+               VaultWriteBackStage.Deletion,
+               result == VaultDeleteResult.Deleted ? VaultWriteBackResult.Skipped : VaultWriteBackResult.Failed,
+               _describeDeletion(result, source.ConflictLabel));
+            deletion.SetResult(result);
          }
       }
+
+      private static string _describeDeletion(VaultDeleteResult result, string? conflictLabel) => result switch
+      {
+         VaultDeleteResult.Deleted => string.Empty,
+         VaultDeleteResult.ChangedElsewhere when conflictLabel is not null => WriteBackText.Join(
+            Strings.Login_VaultDeleteRefused,
+            Strings.Format(nameof(Strings.Login_OpenVersionKept), conflictLabel)),
+         VaultDeleteResult.ChangedElsewhere => Strings.Login_VaultDeleteRefused,
+         _ => Strings.Msg_VaultDeleteFailed,
+      };
 
       private static async Task<(VaultWriteBackResult Result, Exception? Failure)> _tryWriteBackAsync(IVaultSource source)
       {
@@ -565,7 +597,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             or CorruptedSourceException
             or OutOfMemoryException;
 
-      private void _report(IVaultSource source, VaultWriteBackResult result, string message)
+      private void _report(IVaultSource source, VaultWriteBackStage stage, VaultWriteBackResult result, string message)
       {
          if (!source.IsWorkingCopy
             && result is not (VaultWriteBackResult.Conflict or VaultWriteBackResult.Failed or VaultWriteBackResult.SourceDamaged))
@@ -573,7 +605,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             return;
          }
 
-         UiThread.Post(() => WriteBackCompleted?.Invoke(this, new VaultWriteBackEventArgs(result, message)));
+         // The message of a failure is forgotten once a later write succeeds, and that one tells
+         // the other version. So does the next opening, or the next start.
+         string text = result == VaultWriteBackResult.Failed && stage != VaultWriteBackStage.Deletion
+            ? message
+            : WriteBackText.Join(message, WriteBackText.DescribeOther(source.TakeOtherLabel()));
+         UiThread.Post(() => WriteBackCompleted?.Invoke(this, new VaultWriteBackEventArgs(result, text, stage)));
       }
 
       private HostSecurityIssue _evaluateHostPosture()
@@ -606,9 +643,35 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          public IVaultSource Source { get; } = source;
 
          /// <summary>Set while the vault is being deleted: nothing is written back any more.</summary>
-         public TaskCompletionSource<VaultDeleteResult>? Deletion { get; set; }
+         public VaultDeletion? Deletion { get; set; }
 
          public VaultRename? Rename { get; set; }
+      }
+
+      /// <summary>
+      /// A deletion the user asked for: Core's file goes first, then the durable vault, in its
+      /// turn. The vault closes before Core's own part is over, so that turn waits for it.
+      /// </summary>
+      private sealed class VaultDeletion
+      {
+         // Not RunContinuationsAsynchronously: the turn goes on inline.
+         private readonly TaskCompletionSource _coreIsOver = new();
+         private readonly TaskCompletionSource<VaultDeleteResult> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+         public Task CoreIsOver => _coreIsOver.Task;
+
+         /// <summary>Known once <see cref="CoreIsOver"/> completed.</summary>
+         public bool IsDeletedByCore { get; private set; }
+
+         public Task<VaultDeleteResult> Result => _result.Task;
+
+         public void SetDeletedByCore(bool isDeleted)
+         {
+            IsDeletedByCore = isDeleted;
+            _coreIsOver.SetResult();
+         }
+
+         public void SetResult(VaultDeleteResult result) => _result.SetResult(result);
       }
 
       /// <summary>A place in the queue of source operations.</summary>

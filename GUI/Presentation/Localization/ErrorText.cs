@@ -18,6 +18,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
             VaultFolderException { Issue: VaultFolderIssue.AccessLost } => Strings.Error_FolderAccessLost,
             VaultFolderException { Issue: VaultFolderIssue.NotFound } => Strings.Error_VaultNotInFolder,
             VaultFolderException => Strings.Error_FolderUnreachable,
+            VaultFullException => Strings.Error_VaultFull,
+            ExternalVaultReplacedException => Strings.Error_VaultReplaced,
             UnauthorizedAccessException => Strings.Error_AccessDenied,
             CorruptedSourceException or NullValueException => Strings.Error_InvalidVault,
             IOException => Strings.Error_FileAccess,

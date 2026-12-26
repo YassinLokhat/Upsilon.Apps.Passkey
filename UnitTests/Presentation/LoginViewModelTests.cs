@@ -824,7 +824,7 @@ namespace UnitTests.Presentation
          viewModel.Reset();
          _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
 
-         _ = viewModel.StatusMessage.Should().BeEmpty("nothing went wrong");
+         _ = SpinWait.SpinUntil(() => viewModel.StatusMessage.Length == 0, TimeSpan.FromSeconds(30)).Should().BeTrue("nothing went wrong");
          _ = VaultFingerprint.TryRead(host.Folders.Peek(FolderHost.Vault)!)!.Edits.Should().NotBe(VaultFingerprint.TryRead(before)!.Edits);
          _ = host.Folders.NamesIn().Should().Equal(FolderHost.Vault);
          _ = host.PrivateCopies.Should().BeEmpty();
@@ -972,8 +972,8 @@ namespace UnitTests.Presentation
          host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
          await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Put(FolderHost.Vault, vault);
+         using LoginViewModel viewModel = await _newLoginAsync();
          host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
-         using LoginViewModel viewModel = new();
 
          await _openFromFolderAsync(viewModel, host);
 
@@ -1019,7 +1019,7 @@ namespace UnitTests.Presentation
 
          string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
          File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
-         using LoginViewModel viewModel = new();
+         using LoginViewModel viewModel = await _newLoginAsync();
          if (failsFirst)
          {
             host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
@@ -1072,8 +1072,9 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * What the start of the app could not send is told by the login, which keeps it through
-       * its resets until the user goes on. Another login does not tell it again.
+       * What the start of the app could not send is listed by the login, not told in its
+       * status, which the next message replaces. The system can create the login's view
+       * again: the new one lists it too.
        */
       public async Task Case30_FolderHost_UnsentAtTheStart_IsTold()
       {
@@ -1081,23 +1082,25 @@ namespace UnitTests.Presentation
          await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Revoked = true;
          host.Vaults.SendUnsentAtStart();
-         Task<UnsentReport> report = host.Vaults.StartReport!;
-         _ = await report;
+         _ = await host.Vaults.StartReport!;
          using LoginViewModel viewModel = new();
 
          string expected = Strings.Format(nameof(Strings.Login_Unsent), InMemoryVaultFolders.FolderName, Strings.Error_FolderAccessLost);
-         _ = viewModel.StatusMessage.Should().Be(expected);
+         _ = viewModel.Unsent!.Items.Should().ContainSingle().Which.Text.Should().Be(expected);
+         _ = viewModel.StatusMessage.Should().BeEmpty();
          viewModel.Reset();
-         _ = viewModel.StatusMessage.Should().Be(expected);
+         _ = viewModel.Unsent.HasItems.Should().BeTrue();
          _ = host.Vaults.StartReport.Should().BeNull();
 
          using LoginViewModel next = new();
-         _ = next.StatusMessage.Should().BeEmpty();
+         _ = SpinWait.SpinUntil(() => next.Unsent!.HasItems, TimeSpan.FromSeconds(30)).Should().BeTrue();
+         _ = next.Unsent!.Items.Single().Text.Should().Be(expected);
       }
 
       [TestMethod]
       /*
-       * A login that closes before the folder answered leaves the news to the next one.
+       * A login that closes before the folder answered leaves the news to the next one, which
+       * tells them once.
        */
       public async Task Case31_FolderHost_UnsentReport_WaitsForALoginThatIsThere()
       {
@@ -1115,7 +1118,11 @@ namespace UnitTests.Presentation
 
          using LoginViewModel viewModel = new();
 
-         _ = viewModel.StatusMessage.Should().Be(Strings.Login_WriteBackRestored);
+         _ = viewModel.Unsent!.News.Should().Be(Strings.Login_WriteBackRestored);
+         _ = viewModel.StatusMessage.Should().BeEmpty();
+
+         using LoginViewModel next = await _newLoginAsync();
+         _ = next.Unsent!.HasNews.Should().BeFalse();
       }
 
       [TestMethod]
@@ -1207,6 +1214,14 @@ namespace UnitTests.Presentation
          AppServices.VaultSources = host.Vaults;
          UnitTestsHelper.ClearTestEnvironment(testName);
          return host;
+      }
+
+      /// <summary>A login that is done with its first questions to the folder.</summary>
+      private static async Task<LoginViewModel> _newLoginAsync()
+      {
+         LoginViewModel viewModel = new();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+         return viewModel;
       }
 
       private static Task _openFromFolderAsync(LoginViewModel viewModel, FolderHost host, [CallerMemberName] string testName = "")

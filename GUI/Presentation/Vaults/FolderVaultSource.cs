@@ -35,6 +35,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private bool _isSuperseded;
       private bool _isReleased;
 
+      // Someone else's version that became a conflict copy: the last one seen, and the one to tell.
+      private string? _knownOther;
+      private string? _untoldOther;
+
       /// <summary>Reads nothing: the folder is not asked before the checkout.</summary>
       /// <param name="isNew">Core creates the vault: the folder must not have one of that name yet.</param>
       public FolderVaultSource(FolderVaults vaults, string folder, string fileName, bool isNew)
@@ -55,6 +59,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       public bool IsWorkingCopy => true;
 
       public string? ConflictLabel { get; private set; }
+
+      public string? TakeOtherLabel()
+      {
+         string? label = _untoldOther;
+         _untoldOther = null;
+         return label;
+      }
 
       public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
          => Task.Run(_checkOut, cancellationToken);
@@ -126,7 +137,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          foreach (WorkingCopy copy in _vaults.GetClosedCopies().Where(copy => FolderVaults.IsOf(copy, _folder, _fileName)))
          {
             bool hasEdits = copy.HasEdits();
-            (VaultWriteBackResult sent, string? conflict) = _vaults.SendClosed(copy);
+            (VaultWriteBackResult sent, string? conflict, string? other) = _vaults.SendClosed(copy);
+            _untoldOther = other ?? _untoldOther;
 
             // The conflict copy can be the very vault that is being opened.
             if (conflict is not null && !FolderNames.AreSame(copy.Record!.FileName, _fileName))
@@ -184,6 +196,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             _failure = ex;
             throw;
          }
+         finally
+         {
+            _noteOther(copy);
+         }
 
          // From the record, not from the result: the conflict copy may be the work of an
          // earlier call that failed at its last step, and the user has not been told.
@@ -198,6 +214,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          return isNews && conflict is null
             ? VaultWriteBackResult.SourceChanged
             : FolderVaults.ToWriteBack(sent, conflict);
+      }
+
+      private void _noteOther(WorkingCopy copy)
+      {
+         string? other = FolderVaults.OtherLabelOf(copy);
+         if (other != _knownOther)
+         {
+            _knownOther = other;
+            _untoldOther = other;
+         }
       }
 
       // Core did open the vault, so the login told what was lost. When it does not, the user
@@ -218,17 +244,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          WorkingCopy copy = _checkedOut;
          if (copy.ReadVault() is not null)
          {
-            // Core deletes this file first. It did not: the session ended just before, by
-            // itself, and its last state goes to the folder as after any session.
-            _ = _writeBack();
-            return false;
+            throw new InvalidOperationException("The working copy goes first: it may hold what the folder lacks.");
          }
 
+         ConflictLabel = null;
          try
          {
             // What was being sent goes too.
             if (!_settle(copy))
             {
+               ConflictLabel = FolderNames.ConflictLabel(copy.Record!.FileName);
                return false;
             }
 
@@ -266,7 +291,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       // ours became a conflict copy: that is not the file the user means.
       private bool _settle(WorkingCopy copy)
       {
-         _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         try
+         {
+            _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         }
+         finally
+         {
+            _noteOther(copy);
+         }
+
          return FolderNames.AreSame(copy.Record!.FileName, _knownFile);
       }
 

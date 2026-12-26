@@ -113,7 +113,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <returns>
       /// What the user must know of it: <see cref="SendResult.Restored"/> when someone had
       /// removed the vault, <see cref="SendResult.Damaged"/> when a damaged file took its name.
-      /// Else <see cref="SendResult.Nothing"/>: the name of the file tells a conflict copy.
+      /// Else <see cref="SendResult.Nothing"/>: the record tells a conflict copy, of this
+      /// version (<see cref="VaultRecord.FileName"/>) or of another (<see cref="VaultRecord.SetAside"/>).
       /// </returns>
       public SendResult Settle(WorkingCopy copy, bool hasPrivateCopy)
       {
@@ -126,6 +127,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          string folder = record.Folder;
          IReadOnlyList<string> names = _folders.List(folder);
+         if (record.SetAside is { } setAside && Find(names, setAside) is null)
+         {
+            // The app was stopped before that version got its new name. Or its user dealt with it.
+            record = record with { SetAside = null };
+            copy.Save(record);
+         }
+
          FolderFile? target = _look(folder, names, sending.Target, sending.Proof);
          FolderFile? previous = _look(folder, names, sending.Previous, sending.Proof);
          FolderFile? part = _look(folder, names, sending.Part, sending.Proof);
@@ -140,7 +148,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             {
                if (part is not null)
                {
-                  _clearPart(record, part, sending.New);
+                  _clearPart(copy, part, sending.New);
                }
 
                _take(folder, target.Name, sending.Part);
@@ -179,14 +187,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             {
                if (part is not null)
                {
-                  _clearPart(record, part, sending.New);
+                  _clearPart(copy, part, sending.New);
                }
 
                sending = new VaultSending(previous.Vault!, name, previous.Name, previous.Vault!.LastLine);
                (part, previous) = (previous, null);
             }
 
-            copy.Save(record with { Sending = sending });
+            copy.Save(copy.Record! with { Sending = sending });
             news = target.Vault is null ? SendResult.Damaged : news;
             target = null;
          }
@@ -201,7 +209,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             && !_hasAllOf(target, sending.New))
          {
             sending = sending with { Target = _conflictName(folder, record.FileName) };
-            copy.Save(record with { Sending = sending });
+            copy.Save(copy.Record! with { Sending = sending });
             news = target.Vault is null ? SendResult.Damaged : news;
             target = null;
          }
@@ -248,15 +256,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                _lookAgain(folder, target!);
             }
 
-            _clearPart(record, part, sending.New);
+            _clearPart(copy, part, sending.New);
          }
 
          if (previous is not null)
          {
             bool isReplaced = isThere && previous.Content == sending.Replaced;
             bool hasSameData = previous.Vault is not null && previous.Edits == target?.Edits;
-            _clearPrevious(record, previous, isReplaced || hasSameData ? target : null);
+            _clearPrevious(copy, previous, isReplaced || hasSameData ? target : null);
          }
+
+         // With the version that was set aside on the way, if any.
+         record = copy.Record!;
 
          // With no change in it, the write may not have begun: the version it replaces has the
          // same data.
@@ -611,31 +622,42 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       // An interrupted write is deleted: the folder or the private copy has all of it. Another
       // vault under that name is someone's.
-      private void _clearPart(VaultRecord record, FolderFile part, VaultFingerprint version)
+      private void _clearPart(WorkingCopy copy, FolderFile part, VaultFingerprint version)
       {
          if (part.Vault is not null && part.Content != version.Content)
          {
-            _take(record.Folder, part.Name, _conflictName(record.Folder, record.FileName));
+            _setAside(copy, part.Name);
          }
          else
          {
-            _ = TryDelete(record.Folder, part.Name);
+            _ = TryDelete(copy.Record!.Folder, part.Name);
          }
       }
 
       // The version set aside goes once the folder holds all of it elsewhere, and unless
       // someone changed it since it was looked at.
-      private void _clearPrevious(VaultRecord record, FolderFile previous, FolderFile? newer)
+      private void _clearPrevious(WorkingCopy copy, FolderFile previous, FolderFile? newer)
       {
-         if (newer is not null && Holds(record.Folder, previous.Name, previous.Content))
+         string folder = copy.Record!.Folder;
+         if (newer is not null && Holds(folder, previous.Name, previous.Content))
          {
-            _lookAgain(record.Folder, newer);
-            _ = TryDelete(record.Folder, previous.Name);
+            _lookAgain(folder, newer);
+            _ = TryDelete(folder, previous.Name);
          }
          else
          {
-            _take(record.Folder, previous.Name, _conflictName(record.Folder, record.FileName));
+            _setAside(copy, previous.Name);
          }
+      }
+
+      // Someone else's version, which nothing replaces, becomes a conflict copy. Noted first,
+      // as any write is: the name of this vault does not change, so nothing else would tell it.
+      private void _setAside(WorkingCopy copy, string name)
+      {
+         VaultRecord record = copy.Record!;
+         string conflict = _conflictName(record.Folder, record.FileName);
+         copy.Save(record with { SetAside = conflict });
+         _take(record.Folder, name, conflict);
       }
 
       // Right before a complete version is deleted because this file has all of it: someone may

@@ -619,6 +619,12 @@ Continuer ?</value>
     <value>Échec de l''export.
 Plus de détails dans les activités.</value>
   </data>
+  <data name="Msg_PickedFileFailed" xml:space="preserve">
+    <value>Le fichier choisi n'a pas pu être utilisé : {0}</value>
+  </data>
+  <data name="Msg_ExportLeftInClear" xml:space="preserve">
+    <value>L'export n'est pas allé au bout et le fichier incomplet n'a pas pu être supprimé. Il peut contenir des mots de passe en clair : supprimez-le.</value>
+  </data>
   <data name="Msg_ImportData" xml:space="preserve">
     <value>Importer les données</value>
   </data>
@@ -1363,6 +1369,9 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_EnterVaultUsername" xml:space="preserve">
     <value>Saisissez le nom d'utilisateur de ce coffre.</value>
   </data>
+  <data name="Login_ChooseFolder" xml:space="preserve">
+    <value>Choisissez le dossier où se trouvent vos coffres.</value>
+  </data>
   <data name="Login_HostNotConfigured" xml:space="preserve">
     <value>Les chemins de l'hôte ne sont pas configurés.</value>
   </data>
@@ -1414,8 +1423,11 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Vos dernières modifications ne sont pas encore enregistrées, même sur cet appareil : {0}</value>
   </data>
-  <data name="Login_LockFailed" xml:space="preserve">
-    <value>Votre coffre a été verrouillé, mais ses dernières modifications ne sont peut-être pas enregistrées : {0}</value>
+  <data name="Login_ClipboardNotCleared" xml:space="preserve">
+    <value>Votre coffre a été verrouillé, mais un mot de passe copié est peut-être encore dans le presse-papiers : {0}</value>
+  </data>
+  <data name="Login_CloseFailed" xml:space="preserve">
+    <value>Votre coffre a été fermé, mais ses dernières modifications ne sont peut-être pas enregistrées : {0}</value>
   </data>
   <data name="Login_Unsent" xml:space="preserve">
     <value>Les dernières modifications d&apos;un coffre ne sont pas encore dans le dossier « {0} » : {1}. Elles sont conservées sur cet appareil ; ne désinstallez pas l&apos;application avant qu&apos;elles y soient.</value>
@@ -1435,6 +1447,15 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_WriteBackFailedWithReason" xml:space="preserve">
     <value>Vos modifications sont enregistrées sur cet appareil mais pas encore dans votre dossier : {0}</value>
   </data>
+  <data name="Login_WritingToFolder" xml:space="preserve">
+    <value>Écriture du coffre dans votre dossier…</value>
+  </data>
+  <data name="Login_OtherVersionKept" xml:space="preserve">
+    <value>Une autre version de votre coffre, modifiée ailleurs, a été mise dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
+  <data name="Login_OpenVersionKept" xml:space="preserve">
+    <value>La version que vous aviez ouverte est dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
   <data name="Title_SessionClosed" xml:space="preserve">
     <value>Session fermée</value>
   </data>
@@ -1449,6 +1470,12 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   </data>
   <data name="Error_FileAccess" xml:space="preserve">
     <value>le fichier n&apos;a pas pu être lu ou écrit</value>
+  </data>
+  <data name="Error_VaultFull" xml:space="preserve">
+    <value>le coffre est plein ; dans ses paramètres, limitez l'historique d'activité à un plus petit nombre de mois, puis enregistrez</value>
+  </data>
+  <data name="Error_VaultReplaced" xml:space="preserve">
+    <value>un autre programme a modifié ou remplacé le fichier du coffre pendant qu'il était ouvert</value>
   </data>
   <data name="Error_AccessDenied" xml:space="preserve">
     <value>l&apos;accès a été refusé</value>
@@ -1513,14 +1540,65 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Msg_VaultRenameKept" xml:space="preserve">
     <value>Votre coffre a été enregistré, mais son fichier n&apos;a pas pu être renommé et garde son ancien nom :{0}{1}{0}Utilisez Ouvrir un coffre pour le sélectionner.</value>
   </data>
+  <data name="Msg_VaultRenameConflict" xml:space="preserve">
+    <value>Votre coffre a été enregistré dans un autre fichier, car celui de votre dossier a été modifié ailleurs ou endommagé entre-temps :{0}{1}{0}Utilisez Ouvrir un coffre pour le sélectionner.</value>
+  </data>
   <data name="Msg_VaultDeleteFailed" xml:space="preserve">
     <value>Le fichier du coffre n&apos;a pas pu être supprimé. Il est toujours dans son dossier.</value>
+  </data>
+  <data name="Msg_SessionEndedBeforeDelete" xml:space="preserve">
+    <value>La session s'est terminée avant la suppression du coffre. Il est toujours là : rouvrez-le pour le supprimer.</value>
   </data>
   <data name="Msg_VaultTargetExists" xml:space="preserve">
     <value>Un fichier de coffre nommé {0} existe déjà dans ce dossier. Rien n&apos;a été modifié.</value>
   </data>
+  <data name="Msg_FolderRefused" xml:space="preserve">
+    <value>Ce dossier ne peut pas contenir de coffre : {0}</value>
+  </data>
+  <data name="Msg_FolderNotKept" xml:space="preserve">
+    <value>Ce dossier est utilisé pour l'instant, mais l'application ne le retiendra pas : {0}</value>
+  </data>
+  <data name="Msg_NoVaultInFolder" xml:space="preserve">
+    <value>Il n'y a aucun coffre dans ce dossier.</value>
+  </data>
+  <data name="Msg_FolderNotListed" xml:space="preserve">
+    <value>Les coffres de ce dossier n'ont pas pu être listés : {0}</value>
+  </data>
+  <data name="Msg_VaultAdded" xml:space="preserve">
+    <value>Le coffre a été copié dans votre dossier. Vous utilisez désormais cette copie ; le fichier d'origine n'est pas mis à jour.</value>
+  </data>
+  <data name="Msg_NotAVault" xml:space="preserve">
+    <value>Ce fichier n'est pas un coffre complet.</value>
+  </data>
+  <data name="Folder_StillWriting" xml:space="preserve">
+    <value>Vos modifications sont enregistrées sur cet appareil. Votre dossier est lent à répondre : elles n'y sont pas encore.</value>
+  </data>
+  <data name="Label_VaultFolder" xml:space="preserve">
+    <value>Dossier des coffres : {0}</value>
+  </data>
+  <data name="Button_ChooseFolder" xml:space="preserve">
+    <value>Choisir un dossier…</value>
+  </data>
+  <data name="Button_OtherFolder" xml:space="preserve">
+    <value>Autre dossier…</value>
+  </data>
+  <data name="Button_AddVaultFile" xml:space="preserve">
+    <value>Ajouter un fichier de coffre…</value>
+  </data>
+  <data name="Button_Retry" xml:space="preserve">
+    <value>Réessayer</value>
+  </data>
   <data name="Msg_UserSaveFailed" xml:space="preserve">
     <value>Le coffre n&apos;a pas pu être enregistré ; vos réglages précédents ont été rétablis.{0}{1}</value>
+  </data>
+  <data name="Msg_SaveFailed" xml:space="preserve">
+    <value>Le coffre n'a pas pu être enregistré : {0}</value>
+  </data>
+  <data name="Msg_SessionEndedBeforeSave" xml:space="preserve">
+    <value>La session s'est terminée avant l'enregistrement. Rouvrez le coffre et vérifiez vos modifications.</value>
+  </data>
+  <data name="Msg_AppSettingsSaveFailed" xml:space="preserve">
+    <value>Les paramètres de l'application n'ont pas pu être enregistrés : {0}</value>
   </data>
   <data name="Msg_VaultCreateFailed" xml:space="preserve">
     <value>Le coffre n&apos;a pas pu être créé.{0}{1}</value>

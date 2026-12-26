@@ -5,6 +5,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Alerts;
@@ -102,6 +103,44 @@ namespace UnitTests.Presentation
 
          _ = vm.IsActive.Should().BeTrue();
          _ = ViewModelTestServices.Clipboard.LastText.Should().Be(GENERATED, "the password shown on opening is copied on first activation");
+      }
+
+      [TestMethod]
+      public async Task VaultPicker_Pick_SetsTheResult_AndAsksToCloseOnce()
+      {
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("old"));
+         VaultPickerViewModel vm = new(host.Vaults, InMemoryVaultFolders.Folder);
+         await vm.LoadAsync();
+         List<PickedVault?> resultsAtClose = [];
+         vm.CloseRequested += (s, e) => resultsAtClose.Add(vm.Result);
+
+         vm.PickCommand.Execute(FolderHost.Vault);
+         vm.PickCommand.Execute(FolderHost.Vault);
+         vm.OnClosed();
+         vm.OnClosed();
+
+         PickedVault picked = new(host.Vaults.Locate(InMemoryVaultFolders.Folder, FolderHost.Vault), FolderHost.Vault);
+         _ = resultsAtClose.Should().Equal(picked);
+         _ = vm.Result.Should().Be(picked, "the host reads the result after the view closed");
+      }
+
+      [TestMethod]
+      public async Task VaultPicker_ClosedByTheUser_PicksNothing_AndNeverAsksToClose()
+      {
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         host.Folders.Put(FolderHost.Vault, TestVault.Build("old"));
+         VaultPickerViewModel vm = new(host.Vaults, InMemoryVaultFolders.Folder);
+         int closes = 0;
+         vm.CloseRequested += (s, e) => closes++;
+
+         // The folder can answer once the view is gone.
+         host.Folders.Once("List", vm.OnClosed);
+         await vm.LoadAsync();
+         vm.PickCommand.Execute(FolderHost.Vault);
+
+         _ = closes.Should().Be(0);
+         _ = vm.Result.Should().BeNull();
       }
 
       [TestMethod]

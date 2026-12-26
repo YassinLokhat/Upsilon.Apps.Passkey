@@ -31,9 +31,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       /// <summary>
       /// End of the name of the last conflict copy this source made, which is what the
-      /// user can recognize it by; <c>null</c> when it made none.
+      /// user can recognize it by; <c>null</c> when it made none. After
+      /// <see cref="DeleteAsync"/>, only one made by it, which holds the version that was open.
       /// </summary>
       string? ConflictLabel { get; }
+
+      /// <summary>
+      /// End of the name of the conflict copy that holds someone else's version, changed while
+      /// this source was writing the vault. Once per copy, for whoever tells the user:
+      /// <c>null</c> when there is nothing new.
+      /// </summary>
+      string? TakeOtherLabel();
 
       /// <summary>
       /// Check out the working copy from the durable source. A working copy left by an
@@ -52,7 +60,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default);
 
       /// <summary>
-      /// Deletes the durable vault after Core deleted the working copy. Refuses
+      /// Deletes the durable vault. Only once Core deleted the working copy. Refuses
       /// (returns <c>false</c>) when the source changed since checkout.
       /// </summary>
       Task<bool> DeleteAsync(CancellationToken cancellationToken = default);

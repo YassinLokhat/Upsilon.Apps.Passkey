@@ -18,7 +18,11 @@ That is the **login idle timeout** (`LoginIdleTimeoutSeconds` in `config.json`, 
 
 ## Can I sync the vault with Dropbox / OneDrive / git?
 
-The app does not sync. You can copy the `.pku` as a backup. Two machines must not write it at the same time: during a session the handle is held with `FileShare.Read | FileShare.Delete` plus a sibling `.pku.lock` (readers allowed; writers denied; `Delete` enables atomic replace). Conflict copies (`file (1).pku`) are not merged. This is not a multi-master database.
+The app does not sync. You can copy the `.pku` as a backup. Two machines must not write it at the same time: during a session the handle is held with `FileShare.Read | FileShare.Delete` plus a sibling `.pku.lock` (readers allowed; writers denied; `Delete` enables atomic replace). Conflict copies (`file (1).pku`) are not merged. This is not a multi-master database. When a sync client replaces the file of an open vault, the app does not write over it, does not delete it, and tells you: close the vault and open it again.
+
+## The app says that my vault is full. What can I do?
+
+A save stops at 64 MiB, so that the vault can still be opened. The activity log is what fills one. In **User settings**, lower **Limit activity history to the previous … months**, then save: the log is shortened in the same write. Until then your changes stay in the open vault, and closing it can lose them; the login says so when it did. See [[Vault Format]].
 
 ## Is the CSV export really CSV?
 

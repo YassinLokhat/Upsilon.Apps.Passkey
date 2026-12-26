@@ -306,12 +306,15 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The vault is locked even when its end fails, and the login says that changes may be
-       * lost: after the reset that follows the end of a session too, until the next username.
+       * The vault is locked even when the clipboard cannot be cleared, and the login says that
+       * a copied password may still be in it: after the reset that follows the end of a session
+       * too, until the next username.
        */
-      public async Task Case13_LockThatFails_IsToldUntilTheNextUsername()
+      public async Task Case13_ClipboardThatCannotBeCleared_IsToldUntilTheNextUsername()
       {
          using LoginViewModel viewModel = new();
+         List<string> errors = [];
+         viewModel.ErrorReported += (_, e) => errors.Add(e.Message);
          _ = _startSession();
          ViewModelTestServices.Clipboard.Clearing = static () => throw new IOException("held");
 
@@ -319,8 +322,9 @@ namespace UnitTests.Presentation
          ViewModelTestServices.Clipboard.Clearing = null;
 
          _ = _isLocked.Should().BeTrue();
-         string told = viewModel.StatusMessage;
-         _ = told.Should().StartWith(Strings.Login_LockFailed.Split('{')[0]);
+         string told = Strings.Format(nameof(Strings.Login_ClipboardNotCleared), Strings.Error_FileAccess);
+         _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().Equal(told);
          viewModel.Reset();
          _ = viewModel.StatusMessage.Should().Be(told);
 
@@ -372,6 +376,45 @@ namespace UnitTests.Presentation
          _ = _isLocked.Should().BeFalse();
          _ = host.Folders.Peek(FolderHost.Vault).Should().NotEqual(before);
          viewModel.Reset();
+      }
+
+      [TestMethod]
+      /*
+       * The vault is locked on the way back, but its last changes cannot be written: here,
+       * another program replaced its file meanwhile. The login says that they may be lost. A
+       * clipboard that cannot be cleared either is told next to it.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case16_LockWhoseLastWriteFails_IsToldByTheLogin(bool isClipboardHeld)
+      {
+         _startSession().Close();
+         AppServices.Session.EndSession();
+         using LoginViewModel viewModel = new();
+         await viewModel.SubmitUsernameAsync(USERNAME);
+         foreach (string passkey in _passkeys)
+         {
+            _ = await viewModel.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey });
+         }
+
+         _ = viewModel.User!.AddService("Pending");
+         string file = viewModel.Database!.DatabaseFile;
+         _lifecycle.Background();
+         File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-5));
+         ViewModelTestServices.Clipboard.Clearing = isClipboardHeld ? static () => throw new IOException("held") : null;
+         _time.Advance(_delay);
+         _lifecycle.Resume();
+         ViewModelTestServices.Clipboard.Clearing = null;
+
+         _ = _isLocked.Should().BeTrue();
+         _ = viewModel.IsLoggedIn.Should().BeFalse();
+         _ = viewModel.HasCloseFailure.Should().BeTrue();
+         string lost = Strings.Format(nameof(Strings.Login_CloseFailed), Strings.Error_VaultReplaced);
+         string held = Strings.Format(nameof(Strings.Login_ClipboardNotCleared), Strings.Error_FileAccess);
+         string told = isClipboardHeld ? $"{held} {lost}" : lost;
+         _ = viewModel.StatusMessage.Should().Be(told);
+         viewModel.Reset();
+         _ = viewModel.StatusMessage.Should().Be(told);
       }
 
       private static InMemorySettingsStore _settings(int backgroundLockSeconds)
