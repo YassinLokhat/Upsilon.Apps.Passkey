@@ -20,6 +20,7 @@ namespace UnitTests.Presentation
       private const string PREVIOUS = "vault (previous 2026-12-23 12-00-00).pku";
       private const string CONFLICT = "vault (conflict 2026-12-23 12-00-00).pku";
       private const string RENAMED = "renamed.pku";
+      private const string RENAMED_CONFLICT = "renamed (conflict 2026-12-23 12-00-00).pku";
       private const string RECREATED = "recreated during the swap";
 
       // Accepted: someone recreated the vault between the two renames, and the app was
@@ -43,6 +44,12 @@ namespace UnitTests.Presentation
             _ = host.Save(source, "new");
             _ = await FolderHost.WriteBackAsync(source);
             _ = host.Save(source, "new", auditRows: 3);
+            _ = await FolderHost.CloseAsync(source);
+         },
+         ["opened only"] = static async host =>
+         {
+            IVaultSource source = await host.OpenAsync();
+            _ = host.Save(source, "old", auditRows: 3);
             _ = await FolderHost.CloseAsync(source);
          },
          ["new vault"] = static async host =>
@@ -251,8 +258,8 @@ namespace UnitTests.Presentation
       [DataRow("old>opened", "previous=old part=opened", "opened", "vault=opened")]
       [DataRow("old>opened", "vault=theirs previous=old", "opened", "vault=theirs")]
       [DataRow("old>opened", "vault=alien previous=old", "opened", "vault=alien conflict=opened")]
-      [DataRow("old>opened", "part=opened", "opened", "")]
-      [DataRow("old>opened", "", "opened", "")]
+      [DataRow("old>opened", "part=opened", "opened", "vault=opened")]
+      [DataRow("old>opened", "", "opened", "vault=opened")]
       // The first write of a new vault, or of a vault put back.
       [DataRow(">new", "", "new", "vault=new")]
       [DataRow(">new", "part=cut", "new", "vault=new")]
@@ -261,7 +268,12 @@ namespace UnitTests.Presentation
       [DataRow("old!new", "part=new", "new", "vault=new")]
       [DataRow("new*!reopened", "part=cut", "reopened", "vault=reopened")]
       [DataRow("new*!reopened", "", "reopened", "vault=reopened")]
-      // No write in progress, and the session had written nothing yet.
+      // The write of a conflict copy.
+      [DataRow("old~new", "vault=theirs", "new", "vault=theirs conflict=new")]
+      [DataRow("old~new", "vault=theirs part=cut", "new", "vault=theirs conflict=new")]
+      [DataRow("old~new", "vault=theirs part=new", "new", "vault=theirs conflict=new")]
+      [DataRow("old~new", "vault=theirs conflict=new", "new", "vault=theirs conflict=new")]
+      // No write in progress, and the session had written nothing yet but its activity.
       [DataRow("old", "vault=old", "old", "vault=old")]
       [DataRow("old", "vault=old", "opened", "vault=opened")]
       [DataRow("old", "vault=old", "new", "vault=new")]
@@ -307,7 +319,10 @@ namespace UnitTests.Presentation
       [DataRow("old>new", "vault=after previous=old", "vault=after")]
       [DataRow("old>new", "previous=old", "vault=old")]
       [DataRow("old>opened", "vault=old part=opened", "vault=old")]
+      [DataRow("old>opened", "part=opened", "vault=opened")]
       [DataRow("new*!reopened", "part=reopened", "vault=reopened")]
+      [DataRow("old~new", "vault=theirs part=new", "vault=theirs conflict=new")]
+      [DataRow("old~new", "vault=theirs part=cut", "vault=theirs")]
       public void Case07_PrivateCopyLost_TheCompletePartIsKept(string record, string folder, string expected)
          => _checkLine(record, folder, privateCopy: null, expected);
 
@@ -379,19 +394,6 @@ namespace UnitTests.Presentation
          _ = folders.Calls.IndexOf($"Sync {VAULT}").Should().BePositive()
             .And.BeLessThan(folders.Calls.IndexOf($"Delete {PREVIOUS}"));
       }
-
-      [TestMethod]
-      /*
-       * Another device writes into the version set aside while the recovery syncs the new one,
-       * which can take seconds. What it wrote is nowhere else: it is not deleted.
-       */
-      public void Case13_VersionSetAsideChangedDuringTheRecovery_IsKept()
-         => _ = _checkLine(
-            "old>new",
-            "vault=new previous=old",
-            "new",
-            "vault=new conflict=theirs",
-            static folders => folders.Once($"Sync {VAULT}", () => folders.Put(PREVIOUS, _content("theirs"))));
 
       [TestMethod]
       /*
@@ -484,6 +486,38 @@ namespace UnitTests.Presentation
          _ = states.Should().BeGreaterThan(calls, "some renames were not synced yet");
       }
 
+      [TestMethod]
+      /*
+       * Another device writes into the version set aside while the recovery syncs the new one,
+       * which can take seconds. What it wrote is nowhere else: it is not deleted.
+       */
+      public void Case13_VersionSetAsideChangedDuringTheRecovery_IsKept()
+         => _ = _checkLine(
+            "old>new",
+            "vault=new previous=old",
+            "new",
+            "vault=new conflict=theirs",
+            static folders => folders.Once($"Sync {VAULT}", () => folders.Put(PREVIOUS, _content("theirs"))));
+
+      [TestMethod]
+      /*
+       * The app was stopped as it gave the vault another name, noted beforehand: the vault may
+       * have it already, or not yet. Another device may have acted at the same time: it put
+       * the old name back, gave the new one to a vault of its own ("alien"), or replaced ours
+       * just before. A second file is only made for changes that are in none of the two.
+       */
+      [DataRow("vault=new", "vault=new")]
+      [DataRow("renamed=new", "renamed=new")]
+      [DataRow("renamed=after", "renamed=after")]
+      [DataRow("renamed=theirs", "renamed=theirs renamed-conflict=new")]
+      [DataRow("vault=old renamed=new", "vault=old renamed=new")]
+      [DataRow("vault=theirs renamed=after", "vault=theirs renamed=after")]
+      [DataRow("vault=new renamed=alien", "vault=new renamed=alien")]
+      [DataRow("vault=theirs renamed=alien", "vault=theirs renamed=alien conflict=new")]
+      [DataRow("", "")]
+      public void Case14_StoppedDuringARename_FindsTheVaultUnderEitherName(string folder, string expected)
+         => _checkLine(_recordOf("new*") with { NewName = RENAMED }, folder, "new", expected);
+
       private static FolderHost _newHost()
          => new(new DeviceState(
             new Dictionary<string, byte[]>(_otherFiles) { [VAULT] = _old },
@@ -516,6 +550,9 @@ namespace UnitTests.Presentation
       /// </summary>
       /// <param name="meanwhile">What another device does as soon as the app starts again.</param>
       private InMemoryVaultFolders _checkLine(string record, string folder, string? privateCopy, string expected, Action<InMemoryVaultFolders>? meanwhile = null)
+         => _checkLine(_recordOf(record), folder, privateCopy, expected, meanwhile);
+
+      private InMemoryVaultFolders _checkLine(VaultRecord record, string folder, string? privateCopy, string expected, Action<InMemoryVaultFolders>? meanwhile = null)
       {
          InMemoryVaultFolders folders = new();
          foreach ((string name, byte[] content) in _parse(folder))
@@ -523,24 +560,25 @@ namespace UnitTests.Presentation
             folders.Put(name, content);
          }
 
-         WorkingCopy copy = WorkingCopy.Create(_root, _recordOf(record), privateCopy is null ? null : _content(privateCopy));
+         WorkingCopy copy = WorkingCopy.Create(_root, record, privateCopy is null ? null : _content(privateCopy));
          meanwhile?.Invoke(folders);
 
          _ = new FolderWriter(folders, new ManualTimeProvider()).Send(copy, isOpen: false);
 
          _ = folders.NamesIn().ToDictionary(static name => name, name => folders.Peek(name)).Should().BeEquivalentTo(_parse(expected));
          _ = copy.Record!.Sending.Should().BeNull();
+         _ = copy.Record.NewName.Should().BeNull();
          return folders;
       }
 
       /// <summary>
       /// <c>old</c>: the version last seen in the folder, with <c>*</c> when the session has
       /// put it there; <c>old>new</c>: a write in progress; <c>old!new</c>: one that puts the
-      /// vault back.
+      /// vault back; <c>old~new</c>: one that makes a conflict copy.
       /// </summary>
       private static VaultRecord _recordOf(string text)
       {
-         string[] versions = text.Split('>', '!');
+         string[] versions = text.Split('>', '!', '~');
          string opened = versions[0].TrimEnd('*');
          VaultFingerprint? before = opened.Length == 0 ? null : VaultFingerprint.TryRead(_content(opened));
          VaultRecord record = new(
@@ -559,8 +597,13 @@ namespace UnitTests.Presentation
          VaultFingerprint after = VaultFingerprint.TryRead(_content(versions[1]))!;
          return record with
          {
-            Sending = new VaultSending(after, VAULT, PART, isReplacing ? PREVIOUS : null, isReplacing ? before!.Content : null),
-            Proof = after.Edits != before?.Edits ? after.LastLine : record.Proof ?? before.LastLine,
+            Sending = new VaultSending(
+               after,
+               text.Contains('~') ? CONFLICT : VAULT,
+               PART,
+               after.Edits != before?.Edits ? after.LastLine : record.Proof ?? before.LastLine,
+               isReplacing ? PREVIOUS : null,
+               isReplacing ? before!.Content : null),
          };
       }
 
@@ -574,6 +617,8 @@ namespace UnitTests.Presentation
                   "part" => PART,
                   "previous" => PREVIOUS,
                   "conflict" => CONFLICT,
+                  "renamed" => RENAMED,
+                  "renamed-conflict" => RENAMED_CONFLICT,
                   _ => throw new ArgumentException($"Unknown file: {file[0]}"),
                },
                static file => _content(file[1]));

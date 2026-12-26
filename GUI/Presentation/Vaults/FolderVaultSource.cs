@@ -27,8 +27,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       // The folder lacks something the copy holds: why, or only new lines of the activity log.
       private Exception? _failure;
       private bool _isPostponed;
+
+      // The version of the folder was changed elsewhere after the last save of the session: told once.
+      private bool _isSuperseded;
       private bool _isReleased;
 
+      /// <summary>Reads nothing: the folder is not asked before the checkout.</summary>
       /// <param name="isNew">Core creates the vault: the folder must not have one of that name yet.</param>
       public FolderVaultSource(FolderVaults vaults, string folder, string fileName, bool isNew)
       {
@@ -92,9 +96,23 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          _knownFile = name;
-         _copy = _vaults.CheckOut(new VaultRecord(_folder, _vaults.Folders.GetDisplayName(_folder), name, name, content), bytes);
+         VaultRecord record = new(_folder, _vaults.Folders.GetDisplayName(_folder), name, name, content);
+
+         // Lines of the activity log that the folder still refuses: the session goes on from
+         // them, so there is never more than one copy that waits, and none of them is lost.
+         WorkingCopy? waiting = _vaults.GetClosedCopies().FirstOrDefault(copy => FolderVaults.IsOf(copy, _folder, _fileName) && _isLongerLog(copy, content));
+         _copy = _vaults.CheckOut(record, waiting?.ReadVault() ?? bytes);
+         _isPostponed = waiting is not null;
+         waiting?.TryDrop();
          return result;
       }
+
+      // The same version of the vault, with nothing more than new lines in its activity log.
+      private static bool _isLongerLog(WorkingCopy copy, VaultFingerprint content)
+         => copy.Record is { Sending: null } record
+            && record.Base?.Content == content.Content
+            && copy.ReadVault() is { } vault
+            && VaultFingerprint.TryRead(vault)?.Edits == content.Edits;
 
       // Sends what a session left behind: the app was stopped, or the folder refused its last
       // write. The vault does not open while changes to it cannot be sent: they would be
@@ -112,6 +130,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             {
                ConflictLabel = conflict;
                result = VaultCheckoutResult.StaleCopyKeptAsConflict;
+            }
+            else if (sent == VaultWriteBackResult.WorkingCopyDamaged)
+            {
+               result = VaultCheckoutResult.LocalChangesLost;
             }
             else if (hasEdits
                && result == VaultCheckoutResult.Fresh
@@ -165,7 +187,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          string? conflict = FolderNames.AreSame(file, _knownFile) ? null : FolderNames.ConflictLabel(file);
          _knownFile = file;
          ConflictLabel = conflict ?? ConflictLabel;
-         return FolderVaults.ToWriteBack(sent, conflict);
+
+         // Whoever saved something during the session does not expect another version there.
+         bool isNews = sent == SendResult.Superseded && copy.Record.Proof is not null && !_isSuperseded;
+         _isSuperseded = sent == SendResult.Superseded;
+         return isNews && conflict is null
+            ? VaultWriteBackResult.SourceChanged
+            : FolderVaults.ToWriteBack(sent, conflict);
       }
 
       private bool _delete()
@@ -182,7 +210,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          try
          {
             // What was being sent goes too.
-            _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+            _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
             VaultRecord record = copy.Record!;
             IReadOnlyList<string> names = _vaults.Folders.List(_folder);
             string? name = FolderWriter.Find(names, record.FileName);
@@ -215,21 +243,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       // Someone else can have put another version there since the last write.
       private bool _isKnownVersion(string name, VaultRecord record)
-         => _vaults.Folders.Read(_folder, name, FolderWriter.MaxVaultBytes) is { } bytes
-            && VaultFingerprint.HashOf(bytes) == record.Base?.Content;
+         => _vaults.Writer.Holds(_folder, name, record.Base?.Content);
 
       private bool _rename(string newFileName)
       {
          WorkingCopy copy = _checkedOut;
-         _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
          VaultRecord record = copy.Record!;
          IReadOnlyList<string> names = _vaults.Folders.List(_folder);
          if (!FolderNames.IsUsable(newFileName)
             || FolderWriter.Find(names, newFileName) is not null
             || FolderWriter.Find(names, record.FileName) is not { } name
-            || !_isKnownVersion(name, record)
-            || !_vaults.Writer.TryRename(_folder, name, newFileName))
+            || !_isKnownVersion(name, record))
          {
+            return false;
+         }
+
+         // Noted first, as any write is: the app can be stopped before it notes the result.
+         copy.Save(record with { NewName = newFileName });
+         if (!_vaults.Writer.TryRename(_folder, name, newFileName))
+         {
+            copy.Save(record);
             return false;
          }
 
@@ -248,16 +282,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          _isReleased = true;
          _vaults.Release(copy, _failure);
+         if (_failure is not null || _isPostponed)
+         {
+            // Sent later.
+            return;
+         }
+
          try
          {
-            // Sent later. For new lines of the activity log, one copy of the vault is enough: a
-            // folder that is always full would leave one more on the device at each session.
-            if (_failure is not null
-               || (_isPostponed && _vaults.GetClosedCopies().Count(other => FolderVaults.IsOf(other, _folder, copy.Record!.FileName)) == 1))
-            {
-               return;
-            }
-
             // Kept too when it holds changes that nobody tried to write. A new vault that was
             // never written back was not created.
             if (_wasSent || copy.Record?.Base is null || !copy.HasEdits())

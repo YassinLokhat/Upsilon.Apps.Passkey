@@ -986,6 +986,27 @@ namespace UnitTests.Presentation
          _ = viewModel.StatusMessage.Should().Be(Strings.Login_EnterPasskeys);
       }
 
+      [TestMethod]
+      /*
+       * The changes of an interrupted session were only on this device, and its storage
+       * damaged them: the vault of the folder opens, and the login says that they are lost.
+       */
+      public async Task Case28_FolderHost_DamagedPrivateCopy_TellsThatItsChangesAreLost()
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
+         File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
+         using LoginViewModel viewModel = new();
+
+         await _openFromFolderAsync(viewModel, host);
+
+         _ = viewModel.StatusMessage.Should().Be($"{Strings.Login_WorkingCopyDamaged} {Strings.Login_EnterPasskeys}");
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+         viewModel.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+      }
+
       /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>
       private static FolderHost _configureFolderHost(out string[] passkeys, [CallerMemberName] string testName = "")
       {

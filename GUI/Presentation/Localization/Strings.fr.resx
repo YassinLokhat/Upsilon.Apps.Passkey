@@ -1402,6 +1402,12 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_WriteBackSourceMissing" xml:space="preserve">
     <value>Votre coffre n&apos;est plus dans votre dossier : il a été supprimé, déplacé ou renommé ailleurs. Il n&apos;y a pas été remis.</value>
   </data>
+  <data name="Login_WriteBackSourceChanged" xml:space="preserve">
+    <value>Votre coffre a été modifié ailleurs après votre dernier enregistrement. C&apos;est cette version qui est maintenant dans votre dossier.</value>
+  </data>
+  <data name="Login_WorkingCopyDamaged" xml:space="preserve">
+    <value>La copie de votre coffre gardée sur cet appareil a été endommagée. Les modifications qui n&apos;étaient pas encore dans votre dossier sont perdues.</value>
+  </data>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Vos dernières modifications ne sont pas encore enregistrées, même sur cet appareil : {0}</value>
   </data>

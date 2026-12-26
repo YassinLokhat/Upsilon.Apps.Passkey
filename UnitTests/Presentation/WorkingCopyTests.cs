@@ -102,14 +102,15 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * What Core leaves beside its file goes with it: the lock, and the temporary file of a
-       * save that was interrupted.
+       * What is left beside the vault goes with it: Core's lock, and the temporary files of a
+       * save and of the creation of the copy that were interrupted.
        */
-      public void Case03_Drop_TakesWhatCoreLeft()
+      public void Case03_Drop_TakesWhatIsLeftBesideTheVault()
       {
          WorkingCopy copy = WorkingCopy.Create(_root, _record, TestVault.Build("edits"));
          File.WriteAllText($"{copy.VaultPath}.lock", string.Empty);
          File.WriteAllText($"{copy.VaultPath}.{Guid.NewGuid():N}.tmp", "half");
+         File.WriteAllText($"{copy.VaultPath}.tmp", "half");
 
          copy.Drop();
 
@@ -129,6 +130,8 @@ namespace UnitTests.Presentation
       [DataRow("""{ "Folder": "f", "FolderName": "F", "FileName": "vault.pku", "LocalName": "vault.pku", "Base": { "Content": "c" } }""")]
       [DataRow("""{ "Folder": "f", "FolderName": "F", "FileName": "vault.pku", "LocalName": "vault.pku", "Base": { "Content": "c", "Edits": "e" } }""")]
       [DataRow("""{ "Folder": "f", "FolderName": "F", "FileName": "vault.pku", "LocalName": "vault.pku", "Sending": { "Target": "vault.pku" } }""")]
+      [DataRow("""{ "Folder": "f", "FolderName": "F", "FileName": "vault.pku", "LocalName": "vault.pku", "Sending": { "New": { "Content": "c", "Edits": "e", "LastLine": "l" }, "Target": "vault.pku", "Part": "p" } }""")]
+      [DataRow("""{ "Folder": "f", "FolderName": "F", "FileName": "vault.pku", "LocalName": "vault.pku", "NewName": "../vault.pku" }""")]
       public void Case04_UnusableRecord_LeavesTheVaultToBeFound(string record)
       {
          WorkingCopy copy = WorkingCopy.Create(_root, _record, TestVault.Build("edits"));
@@ -152,8 +155,9 @@ namespace UnitTests.Presentation
          VaultRecord record = _record with
          {
             Base = version,
-            Sending = new VaultSending(version, VAULT, "vault (new).part", "vault (previous).pku", version.Content),
+            Sending = new VaultSending(version, VAULT, "vault (new).part", "a line", "vault (previous).pku", version.Content),
             Proof = version.LastLine,
+            NewName = "renamed.pku",
          };
          WorkingCopy copy = WorkingCopy.Create(_root, _record, TestVault.Build("edits"));
          copy.Save(record);
@@ -164,6 +168,33 @@ namespace UnitTests.Presentation
          _ = found.Id.Should().Be(copy.Id);
          _ = found.Record.Should().Be(record);
          _ = found.HasEdits().Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * The vault is there but cannot be read any more: the storage damaged it. Nothing else
+       * leaves it so, except the creation of a new one, which the record tells.
+       */
+      public void Case06_IsDamaged_OnlyWhenAVaultWasThereToLose()
+      {
+         byte[] vault = TestVault.Build("edits");
+         VaultFingerprint version = VaultFingerprint.TryRead(vault)!;
+         WorkingCopy copy = WorkingCopy.Create(_root, _record with { Base = version }, vault);
+         _ = copy.IsDamaged().Should().BeFalse();
+
+         File.WriteAllBytes(copy.VaultPath, TestVault.Damage(vault));
+         _ = copy.IsDamaged().Should().BeTrue();
+         copy.Save(_record with { Sending = new VaultSending(version, VAULT, "vault (new).part", string.Empty) });
+         _ = copy.IsDamaged().Should().BeTrue("the vault was complete when it was being sent");
+         copy.Save(_record);
+         _ = copy.IsDamaged().Should().BeFalse("Core may have been creating it");
+
+         File.WriteAllText(Path.Join(Path.GetDirectoryName(copy.VaultPath), "origin.json"), "{ cut");
+         _ = WorkingCopy.Enumerate(_root).Should().ContainSingle().Which.IsDamaged().Should().BeTrue();
+
+         File.Delete(copy.VaultPath);
+         copy.Save(_record with { Base = version });
+         _ = copy.IsDamaged().Should().BeFalse("its deletion was interrupted");
       }
    }
 }

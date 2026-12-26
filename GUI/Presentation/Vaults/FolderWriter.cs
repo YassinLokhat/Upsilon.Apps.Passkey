@@ -30,6 +30,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       /// <summary>The folder failed, but only lines of the activity log wait: the working copy stays, for the next try.</summary>
       Postponed = 7,
+
+      /// <summary>The working copy is damaged: what the folder lacks of it, if anything, is lost.</summary>
+      Unreadable = 8,
    }
 
    /// <summary>
@@ -59,6 +62,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>The longest file Core opens (<c>ResourceBudgets.MaxArchiveBytes</c>, not visible here).</summary>
       public const int MaxVaultBytes = 72 * 1024 * 1024;
 
+      // A device leaves one at most, and reading a forged one can take seconds.
+      private const int MAX_PARTS_READ = 3;
+
       private readonly IVaultFolders _folders = folders ?? throw new ArgumentNullException(nameof(folders));
       private readonly TimeProvider _time = time ?? throw new ArgumentNullException(nameof(time));
 
@@ -87,6 +93,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             when (ex is IOException or UnauthorizedAccessException
             && (mine is null || copy.Record?.IsAhead(mine) == false))
          {
+            _trySettle(copy, hasPrivateCopy: mine is not null);
+            if (mine is not null && copy.Record?.IsAhead(mine) != false)
+            {
+               // Nothing of the vault is left there: more than its log waits.
+               throw;
+            }
+
             AppServices.Log.Warn($"The activity log of a vault waits for its folder: {ErrorText.ForLog(ex)}");
             return SendResult.Postponed;
          }
@@ -97,20 +110,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// another state this method knows, with the same record: being stopped here too changes nothing.
       /// </summary>
       /// <param name="hasPrivateCopy">The working copy still holds a complete vault: what was being sent can be sent again.</param>
-      public void Settle(WorkingCopy copy, bool hasPrivateCopy)
+      /// <returns>Whether someone had removed the vault, and it came back.</returns>
+      public bool Settle(WorkingCopy copy, bool hasPrivateCopy)
       {
          ArgumentNullException.ThrowIfNull(copy);
 
          if (copy.Record is not { Sending: { } sending } record)
          {
-            return;
+            return false;
          }
 
          string folder = record.Folder;
          IReadOnlyList<string> names = _folders.List(folder);
-         FolderFile? target = _look(folder, names, sending.Target, record.Proof);
-         FolderFile? previous = _look(folder, names, sending.Previous, record.Proof);
-         FolderFile? part = _look(folder, names, sending.Part, record.Proof);
+         FolderFile? target = _look(folder, names, sending.Target, sending.Proof);
+         FolderFile? previous = _look(folder, names, sending.Previous, sending.Proof);
+         FolderFile? part = _look(folder, names, sending.Part, sending.Proof);
 
          // The version set aside is not the one that was compared: someone changed it just
          // before. It gets its name back, and the next comparison sees it.
@@ -157,7 +171,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                   _clearPart(record, part, sending.New, keepNew: false);
                }
 
-               sending = new VaultSending(previous.Vault!, name, previous.Name);
+               sending = new VaultSending(previous.Vault!, name, previous.Name, previous.Vault!.LastLine);
                (part, previous) = (previous, null);
             }
 
@@ -165,17 +179,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             target = null;
          }
 
+         // The vault has no file any more: the app was stopped between the two renames, or
+         // someone removed it. It comes back in any case.
+         bool isPutBack = false;
          if (target is null)
          {
-            // With no change in it, a vault that the user has just removed is not brought back.
-            if (part?.Content == sending.New.Content
-               && (previous is not null
-               || sending.Previous is null
-               || record.Base?.Edits != sending.New.Edits))
+            if (part?.Content == sending.New.Content)
             {
                _take(folder, part.Name, sending.Target);
                target = part with { Name = sending.Target };
                part = null;
+               isPutBack = previous is null
+                  && record.Base is not null
+                  && FolderNames.AreSame(sending.Target, record.FileName);
             }
             else if (previous is not null)
             {
@@ -204,23 +220,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                || (previous.Vault is not null && previous.Edits == target.Edits)));
          }
 
-         copy.Save(isThere
-            ? record with
-            {
-               FileName = target!.Name,
-
-               // With no change in it, the write may not have begun: the version it replaces
-               // has the same data.
-               Base = target.Content == sending.Replaced ? record.Base : sending.New,
-               Sending = null,
-            }
+         // With no change in it, the write may not have begun: the version it replaces has the
+         // same data.
+         copy.Save(isThere && target!.Content != sending.Replaced
+            ? _afterSending(record, sending, target.Name)
             : record with
             {
-               // It was put where the folder has none of it: with no new change either, it
-               // still has to be.
-               Base = sending.Previous is null && record.Base?.Edits == sending.New.Edits ? null : record.Base,
+               FileName = isThere ? target!.Name : record.FileName,
+
+               // Nothing of the vault is left: even with no change in it, it has to be put back.
+               Base = target is null && record.Base?.Edits == sending.New.Edits
+                  ? record.Base with { Edits = string.Empty }
+                  : record.Base,
                Sending = null,
             });
+         return isPutBack;
       }
 
       /// <summary>The name of <paramref name="names"/> that is <paramref name="name"/>, else the one that only differs by its case.</summary>
@@ -281,13 +295,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       public bool TryRename(string folder, string name, string newName)
       {
          string given = _folders.Rename(folder, name, newName);
-         if (given == newName)
-         {
-            return true;
-         }
-
-         return _folders.Rename(folder, given, name) == name
-            ? false
+         bool isRenamed = given == newName;
+         return isRenamed || _folders.Rename(folder, given, name) == name
+            ? isRenamed
             : throw new VaultFolderException(VaultFolderIssue.Failed);
       }
 
@@ -330,6 +340,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
       }
 
+      /// <summary>Whether this file has this <see cref="VaultFingerprint.Content"/> now: someone else can have changed it since it was looked at.</summary>
+      public bool Holds(string folder, string name, string? content)
+         => _folders.Read(folder, name, MaxVaultBytes) is { } bytes
+            && VaultFingerprint.HashOf(bytes) == content;
+
       /// <summary>
       /// The newest write of <paramref name="fileName"/> that did not finish but is a complete
       /// vault, or <c>null</c>. It stands for a vault that is missing: the app was stopped
@@ -339,23 +354,34 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          => names
             .Where(name => FolderNames.IsPartOf(name, fileName))
             .OrderDescending(StringComparer.OrdinalIgnoreCase)
+            .Take(MAX_PARTS_READ)
             .FirstOrDefault(name => _see(folder, name).Vault is not null);
 
       private SendResult _send(WorkingCopy copy, byte[]? bytes, VaultFingerprint? mine, bool isOpen)
       {
+         bool isDamaged = mine is null && copy.IsDamaged();
+         bool isPutBack = false;
+
          // Someone else can change the folder at any time. Once is bad luck, and starting
          // again deals with it; twice in a row, it is still being changed.
          for (int attempt = 0; attempt < 2; attempt++)
          {
-            Settle(copy, hasPrivateCopy: mine is not null);
-            if (bytes is null || mine is null)
+            try
             {
-               return SendResult.Nothing;
-            }
+               isPutBack |= Settle(copy, hasPrivateCopy: mine is not null);
+               if (bytes is null || mine is null)
+               {
+                  return isDamaged ? SendResult.Unreadable : SendResult.Nothing;
+               }
 
-            if (_compareAndWrite(copy, bytes, mine, isOpen) is { } result)
+               if (_compareAndWrite(copy, bytes, mine, isOpen) is { } result)
+               {
+                  return isPutBack && result is SendResult.Nothing or SendResult.Written ? SendResult.Restored : result;
+               }
+            }
+            catch (VaultFolderException ex) when (ex.Issue == VaultFolderIssue.NotFound)
             {
-               return result;
+               AppServices.Log.Info("A file of a vault was removed while the vault was being written.");
             }
          }
 
@@ -380,6 +406,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          // versions were made from this one; without, the one that proves theirs was.
          bool edited = record.Base?.Edits != mine.Edits;
          IReadOnlyList<string> names = _folders.List(record.Folder);
+         if (record.NewName is { } newName)
+         {
+            // The app was stopped as it renamed the vault. Both names can be there: another
+            // device may have put the old one back, or given the new one to another vault.
+            bool isRenamed = Find(names, newName) is { } renamed
+               && (Find(names, record.FileName) is null || _hasAllOf(_see(record.Folder, renamed, record.Proof), mine));
+            record = record with { FileName = isRenamed ? newName : record.FileName, NewName = null };
+            copy.Save(record);
+         }
+
          FolderFile? theirs = _look(record.Folder, names, record.FileName, edited ? mine.LastLine : record.Proof);
          string proof = edited ? mine.LastLine : record.Proof ?? mine.LastLine;
 
@@ -389,6 +425,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             if (!edited && (record.Proof is null || !isOpen))
             {
                return SendResult.Gone;
+            }
+
+            if (edited
+               && record.Base is { } last
+               && (last.LastLine == mine.LastLine || !VaultLog.HasLine(bytes, last.LastLine)))
+            {
+               // Not a line added since the version that was there: another one made from it,
+               // which a sync client can still bring, would have it too.
+               proof = string.Empty;
             }
 
             SendResult put = record.Base is null ? SendResult.Written : SendResult.Restored;
@@ -430,7 +475,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                   Base = vault,
                   Proof = edited || !isProven ? vault.LastLine : record.Proof,
                });
-               return SendResult.Superseded;
+               return SendResult.Nothing;
             }
 
             if (!edited && (record.Proof is null || theirs.HasLine))
@@ -449,14 +494,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// </summary>
       /// <param name="names">Files of the folder.</param>
       /// <param name="replaced">Content of the version that has this name, or <c>null</c> when the name is free.</param>
-      /// <param name="proof">See <see cref="VaultRecord.Proof"/>.</param>
+      /// <param name="proof">See <see cref="VaultSending.Proof"/>.</param>
       private bool _place(WorkingCopy copy, byte[] bytes, VaultFingerprint mine, IReadOnlyList<string> names, string target, string? replaced, string proof)
       {
          VaultRecord record = copy.Record!;
          string folder = record.Folder;
          string part = FreeName(names, now => FolderNames.Part(target, now));
          string? previous = replaced is null ? null : FreeName(names, now => FolderNames.Previous(target, now));
-         copy.Save(record with { Sending = new VaultSending(mine, target, part, previous, replaced), Proof = proof });
+         VaultSending sending = new(mine, target, part, proof, previous, replaced);
+         copy.Save(record with { Sending = sending });
 
          if (!TryCreate(folder, part, bytes))
          {
@@ -478,30 +524,46 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          _folders.Sync(folder, target);
 
-         if (previous is not null)
+         // The last look: after it, the version set aside is deleted, and the private copy too
+         // when the session ends.
+         if ((previous is not null && !Holds(folder, previous, replaced))
+            || !Holds(folder, target, mine.Content))
          {
-            if (_see(folder, previous).Content != replaced)
-            {
-               return false;
-            }
-
-            if (!TryDelete(folder, previous))
-            {
-               // The record keeps the write in progress, so the next settle tries once more.
-               return true;
-            }
+            return false;
          }
 
-         // New lines of the activity log are not something to look after: only what replaces
-         // nothing, or has changes, needs a proof from now on.
-         copy.Save(record with
+         if (previous is not null && !TryDelete(folder, previous))
          {
-            FileName = target,
-            Base = mine,
-            Sending = null,
-            Proof = previous is null || record.Base?.Edits != mine.Edits ? proof : record.Proof,
-         });
+            // The record keeps the write in progress, so the next settle tries once more.
+            return true;
+         }
+
+         copy.Save(_afterSending(record, sending, target));
          return true;
+      }
+
+      // New lines of the activity log are not something to look after: only what replaces
+      // nothing, or has changes, needs a proof from now on.
+      private static VaultRecord _afterSending(VaultRecord record, VaultSending sending, string fileName)
+         => record with
+         {
+            FileName = fileName,
+            Base = sending.New,
+            Sending = null,
+            Proof = sending.Previous is null || record.Base?.Edits != sending.New.Edits ? sending.Proof : record.Proof,
+         };
+
+      // What the folder refused does not stay there until the next try, if it lets go of it.
+      private void _trySettle(WorkingCopy copy, bool hasPrivateCopy)
+      {
+         try
+         {
+            _ = Settle(copy, hasPrivateCopy);
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            AppServices.Log.Warn($"An interrupted vault write stays in its folder for now: {ErrorText.ForLog(ex)}");
+         }
       }
 
       // It has the same data as the version being written, or was made from it.
@@ -525,7 +587,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       // someone changed it since it was looked at.
       private void _clearPrevious(VaultRecord record, FolderFile previous, bool canGo)
       {
-         if (canGo && _see(record.Folder, previous.Name).Content == previous.Content)
+         if (canGo && Holds(record.Folder, previous.Name, previous.Content))
          {
             _ = TryDelete(record.Folder, previous.Name);
          }
@@ -549,6 +611,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
       }
 
+      /// <summary>A file as it is now, or <c>null</c> when <paramref name="names"/> has none of this name.</summary>
       /// <param name="line">A line to look for in its activity log (<see cref="FolderFile.HasLine"/>).</param>
       private FolderFile? _look(string folder, IReadOnlyList<string> names, string? name, string? line)
          => name is not null && Find(names, name) is { } found ? _see(folder, found, line) : null;
@@ -567,6 +630,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             : new FolderFile(name, VaultFingerprint.HashOf(bytes), Vault: null, HasLine: false);
       }
 
+      /// <summary>A file of the folder, as it was when it was read.</summary>
       /// <param name="Vault"><c>null</c> when the file is not a complete vault.</param>
       /// <param name="HasLine">Its activity log has the line that was looked for.</param>
       private sealed record FolderFile(string Name, string Content, VaultFingerprint? Vault, bool HasLine)

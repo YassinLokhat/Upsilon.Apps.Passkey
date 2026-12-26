@@ -407,21 +407,36 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * The folder is full, and the sessions change nothing: they only make the activity log
-       * longer. The vault opens and closes without a word, the first log waits on the
-       * device, and it is sent once the folder has room.
+       * longer. The vault opens and closes without a word, and each session goes on from the
+       * log that waits on the device, even when the app was stopped, or a login given up. All
+       * of it is sent once the folder has room; nothing unfinished stays there meanwhile.
        */
-      public async Task Case17_FullFolderWithoutEdits_IsNotTold_AndKeepsOneCopy()
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case17_FullFolderWithoutEdits_IsNotTold_AndKeepsOneCopy(bool isKilled)
       {
-         _folders.CutCreateAt = 0;
-         byte[] first = [];
+         _folders.CutCreateAt = 40;
+         byte[] last = [];
          foreach (int session in Enumerable.Range(1, 3))
          {
             IVaultSource source = await _host.OpenAsync();
             _ = _host.LastCheckout.Should().Be(VaultCheckoutResult.Fresh);
-            byte[] saved = _host.Save(source, "old", auditRows: 1 + session);
-            first = session == 1 ? saved : first;
-            _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Skipped);
+            last = _host.Save(source, "old", auditRows: 1 + session);
+            if (isKilled)
+            {
+               _folders.Once("Create", () => _folders.KillAt = (_folders.Calls.Count, KillMoment.Halfway));
+               Func<Task> closing = () => FolderHost.CloseAsync(source);
+               _ = await closing.Should().ThrowAsync<ProcessKilledException>();
+               _host.Restart();
+            }
+            else
+            {
+               _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Skipped);
+            }
+
+            await FolderHost.DisposeAsync(await _host.OpenAsync());
             _ = _host.PrivateCopies.Should().ContainSingle();
+            _ = _folders.NamesIn().Should().Equal(VAULT);
          }
 
          UnsentReport report = await _host.Vaults.GetUnsentAsync(send: true);
@@ -431,7 +446,7 @@ namespace UnitTests.Presentation
          _folders.CutCreateAt = null;
          _host.Restart();
          _ = await _host.Vaults.GetUnsentAsync(send: true);
-         _ = _folders.Peek(VAULT).Should().Equal(first);
+         _ = _folders.Peek(VAULT).Should().Equal(last);
          _ = _host.PrivateCopies.Should().BeEmpty();
       }
 
@@ -439,7 +454,7 @@ namespace UnitTests.Presentation
       /*
        * A vault that is missing from the folder, but whose last changes are on the device,
        * would be back as soon as it is opened: creating another one with its name would mix
-       * them up.
+       * them up. So would a vault whose last write was interrupted, whatever it was writing.
        */
       public async Task Case18_Exists_CountsTheChangesNotSentYet()
       {
@@ -453,6 +468,23 @@ namespace UnitTests.Presentation
          _ = await _host.Vaults.GetUnsentAsync(send: true);
          _host.RemoveElsewhere();
          _ = (await _host.ExistsAsync()).Should().BeFalse();
+
+         _folders.Put(VAULT, TestVault.Build("old"));
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "old", auditRows: 5);
+         _folders.Once("Rename", () => _folders.KillAt = (_folders.Calls.Count, KillMoment.After));
+         Func<Task> closing = () => FolderHost.CloseAsync(source);
+         _ = await closing.Should().ThrowAsync<ProcessKilledException>();
+         _host.Restart();
+         foreach (string name in _folders.NamesIn())
+         {
+            _folders.Remove(name);
+         }
+
+         _ = (await _host.ExistsAsync()).Should().BeTrue();
+         source = await _host.OpenAsync();
+         _ = FolderHost.EditsOpen(source).Should().Be("old");
+         await FolderHost.DisposeAsync(source);
       }
 
       [TestMethod]
@@ -837,26 +869,29 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The changes cannot go to the other folder either: it refuses, or the vault it already
-       * has is too big for the memory of this device. Nothing has moved, and the first folder
-       * gets them once it answers again.
+       * The changes cannot go to the other folder either: it refuses, the vault it already
+       * has is too big for the memory of this device, or it is full. Nothing has moved, and
+       * the first folder gets them once it answers again.
        */
-      [DataRow(false)]
-      [DataRow(true)]
-      public async Task Case35_Unsent_FailedMove_ChangesNothing(bool isMemoryShort)
+      [DataRow("refusal")]
+      [DataRow("memory")]
+      [DataRow("full folder")]
+      public async Task Case35_Unsent_FailedMove_ChangesNothing(string failure)
       {
          string id = await _saveThenLoseTheFolderAsync("new");
          _folders.Put(VAULT, TestVault.Build("other"), OTHER_FOLDER);
+         _folders.CutCreateAt = failure == "full folder" ? 40 : null;
          _folders.BeforeCall = call =>
          {
-            if (_folders.Calls[call - 1] == $"Read {VAULT}")
+            if (_folders.CutCreateAt is null && _folders.Calls[call - 1] == $"Read {VAULT}")
             {
-               throw isMemoryShort ? new InsufficientMemoryException() : new VaultFolderException();
+               throw failure == "memory" ? new InsufficientMemoryException() : new VaultFolderException();
             }
          };
          Func<Task> moving = () => _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER);
          _ = await moving.Should().ThrowAsync<Exception>();
          _folders.BeforeCall = null;
+         _folders.CutCreateAt = null;
          _folders.Grant(FOLDER);
 
          UnsentReport report = await _host.Vaults.GetUnsentAsync(send: true);
@@ -885,6 +920,222 @@ namespace UnitTests.Presentation
 
          _ = (await _host.Vaults.GetUnsentAsync(send: false)).Left.Should().BeEmpty();
          _ = _host.EditsIn().Should().Be("old");
+      }
+
+      [TestMethod]
+      /*
+       * The activity log of an earlier session waits on the device, and the system still holds
+       * a file of its copy when the next session goes on from it. The vault opens all the
+       * same, and what is left of that copy goes later.
+       */
+      public async Task Case37_Open_FromACopyThatCannotBeDeleted_Works()
+      {
+         _folders.CutCreateAt = 0;
+         IVaultSource source = await _host.OpenAsync();
+         byte[] saved = _host.Save(source, "old", auditRows: 5);
+         _ = await FolderHost.CloseAsync(source);
+         string held = $"{_host.PrivateCopies.Should().ContainSingle().Subject.VaultPath}.lock";
+         _ = Directory.CreateDirectory(held);
+         _folders.CutCreateAt = null;
+         _folders.RefuseOnce("Create");
+
+         source = await _host.OpenAsync();
+         _ = File.ReadAllBytes(source.WorkingPath).Should().Equal(saved);
+         _ = _host.PrivateCopies.Should().HaveCount(2);
+         _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Written);
+
+         Directory.Delete(held);
+         _ = (await _host.Vaults.GetUnsentAsync(send: true)).Left.Should().BeEmpty();
+         _ = _host.PrivateCopies.Should().BeEmpty();
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _folders.Peek(VAULT).Should().Equal(saved);
+      }
+
+      [TestMethod]
+      /*
+       * The folder fails while it renames the vault, before or after the name has changed: the
+       * session goes on, and its next write finds the vault under the name it has.
+       */
+      [DataRow(VAULT)]
+      [DataRow("renamed.pku")]
+      public async Task Case38_FailedRename_TheNextWriteFindsTheVault(string name)
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _folders.Once("Rename", () =>
+         {
+            byte[] vault = _folders.Peek(VAULT)!;
+            _folders.Remove(VAULT);
+            _folders.Put(name, vault);
+            _folders.RefuseAt = _folders.Calls.Count;
+         });
+         Func<Task> renaming = () => FolderHost.RenameAsync(source, "renamed.pku");
+         _ = await renaming.Should().ThrowAsync<VaultFolderException>();
+
+         _ = _host.Save(source, "new");
+         _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Written);
+
+         _ = source.DisplayName.Should().Be(name);
+         _ = _folders.NamesIn().Should().Equal(name);
+         _ = _host.EditsIn(name).Should().Be("new");
+         _ = _host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The app was stopped as it wrote a longer activity log, and at the next opening the
+       * folder does not let it finish at once. The vault opens from the folder. What was in
+       * progress stays noted: the unfinished file goes once the folder answers.
+       */
+      public async Task Case39_Open_WhileAnInterruptedWriteCannotBeFinished_KeepsItNoted()
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "old", auditRows: 5);
+         _folders.Once("Create", () => _folders.KillAt = (_folders.Calls.Count, KillMoment.Halfway));
+         Func<Task> closing = () => FolderHost.CloseAsync(source);
+         _ = await closing.Should().ThrowAsync<ProcessKilledException>();
+         _host.Restart();
+         int looks = 0;
+         _folders.BeforeCall = call => _folders.RefuseAt = _folders.Calls[call - 1] == "List" && ++looks <= 2 ? call : null;
+
+         source = await _host.OpenAsync();
+         _ = File.ReadAllBytes(source.WorkingPath).Should().Equal(_folders.Peek(VAULT));
+         _ = await FolderHost.CloseAsync(source);
+         _ = _folders.NamesIn().Should().HaveCount(2);
+
+         _ = await _host.Vaults.GetUnsentAsync(send: true);
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The activity log of an earlier session waits on the device, and another device opens
+       * the vault at the very moment this one does: the log of the folder is not the
+       * beginning of ours any more. The session starts from the folder's, which loses nothing.
+       */
+      public async Task Case40_Open_WhileTheVaultIsOpenedElsewhere_StartsFromTheFolder()
+      {
+         _folders.CutCreateAt = 0;
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "old", auditRows: 5);
+         _ = await FolderHost.CloseAsync(source);
+         byte[] theirs = TestVault.Build("old", auditRows: 9);
+         _folders.Once("Create", () => _folders.Put(VAULT, theirs));
+
+         source = await _host.OpenAsync();
+
+         _ = File.ReadAllBytes(source.WorkingPath).Should().Equal(theirs);
+         await FolderHost.DisposeAsync(source);
+      }
+
+      [TestMethod]
+      /*
+       * Another device changes the vault after this session has saved, and from what it
+       * saved: theirs has our changes, and stays alone. The user expects their own version
+       * there, so they are told, once. A session that only opened the vault says nothing.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task Case41_ChangedElsewhereDuringTheSession_IsToldOnceAfterASave(bool hasSaved)
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, hasSaved ? "new" : "old", auditRows: 5);
+         if (hasSaved)
+         {
+            _ = (await FolderHost.WriteBackAsync(source)).Should().Be(VaultWriteBackResult.Written);
+         }
+
+         _host.EditElsewhere("theirs");
+
+         _ = (await FolderHost.WriteBackAsync(source)).Should().Be(hasSaved ? VaultWriteBackResult.SourceChanged : VaultWriteBackResult.Skipped);
+         _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Skipped);
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _host.EditsIn().Should().Be("theirs");
+      }
+
+      [TestMethod]
+      /*
+       * The last changes are only on this device, and its storage damages them: nobody can
+       * read them any more. Whatever looks at them first tells the user, and the vault of the
+       * folder still opens. The record beside them can be damaged too.
+       */
+      [DataRow("at the start", false)]
+      [DataRow("at the start", true)]
+      [DataRow("at an opening", false)]
+      [DataRow("when moved", false)]
+      [DataRow("when moved", true)]
+      public async Task Case42_DamagedPrivateCopy_IsToldAndNeverBlocksTheVault(string found, bool isRecordDamaged)
+      {
+         await _saveThenGetKilledAsync("new");
+         WorkingCopy copy = _host.PrivateCopies.Should().ContainSingle().Subject;
+         File.WriteAllBytes(copy.VaultPath, TestVault.Damage(copy.ReadVault()!));
+         if (isRecordDamaged)
+         {
+            File.WriteAllText(Path.Join(Path.GetDirectoryName(copy.VaultPath), "origin.json"), "{ cut");
+         }
+
+         _folders.Grant(OTHER_FOLDER);
+         if (found == "at an opening")
+         {
+            IVaultSource source = await _host.OpenAsync();
+            _ = _host.LastCheckout.Should().Be(VaultCheckoutResult.LocalChangesLost);
+            _ = FolderHost.EditsOpen(source).Should().Be("old");
+            await FolderHost.DisposeAsync(source);
+         }
+         else
+         {
+            string news = found == "when moved"
+               ? await _host.Vaults.MoveUnsentAsync(copy.Id, OTHER_FOLDER)
+               : (await _host.Vaults.GetUnsentAsync(send: true)).News.Should().ContainSingle().Subject;
+            _ = news.Should().Be(Strings.Login_WorkingCopyDamaged);
+         }
+
+         _ = _host.PrivateCopies.Should().BeEmpty();
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _folders.NamesIn(OTHER_FOLDER).Should().BeEmpty();
+         _ = _host.EditsIn().Should().Be("old");
+      }
+
+      [TestMethod]
+      /*
+       * The vault is missing, and unfinished writes of it are there: the newest complete one
+       * stands for it. Only a few are read, since a forged one can take seconds.
+       */
+      public async Task Case43_ManyUnfinishedWrites_OnlyTheNewestAreRead()
+      {
+         _folders.Remove(VAULT);
+         _folders.Put(PART, TestVault.Build("part"));
+         string[] newer = [.. Enumerable.Range(1, 3).Select(static second => $"vault (new 2026-12-23 09-00-0{second}).part")];
+         foreach (string name in newer)
+         {
+            _folders.Put(name, TestVault.Damage(TestVault.Build("damaged")));
+         }
+
+         _ = (await _host.ExistsAsync()).Should().BeFalse();
+         _ = _folders.Calls.Should().Equal(["List", .. newer.Reverse().Select(static name => $"Read {name}")]);
+
+         _folders.Remove(newer[0]);
+         _ = (await _host.ExistsAsync()).Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Someone gives the new name to another vault at the very moment of the rename: ours
+       * keeps its own. The session has forgotten the new name, even once ours is removed.
+       */
+      public async Task Case44_Rename_RefusedAtTheLastMoment_ForgetsTheNewName()
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _folders.Once($"Rename {VAULT} >", () => _folders.Put("renamed.pku", TestVault.Build("other")));
+         _ = (await FolderHost.RenameAsync(source, "renamed.pku")).Should().BeFalse();
+
+         _host.RemoveElsewhere();
+         _ = _host.Save(source, "new");
+         _ = (await FolderHost.CloseAsync(source)).Should().Be(VaultWriteBackResult.Restored);
+
+         _ = _folders.NamesIn().Should().Equal("renamed.pku", VAULT);
+         _ = _host.EditsIn().Should().Be("new");
+         _ = _host.EditsIn("renamed.pku").Should().Be("other");
       }
 
       /// <summary>

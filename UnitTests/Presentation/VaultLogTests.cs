@@ -101,13 +101,16 @@ namespace UnitTests.Presentation
       /*
        * What tells a version is the longest run of letters and digits of the newest line,
        * once out of the codes that JSON writes for the other characters. A short one could be
-       * found by chance, so it does not count.
+       * found by chance, so it does not count. A forged log can have names that are not even
+       * text: they are other names.
        */
       [DataRow($$"""{"ActivityList":["{{LINE}}","older"]}""", LINE)]
       [DataRow($$"""{"ActivityList":["short\u002B{{LINE}}\u002Bshort"]}""", LINE)]
       [DataRow($$"""{"ActivityList":["a{{LINE}}\n{{LINE}}"]}""", $"a{LINE}")]
       [DataRow($$"""{"Other":["{{LINE}}"],"ActivityList":["b{{LINE}}"]}""", $"b{LINE}")]
       [DataRow($$"""{"ActivityList":["{{LINE}}""", LINE)]
+      [DataRow($$"""{"Activity\uD800List":["b{{LINE}}"],"\uDC00":1,"ActivityList":["{{LINE}}"]}""", LINE)]
+      [DataRow("""{"Activity\uD800List":1}""", "")]
       [DataRow($$"""{"ActivityList":["short","{{LINE}}"]}""", "")]
       [DataRow($$"""{"ActivityList":[],"Other":"{{LINE}}"}""", "")]
       [DataRow($$"""{"ActivityList":[null,"{{LINE}}"]}""", "")]
@@ -152,8 +155,8 @@ namespace UnitTests.Presentation
        */
       public void Case06_LineAcrossTwoBlocks_IsFound()
       {
-         const int BLOCK = 64 * 1024;
-         foreach (int start in Enumerable.Range(BLOCK - (2 * LINE.Length), 3 * LINE.Length))
+         const int blockLength = 64 * 1024;
+         foreach (int start in Enumerable.Range(blockLength - (2 * LINE.Length), 3 * LINE.Length))
          {
             byte[] vault = _withLog(_compress(new string('-', start) + LINE));
 
@@ -169,13 +172,13 @@ namespace UnitTests.Presentation
        */
       public void Case07_LogLongerThanCoresLimit_IsNotReadToItsEnd()
       {
-         const int LIMIT = 128 * 1024 * 1024;
+         const int coresLimit = 128 * 1024 * 1024;
          byte[] block = new byte[1024 * 1024];
          Array.Fill(block, (byte)'-');
          using MemoryStream compressed = new();
          using (GZipStream gzip = new(compressed, CompressionLevel.Fastest, leaveOpen: true))
          {
-            for (int length = 0; length <= LIMIT; length += block.Length)
+            for (int length = 0; length <= coresLimit; length += block.Length)
             {
                gzip.Write(block);
             }

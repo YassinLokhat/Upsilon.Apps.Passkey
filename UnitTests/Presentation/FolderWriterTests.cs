@@ -69,6 +69,7 @@ namespace UnitTests.Presentation
             $"Rename {PART} > {VAULT}",
             $"Sync {VAULT}",
             $"Read {PREVIOUS}",
+            $"Read {VAULT}",
             $"Delete {PREVIOUS}");
       }
 
@@ -378,7 +379,7 @@ namespace UnitTests.Presentation
          _folders.Put(VAULT, _edit(copy, "new"));
          _ = _editElsewhere("new", auditRows: 9);
 
-         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Superseded);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Nothing);
          _ = _folders.Calls.Should().Equal("List", $"Read {VAULT}");
 
          _ = _edit(copy, "newer");
@@ -500,21 +501,26 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The folder failed while the vault was being put back: no change waits, but the
-       * folder has nothing at all. It is a failure, and the next start puts it back.
+       * The folder failed while the vault was being put back, and may not answer any more: no
+       * change waits, but the folder has nothing at all. It is a failure, and the next start
+       * puts it back and says so.
        */
-      public void Case25_InterruptedPutBack_IsFinishedAtTheNextStart()
+      [DataRow(false)]
+      [DataRow(true)]
+      public void Case25_InterruptedPutBack_IsFinishedAtTheNextStart(bool isOffline)
       {
          WorkingCopy copy = _checkOut();
          _ = _edit(copy, "new");
          _ = _writer.Send(copy, isOpen: true);
          _folders.Remove(VAULT);
          _folders.CutCreateAt = 40;
+         _folders.Once("Create", () => _folders.Offline = isOffline);
          _ = _sending(copy).Should().Throw<VaultFolderException>();
          _ = copy.HasEdits().Should().BeTrue();
 
          _folders.CutCreateAt = null;
-         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Written);
+         _folders.Offline = false;
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Restored);
 
          _ = _editsInFolder().Should().Equal((VAULT, "new"));
       }
@@ -522,15 +528,17 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * The folder is full, and only lines of the activity log wait: the user has nothing to
-       * lose, and is not bothered. The next write brings them.
+       * lose, and is not bothered. The unfinished file does not stay there, and the next
+       * write brings the lines.
        */
       public void Case26_RefusedWriteWithoutEdits_IsPostponed()
       {
          WorkingCopy copy = _checkOut();
          byte[] opened = _edit(copy, "old", auditRows: 5);
-         _folders.CutCreateAt = 0;
+         _folders.CutCreateAt = 40;
 
          _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Postponed);
+         _ = _folders.NamesIn().Should().Equal(VAULT);
          _ = _folders.Peek(VAULT).Should().Equal(TestVault.Build("old"));
 
          _folders.CutCreateAt = null;
@@ -637,7 +645,7 @@ namespace UnitTests.Presentation
          _ = _edit(copy, "old", auditRows: 5);
          _folders.Once($"Rename {PART} >", () => _folders.Put(VAULT, theirs));
 
-         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Superseded);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Nothing);
 
          _ = _folders.NamesIn().Should().Equal(VAULT);
          _ = _folders.Peek(VAULT).Should().Equal(theirs);
@@ -672,7 +680,7 @@ namespace UnitTests.Presentation
          byte[] before = _folders.Peek(VAULT)!;
          _folders.Put(VAULT, _edit(copy, "new"));
          _ = _editElsewhere("new", auditRows: 9);
-         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Superseded);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Nothing);
          _folders.Put(VAULT, before);
 
          _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Conflict);
@@ -680,10 +688,205 @@ namespace UnitTests.Presentation
          _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, "old"));
       }
 
-      /// <summary>A folder with a vault, and its private copy, as after an opening.</summary>
-      private WorkingCopy _checkOut()
+      [TestMethod]
+      /*
+       * The vault was missing and is put back, by a save that adds no line to the activity
+       * log: the version that was there may have its newest line too, and tells nothing. Core
+       * can also have removed the newest line of that version. A sync client then brings a
+       * version made from it: our changes are not in it, and go next to it.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public void Case33_PutBackWithoutANewLine_ThenAVersionMadeFromTheOldOne_KeepsBoth(bool isLineRemoved)
       {
-         byte[] vault = TestVault.Build("old");
+         byte[] older = TestVault.Build("older");
+         WorkingCopy copy = _checkOut(TestVault.Build("old", from: older));
+         byte[] theirs = TestVault.Build("theirs", from: _folders.Peek(VAULT));
+         _folders.Remove(VAULT);
+         if (isLineRemoved)
+         {
+            File.WriteAllBytes(copy.VaultPath, older);
+         }
+
+         _ = _edit(copy, "new", auditRows: 0);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Restored);
+         _folders.Put(VAULT, theirs);
+
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Conflict);
+
+         _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, "theirs"));
+      }
+
+      [TestMethod]
+      /*
+       * Only lines of the activity log were being written, but someone removes every file of
+       * the vault meanwhile: the private copy is all that is left of it, and it is put back.
+       * When the folder fails as well, that is a failure, and the next start puts it back.
+       */
+      [DataRow("works")]
+      [DataRow("is full")]
+      [DataRow("refuses that call")]
+      public void Case34_NothingLeftDuringAWriteWithoutEdits_IsPutBackOrAFailure(string folder)
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] opened = _edit(copy, "old", auditRows: 5);
+         _folders.Once($"Rename {PART} >", () =>
+         {
+            _folders.Remove(PART);
+            _folders.Remove(PREVIOUS);
+            _folders.CutCreateAt = folder == "is full" ? 40 : null;
+            _folders.RefuseAt = folder == "refuses that call" ? _folders.Calls.Count : null;
+         });
+
+         bool isFailure = folder != "works";
+         if (isFailure)
+         {
+            _ = _sending(copy).Should().Throw<VaultFolderException>();
+            _ = copy.HasEdits().Should().BeTrue();
+            _folders.CutCreateAt = null;
+         }
+
+         _ = _writer.Send(copy, isOpen: !isFailure).Should().Be(SendResult.Restored);
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _folders.Peek(VAULT).Should().Equal(opened);
+      }
+
+      [TestMethod]
+      /*
+       * The new version has its name, and someone replaces it while the folder syncs it. What
+       * comes next deletes the version set aside, then the private copy: one last look sees
+       * theirs before that, and ours goes next to it.
+       */
+      [DataRow(false, false)]
+      [DataRow(false, true)]
+      [DataRow(true, false)]
+      [DataRow(true, true)]
+      public void Case35_ReplacedDuringTheSync_KeepsBoth(bool isDamaged, bool wasMissing)
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] theirs = TestVault.Build("theirs", from: _folders.Peek(VAULT));
+         theirs = isDamaged ? TestVault.Damage(theirs) : theirs;
+         if (wasMissing)
+         {
+            _folders.Remove(VAULT);
+         }
+
+         _ = _edit(copy, "new");
+         _folders.Once($"Sync {VAULT}", () => _folders.Put(VAULT, theirs));
+
+         _ = _writer.Send(copy, isOpen: true);
+
+         _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, isDamaged ? null : "theirs"));
+         _ = _folders.Peek(VAULT).Should().Equal(theirs);
+         _ = copy.Record!.FileName.Should().Be(CONFLICT, "the session goes on in its own file, and the user is told");
+      }
+
+      [TestMethod]
+      /*
+       * Someone removes the vault as it is being written: before it is set aside, or once the
+       * new version has its name. Nothing tells the first one from the instant between the
+       * two renames, so the vault comes back, and the user is told, whatever was written.
+       */
+      [DataRow($"Rename {VAULT} >", "new")]
+      [DataRow($"Rename {VAULT} >", "old")]
+      [DataRow($"Sync {VAULT}", "new")]
+      public void Case36_RemovedDuringAWrite_ComesBack(string call, string edits)
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] saved = _edit(copy, edits, auditRows: 5);
+         _folders.Once(call, () => _folders.Remove(VAULT));
+
+         SendResult result = _writer.Send(copy, isOpen: true);
+
+         // Removed after the swap, the version set aside took its name back, then was replaced as usual.
+         _ = result.Should().Be(call.StartsWith("Sync", StringComparison.Ordinal) ? SendResult.Written : SendResult.Restored);
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _folders.Peek(VAULT).Should().Equal(saved);
+      }
+
+      [TestMethod]
+      /*
+       * The storage damaged the private copy of a closed vault: nobody can read it any more.
+       * That is said, and what was being written is finished all the same. A new vault that
+       * was never sent does not count: Core may have been stopped as it created it.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public void Case37_DamagedPrivateCopy_IsSaid(bool isInterrupted)
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] saved = _edit(copy, "new");
+         if (isInterrupted)
+         {
+            _folders.Once($"Rename {PART} >", () => _folders.Offline = true);
+            _ = _sending(copy).Should().Throw<VaultFolderException>();
+            _folders.Offline = false;
+         }
+
+         File.WriteAllBytes(copy.VaultPath, TestVault.Damage(saved));
+
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Unreadable);
+         _ = _editsInFolder().Should().Equal((VAULT, isInterrupted ? "new" : "old"));
+
+         copy.Save(copy.Record! with { Base = null });
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Nothing);
+      }
+
+      [TestMethod]
+      /*
+       * A write that was interrupted before its last rename is finished later. That is only
+       * news when someone removed the vault: not when the app itself had moved it away, nor for
+       * a file that was not there yet.
+       */
+      [DataRow("a save", $"Rename {PART}")]
+      [DataRow("a new vault", "Rename")]
+      [DataRow("a conflict copy", "Rename")]
+      public void Case38_InterruptedWrite_FinishedLater_IsNotNews(string written, string lastRename)
+      {
+         WorkingCopy copy = _checkOut();
+         if (written == "a new vault")
+         {
+            _folders.Remove(VAULT);
+            copy.Save(copy.Record! with { Base = null });
+         }
+         else if (written == "a conflict copy")
+         {
+            _ = _editElsewhere("theirs");
+         }
+
+         byte[] saved = _edit(copy, "new");
+         _folders.Once(lastRename, () => _folders.Offline = true);
+         _ = _sending(copy).Should().Throw<VaultFolderException>();
+         _folders.Offline = false;
+
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Written);
+         _ = _folders.Peek(copy.Record!.FileName).Should().Equal(saved);
+      }
+
+      [TestMethod]
+      /*
+       * Someone removes the vault as it is being written, then puts another version there as
+       * soon as it comes back: the conflict copy is what the user has to know.
+       */
+      public void Case39_PutBackThenReplaced_IsAConflict()
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] theirs = TestVault.Build("theirs", from: _folders.Peek(VAULT));
+         _ = _edit(copy, "new");
+         _folders.Once($"Rename {VAULT} >", () =>
+         {
+            _folders.Remove(VAULT);
+            _folders.Once($"Sync {VAULT}", () => _folders.Put(VAULT, theirs));
+         });
+
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Conflict);
+         _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, "theirs"));
+      }
+
+      /// <summary>A folder with a vault, and its private copy, as after an opening.</summary>
+      private WorkingCopy _checkOut(byte[]? vault = null)
+      {
+         vault ??= TestVault.Build("old");
          _folders.Put(VAULT, vault);
          return WorkingCopy.Create(
             _root,

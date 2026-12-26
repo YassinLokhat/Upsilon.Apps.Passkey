@@ -75,6 +75,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       /// <summary>An interrupted run's changes conflicted with the source and were set aside.</summary>
       StaleCopyKeptAsConflict = 2,
+
+      /// <summary>The working copy of an interrupted run was damaged: its changes that the durable vault lacks are lost.</summary>
+      LocalChangesLost = 3,
    }
 
    internal enum VaultWriteBackResult
@@ -101,6 +104,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       /// <summary>The durable vault has disappeared, and nothing was changed since: it was not put back.</summary>
       SourceMissing = 6,
+
+      /// <summary>
+      /// The durable vault was changed elsewhere after the last save of the session, and from
+      /// it as far as it tells: it was left alone.
+      /// </summary>
+      SourceChanged = 7,
+
+      /// <summary>The working copy was damaged and deleted: the changes that were only there are lost.</summary>
+      WorkingCopyDamaged = 8,
    }
 
    /// <summary>

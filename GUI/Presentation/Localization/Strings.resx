@@ -1402,6 +1402,12 @@ Another copy of Passkey may be using it.</value>
   <data name="Login_WriteBackSourceMissing" xml:space="preserve">
     <value>Your vault is no longer in your folder: it was deleted, moved or renamed elsewhere. It was not put back.</value>
   </data>
+  <data name="Login_WriteBackSourceChanged" xml:space="preserve">
+    <value>Your vault was changed elsewhere after your last save. That version is the one in your folder now.</value>
+  </data>
+  <data name="Login_WorkingCopyDamaged" xml:space="preserve">
+    <value>The copy of your vault kept on this device was damaged. The changes that were not in your folder yet are lost.</value>
+  </data>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Your last changes are not saved yet, not even on this device: {0}</value>
   </data>

@@ -27,6 +27,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private readonly Dictionary<string, Exception> _failures = new(StringComparer.Ordinal);
       private bool _areUnusedGrantsGivenBack;
 
+      /// <summary>One for the whole app: it knows which working copies are in use.</summary>
       /// <param name="workingDirectory">
       /// Private directory of the working copies. Neither backed up nor cleaned by the system:
       /// a copy can hold the only version of the last changes.
@@ -52,8 +53,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          => _runAsync(() => Folders.GetDisplayName(folder), cancellationToken);
 
       /// <summary>
-      /// Whether the vault is in the folder, or would be back there as soon as it is opened:
-      /// a private copy holds changes to it, or a complete unfinished write stands for it.
+      /// Whether the vault is in the folder, or would be back there as soon as it is opened: a
+      /// private copy holds changes to it, or a write that was interrupted has to be finished.
       /// </summary>
       public Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default)
          => _runAsync(() => _exists(location), cancellationToken);
@@ -114,6 +115,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       internal static VaultWriteBackResult ToWriteBack(SendResult sent, string? conflictLabel) => sent switch
       {
          SendResult.Damaged => VaultWriteBackResult.SourceDamaged,
+         SendResult.Unreadable => VaultWriteBackResult.WorkingCopyDamaged,
          _ when conflictLabel is not null => VaultWriteBackResult.Conflict,
          SendResult.Written => VaultWriteBackResult.Written,
          SendResult.Restored => VaultWriteBackResult.Restored,
@@ -132,6 +134,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          return copy;
       }
 
+      /// <summary>The vault is closed: what is left of its working copy can be sent.</summary>
       /// <param name="failure">Why the folder lacks its last version, if it does.</param>
       internal void Release(WorkingCopy copy, Exception? failure)
       {
@@ -160,7 +163,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          VaultRecord record = copy.Record!;
-         string? conflict = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone
+         string? conflict = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone or SendResult.Unreadable
             || FolderNames.AreSame(record.FileName, record.LocalName)
             ? null
             : FolderNames.ConflictLabel(record.FileName);
@@ -192,7 +195,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private bool _exists(string location)
       {
          (string folder, string fileName) = _split(location);
-         if (WorkingCopy.Enumerate(_workingDirectory).Any(copy => IsOf(copy, folder, fileName) && copy.HasEdits()))
+         if (WorkingCopy.Enumerate(_workingDirectory).Any(copy =>
+            IsOf(copy, folder, fileName) && (copy.Record!.Sending is not null || copy.HasEdits())))
          {
             return true;
          }
@@ -350,11 +354,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             if (copy.HasEdits())
             {
                _failures[copy.Id] = new InvalidDataException("The record of a working copy cannot be read.");
+               return string.Empty;
             }
-            else
-            {
-               copy.Drop();
-            }
+
+            bool isDamaged = copy.IsDamaged();
+            copy.Drop();
+            return isDamaged ? WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged) : string.Empty;
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
@@ -374,9 +379,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          // The same folder is picked again when its access was lost: the record still tells what
-         // it holds, and what was being written there.
+         // it holds, and what was being written there. A copy damaged since has nothing else to
+         // give than that.
          VaultRecord? former = copy.Record;
-         bool isMoving = former?.Folder != folder;
+         bool isMoving = former?.Folder != folder && !copy.IsDamaged();
          if (isMoving)
          {
             // Its last name, unless a conflict in the other folder gave it: that means nothing here.
@@ -395,6 +401,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             if (isMoving && former is not null)
             {
                // A move that fails changes nothing: the first folder may be the one that answers next.
+               if (copy.Record?.Sending is { } sending)
+               {
+                  _ = Writer.TryDelete(folder, sending.Part);
+               }
+
                copy.Save(former);
             }
             else
@@ -464,6 +475,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    /// <param name="Reason">Localized, fit for the middle of a sentence.</param>
    internal sealed record UnsentVault(string Id, string FolderName, string Reason);
 
+   /// <summary>What became of the vaults that a session could not send to their folder.</summary>
    /// <param name="Left">What is still not in its folder.</param>
    /// <param name="News">Localized messages about what was sent: a vault put back, a conflict copy.</param>
    internal sealed record UnsentReport(IReadOnlyList<UnsentVault> Left, IReadOnlyList<string> News);

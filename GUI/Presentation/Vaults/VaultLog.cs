@@ -15,20 +15,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    /// reviewed it, and all of them when it drops the oldest ones: the two versions then look
    /// unrelated, and the app keeps both.
    /// </para>
+   /// <para>
+   /// Nor is its presence a proof against someone who can write to the folder: they can put the
+   /// newest log beside older data.
+   /// </para>
    /// </summary>
    internal static class VaultLog
    {
       public const string EntryName = "activity";
 
-      // How Core stores the log: this list, newest first, in JSON, then GZip, then Base64.
-      private const string LINES_PROPERTY = "ActivityList";
       private const int BUFFER_BYTES = 64 * 1024;
 
       // Core's own limit (ResourceBudgets, not visible here).
       private const int MAX_LOG_BYTES = 128 * 1024 * 1024;
 
-      // Two lines never share so many random characters. Core's have at least twice as many.
+      // Two lines never share so many random characters. Nearly all of Core's have twice as many.
       private const int MIN_CHARACTERS = 32;
+
+      // How Core stores the log: this list, newest first, in JSON, then GZip, then Base64.
+      private static ReadOnlySpan<byte> _linesProperty => "ActivityList"u8;
 
       /// <summary>
       /// The longest run of letters and digits of the newest line: JSON writes these as they
@@ -79,18 +84,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       private static GZipStream _open(ZipArchiveEntry log, FromBase64Transform base64)
       {
-         Stream text = log.Open();
-
          // The first releases of Core start the entry with a byte order mark.
-         byte[] start = new byte[Encoding.UTF8.Preamble.Length];
-         if (text.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) < start.Length
-            || !Encoding.UTF8.Preamble.SequenceEqual(start))
-         {
-            text.Dispose();
-            text = log.Open();
-         }
-
+         byte[] start = _startsWithMark(log) ? new byte[Encoding.UTF8.Preamble.Length] : [];
+         Stream text = log.Open();
+         text.ReadExactly(start);
          return new GZipStream(new CryptoStream(text, base64, CryptoStreamMode.Read), CompressionMode.Decompress);
+      }
+
+      private static bool _startsWithMark(ZipArchiveEntry log)
+      {
+         using Stream text = log.Open();
+         byte[] start = new byte[Encoding.UTF8.Preamble.Length];
+         return text.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length
+            && Encoding.UTF8.Preamble.SequenceEqual(start);
       }
 
       // JSON text of the first line, or the beginning of it when it is longer than the buffer.
@@ -102,7 +108,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             if (reader.TokenType == JsonTokenType.PropertyName)
             {
-               isInLines = reader.ValueTextEquals(LINES_PROPERTY);
+               // As it is written: a forged name can be one that is not even text.
+               isInLines = reader.ValueSpan.SequenceEqual(_linesProperty);
             }
             else if (isInLines && reader.TokenType != JsonTokenType.StartArray)
             {

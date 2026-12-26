@@ -313,6 +313,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
                VaultCheckoutResult.RecoveredLocalChanges => $"{Strings.Login_RecoveredLocalChanges} {Strings.Login_EnterPasskeys}",
                VaultCheckoutResult.StaleCopyKeptAsConflict =>
                   $"{Strings.Format(nameof(Strings.Login_StaleCopyKeptAsConflict), opened.ConflictLabel)} {Strings.Login_EnterPasskeys}",
+               VaultCheckoutResult.LocalChangesLost => $"{Strings.Login_WorkingCopyDamaged} {Strings.Login_EnterPasskeys}",
                _ => Strings.Login_EnterPasskeys,
             };
          }

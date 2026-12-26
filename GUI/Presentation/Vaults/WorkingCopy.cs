@@ -45,7 +45,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             copy.Save(record);
             if (vault is not null)
             {
-               File.WriteAllBytes(copy.VaultPath, vault);
+               // In one step: an incomplete vault then always means a damaged one.
+               AtomicFile.Write(copy.VaultPath, vault);
             }
 
             created = true;
@@ -55,7 +56,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             if (!created)
             {
-               copy._tryDrop();
+               copy.TryDrop();
             }
          }
       }
@@ -132,6 +133,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             && Record?.IsAhead(mine) != false;
 
       /// <summary>
+      /// Whether the storage damaged the vault: it is there, and incomplete. A new vault that
+      /// was never sent does not count, since Core may have been stopped as it created it.
+      /// </summary>
+      public bool IsDamaged()
+         => Record is not { Base: null, Sending: null }
+            && ReadVault() is { } vault
+            && VaultFingerprint.TryRead(vault) is null;
+
+      /// <summary>
       /// Deletes the vault, what Core left beside it, then the record, and at last the empty
       /// directory. Nothing else is touched.
       /// </summary>
@@ -144,7 +154,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          string[] files = VaultPath.Length == 0
             ? []
-            : [VaultPath, $"{VaultPath}.lock", .. PathVaultSource.ReplaceLeftovers(VaultPath)];
+            : [VaultPath, $"{VaultPath}.tmp", $"{VaultPath}.lock", .. PathVaultSource.ReplaceLeftovers(VaultPath)];
 
          foreach (string file in files.Append($"{_recordPath}.tmp").Append(_recordPath))
          {
@@ -152,6 +162,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          Directory.Delete(_directory);
+      }
+
+      /// <summary>
+      /// The same, when nothing depends on it. What stays is compared with the folder, then
+      /// deleted, at the next start.
+      /// </summary>
+      public void TryDrop()
+      {
+         try
+         {
+            Drop();
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            AppServices.Log.Warn($"A working copy could not be deleted: {ErrorText.ForLog(ex)}");
+         }
       }
 
       private string _recordPath => Path.Join(_directory, RECORD_NAME);
@@ -185,20 +211,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             && record.FolderName is not null
             && FolderNames.IsUsable(record.FileName)
             && FolderNames.IsUsable(record.LocalName)
+            && (record.NewName is null || FolderNames.IsUsable(record.NewName))
             && record.Base is null or { Content: not null, Edits: not null, LastLine: not null }
-            && record.Sending is null or { New: { Content: not null, Edits: not null, LastLine: not null }, Target: not null, Part: not null };
-
-      private void _tryDrop()
-      {
-         try
-         {
-            Drop();
-         }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-         {
-            AppServices.Log.Warn($"An unused working copy could not be removed: {ErrorText.ForLog(ex)}");
-         }
-      }
+            && record.Sending is null or { New: { Content: not null, Edits: not null, LastLine: not null }, Target: not null, Part: not null, Proof: not null };
 
       [GeneratedRegex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant)]
       private static partial Regex _id();
