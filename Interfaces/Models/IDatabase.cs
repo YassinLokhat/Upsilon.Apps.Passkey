@@ -58,6 +58,11 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
 
       event EventHandler? DatabaseSaved;
 
+      /// <summary>
+      /// Raised once the vault is closed, by <see cref="Close"/>, <see cref="Delete"/> or an
+      /// auto-logout, with what kept its last changes from being written
+      /// (<see cref="LogoutEventArgs.Failure"/>). An auto-logout raises it on a worker thread.
+      /// </summary>
       event EventHandler<LogoutEventArgs>? DatabaseClosed;
 
       /// <summary>
@@ -98,8 +103,9 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <summary>
       /// Persist the logged-in user. Throws <see cref="NullValueException"/> if not
       /// logged in, or when the vault closes first. When the vault cannot be
-      /// written, or would exceed its size limit, throws (<see cref="IOException"/>,
-      /// <see cref="UnauthorizedAccessException"/>) and keeps the unsaved changes.
+      /// written, or would exceed its size limit (<see cref="VaultFullException"/>),
+      /// throws (<see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>)
+      /// and keeps the unsaved changes.
       /// When another program has replaced the file
       /// (<see cref="ExternalVaultReplacedException"/>), or when its archive no
       /// longer opens (<see cref="InvalidDataException"/>,
@@ -140,7 +146,9 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// if not logged in. Waits for a <see cref="Save"/> running on another thread.
       /// When the file cannot be deleted, throws
       /// (<see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>) and
-      /// leaves the session open, with its unsaved changes.
+      /// leaves the session open, with its unsaved changes. Same when another program
+      /// has replaced the file (<see cref="ExternalVaultReplacedException"/>): theirs is
+      /// left alone.
       /// </summary>
       void Delete();
 
@@ -148,7 +156,8 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// End the session. Unsaved changes stay in the vault file, for the next login
       /// (see <see cref="AutoSaveDetected"/>). Waits for a <see cref="Save"/> running
       /// on another thread, but not for a <see cref="Login"/>. When the last write
-      /// fails, throws once the vault is closed. When another thread is already
+      /// fails, throws once the vault is closed and <see cref="DatabaseClosed"/> has told
+      /// it (<see cref="LogoutEventArgs.Failure"/>). When another thread is already
       /// closing the vault, only waits until nothing is left to write: that thread is
       /// the one that gets a failure, and it may raise <see cref="DatabaseClosed"/>
       /// after this returns. No effect on a closed vault.

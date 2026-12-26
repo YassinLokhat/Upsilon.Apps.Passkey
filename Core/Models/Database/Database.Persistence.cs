@@ -176,6 +176,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          // A failed flush (I/O error, external replace) must still release the
          // file handle and the sibling .lock, otherwise the vault stays locked
          // until the process exits.
+         Exception? failure = null;
          try
          {
             lock (_sessionGate)
@@ -190,11 +191,17 @@ namespace Upsilon.Apps.Passkey.Core.Models
                }
             }
          }
+         catch (Exception ex)
+         {
+            // For the event: after an auto-logout, nobody else gets it.
+            failure = ex;
+            throw;
+         }
          finally
          {
             // Before the events: a handler may close the vault again.
             _tornDown.SetResult();
-            _notifyClosed(loginTimeoutReached);
+            _notifyClosed(loginTimeoutReached, failure);
          }
       }
 
@@ -358,7 +365,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // Runs host code, possibly on the session timer thread (auto-logout), once
       // the vault is torn down: a throwing HistoryChanged subscriber cannot leave
       // the user decrypted, nor keep DatabaseClosed from the host.
-      private void _notifyClosed(bool loginTimeoutReached)
+      private void _notifyClosed(bool loginTimeoutReached, Exception? failure)
       {
          try
          {
@@ -367,7 +374,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          finally
          {
-            DatabaseClosed?.Invoke(this, new(loginTimeoutReached));
+            DatabaseClosed?.Invoke(this, new(loginTimeoutReached, failure));
          }
       }
 

@@ -3,6 +3,7 @@ using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
+using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
@@ -844,27 +845,32 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       }
 
       [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
       /*
        * When the closing flush fails (here: the vault was rewritten externally),
        * Close still surfaces the error but tears the session down: DatabaseClosed
        * is raised and the file handle / sibling .lock are released, so the vault
-       * can be reopened without restarting the process.
+       * can be reopened without restarting the process. The event carries the
+       * error too: after an auto-logout, no host code gets it from Close.
       */
-      public void Case20_CloseReleasesVaultWhenFlushFails()
+      public void Case20_CloseReleasesVaultWhenFlushFails(bool isAutoLogout)
       {
          UnitTestsHelper.ClearTestEnvironment();
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
          string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
 
          IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
-         bool closedRaised = false;
-         database.DatabaseClosed += (_, _) => closedRaised = true;
+         LogoutEventArgs? told = null;
+         database.DatabaseClosed += (_, e) => told = e;
 
          File.SetLastWriteTimeUtc(databaseFile, File.GetLastWriteTimeUtc(databaseFile).AddMinutes(-5));
 
-         Action close = () => database.Close();
-         _ = close.Should().Throw<ExternalVaultReplacedException>();
-         _ = closedRaised.Should().BeTrue();
+         Action close = () => ((Database)database).Close(logCloseEvent: true, loginTimeoutReached: isAutoLogout);
+         ExternalVaultReplacedException failure = close.Should().Throw<ExternalVaultReplacedException>().Which;
+         _ = told.Should().NotBeNull();
+         _ = told!.Failure.Should().BeSameAs(failure);
+         _ = told.LoginTimeoutReached.Should().Be(isAutoLogout);
          _ = database.User.Should().BeNull();
 
          IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
@@ -1444,6 +1450,47 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          // Finally
          database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * Another program put its own file in place of the vault: deleting the vault
+       * would delete that file. It is refused, and the session goes on with its
+       * unsaved changes. Once the vault is back in its place, it can be deleted.
+      */
+      public void Case33_DeleteReplacedVault_LeavesTheOtherFile()
+      {
+         // Given
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+         LogoutEventArgs? told = null;
+         database.DatabaseClosed += (_, e) => told = e;
+         _ = database.User!.AddService("Pending");
+         DateTime ours = File.GetLastWriteTimeUtc(databaseFile);
+         File.SetLastWriteTimeUtc(databaseFile, ours.AddMinutes(-5));
+
+         // When
+         Action delete = database.Delete;
+         _ = delete.Should().Throw<ExternalVaultReplacedException>();
+
+         // Then
+         _ = File.Exists(databaseFile).Should().BeTrue();
+         _ = told.Should().BeNull();
+         _ = database.User!.HasChanged().Should().BeTrue();
+
+         // When
+         File.SetLastWriteTimeUtc(databaseFile, ours);
+         database.Delete();
+
+         // Then
+         _ = File.Exists(databaseFile).Should().BeFalse();
+         _ = told.Should().NotBeNull();
+         _ = told!.Failure.Should().BeNull();
+
+         // Finally
          UnitTestsHelper.ClearTestEnvironment();
       }
 

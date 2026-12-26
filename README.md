@@ -194,7 +194,10 @@ classDiagram
     }
     class LogoutEventArgs {
         + loginTimeoutReached : bool
+        + failure : Exception?
         + LoginTimeoutReached : bool
+        + Failure : Exception?
+        + LogoutEventArgs(loginTimeoutReached : bool)
     }
   }
   namespace Upsilon.Apps.Passkey.Interfaces.Models {
@@ -427,6 +430,11 @@ classDiagram
         + ExternalVaultReplacedException(message : string)
         + ExternalVaultReplacedException(message : string, innerException : Exception)
     }
+    class VaultFullException {
+        + VaultFullException()
+        + VaultFullException(message : string)
+        + VaultFullException(message : string, innerException : Exception)
+    }
     class IClipboardManager {
         + SetText(text : string, autoClearAfter : TimeSpan?)* void
         + SetText(text : string, autoClearAfter : int)* void
@@ -598,6 +606,7 @@ classDiagram
   style WrongPasswordException fill:#9333ea1f,stroke:#9333ea80
   style NullValueException fill:#9333ea1f,stroke:#9333ea80
   style ExternalVaultReplacedException fill:#9333ea1f,stroke:#9333ea80
+  style VaultFullException fill:#9333ea1f,stroke:#9333ea80
   style IClipboardManager fill:#9333ea1f,stroke:#9333ea80
   style ICryptographyCenter fill:#9333ea1f,stroke:#9333ea80
   style IPasswordFactory fill:#9333ea1f,stroke:#9333ea80
@@ -669,6 +678,7 @@ classDiagram
   IEquatable <|-- Identifier
   Identifier *--> "1" IdentifierType : + Type
   IOException <|-- ExternalVaultReplacedException
+  IOException <|-- VaultFullException
   ICryptographyCenter o--> "1" KdfParameters : + DefaultSlowHashParameters
   KdfParameters *--> "1" KdfAlgorithm : + Algorithm
   IProtectedSecret <|.. PlaintextSecret
