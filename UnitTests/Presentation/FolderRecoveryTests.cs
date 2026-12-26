@@ -19,6 +19,7 @@ namespace UnitTests.Presentation
       private const string PART = "vault (new 2026-12-23 12-00-00).part";
       private const string PREVIOUS = "vault (previous 2026-12-23 12-00-00).pku";
       private const string CONFLICT = "vault (conflict 2026-12-23 12-00-00).pku";
+      private const string CONFLICT_TOO = "vault (conflict 2026-12-23 12-00-01).pku";
       private const string RENAMED = "renamed.pku";
       private const string RENAMED_CONFLICT = "renamed (conflict 2026-12-23 12-00-00).pku";
       private const string RECREATED = "recreated during the swap";
@@ -252,12 +253,17 @@ namespace UnitTests.Presentation
       [DataRow("old>new", "vault=reopened previous=old", "new", "vault=reopened")]
       [DataRow("old>new", "vault=after previous=old", "new", "vault=after")]
       [DataRow("old>new", "vault=damaged previous=old", "new", "vault=damaged conflict=new")]
+      [DataRow("old>new", "vault=theirs part=new", "new", "vault=theirs conflict=new")]
       [DataRow("old>new", "part=new", "new", "vault=new")]
       [DataRow("old>new", "", "new", "vault=new")]
       // The same, with nothing new but lines of the activity log.
       [DataRow("old>opened", "previous=old part=opened", "opened", "vault=opened")]
       [DataRow("old>opened", "vault=theirs previous=old", "opened", "vault=theirs")]
       [DataRow("old>opened", "vault=alien previous=old", "opened", "vault=alien conflict=opened")]
+      [DataRow("old>opened", "vault=alien part=opened", "opened", "vault=alien conflict=opened")]
+      [DataRow("old>opened", "vault=theirs part=opened", "opened", "vault=theirs")]
+      [DataRow("old>opened", "vault=alien previous=theirs part=opened", "opened", "vault=alien conflict=opened conflict-too=theirs")]
+      [DataRow("old>opened", "vault=damaged part=opened", "opened", "vault=damaged conflict=opened")]
       [DataRow("old>opened", "part=opened", "opened", "vault=opened")]
       [DataRow("old>opened", "", "opened", "vault=opened")]
       // The first write of a new vault, or of a vault put back.
@@ -283,7 +289,10 @@ namespace UnitTests.Presentation
       [DataRow("old", "vault=opened", "new", "vault=new")]
       [DataRow("old", "vault=theirs", "old", "vault=theirs")]
       [DataRow("old", "vault=theirs", "opened", "vault=theirs")]
+      [DataRow("old", "vault=alien", "old", "vault=alien")]
+      [DataRow("old", "vault=alien", "opened", "vault=alien")]
       [DataRow("old", "vault=theirs", "new", "vault=theirs conflict=new")]
+      [DataRow("old", "vault=alien", "new", "vault=alien conflict=new")]
       [DataRow("old", "vault=cut", "old", "vault=cut conflict=old")]
       [DataRow("old", "vault=cut", "new", "vault=cut conflict=new")]
       [DataRow("old", "", "old", "")]
@@ -296,7 +305,11 @@ namespace UnitTests.Presentation
       [DataRow("new*", "vault=new", "reopened", "vault=reopened")]
       [DataRow("new*", "vault=reopened", "new", "vault=reopened")]
       [DataRow("new*", "vault=after", "new", "vault=after")]
+      [DataRow("new*", "vault=new", "newer", "vault=newer")]
+      [DataRow("new*", "vault=reopened", "newer", "vault=newer")]
       [DataRow("new*", "vault=after", "newer", "vault=after conflict=newer")]
+      [DataRow("new*", "vault=theirs", "newer", "vault=theirs conflict=newer")]
+      [DataRow("new*", "", "newer", "vault=newer")]
       [DataRow("new*", "vault=theirs", "new", "vault=theirs conflict=new")]
       [DataRow("new*", "vault=old", "reopened", "vault=old conflict=reopened")]
       [DataRow("new*", "vault=damaged", "new", "vault=damaged conflict=new")]
@@ -317,8 +330,11 @@ namespace UnitTests.Presentation
       [DataRow("old>new", "vault=theirs previous=old part=cut", "vault=theirs conflict=old")]
       [DataRow("old>new", "vault=theirs previous=old", "vault=theirs conflict=old")]
       [DataRow("old>new", "vault=after previous=old", "vault=after")]
+      [DataRow("old>new", "vault=theirs part=new", "vault=theirs conflict=new")]
       [DataRow("old>new", "previous=old", "vault=old")]
       [DataRow("old>opened", "vault=old part=opened", "vault=old")]
+      [DataRow("old>opened", "vault=alien part=opened", "vault=alien conflict=opened")]
+      [DataRow("old>opened", "vault=damaged part=opened", "vault=damaged conflict=opened")]
       [DataRow("old>opened", "part=opened", "vault=opened")]
       [DataRow("new*!reopened", "part=reopened", "vault=reopened")]
       [DataRow("old~new", "vault=theirs part=new", "vault=theirs conflict=new")]
@@ -518,6 +534,24 @@ namespace UnitTests.Presentation
       public void Case14_StoppedDuringARename_FindsTheVaultUnderEitherName(string folder, string expected)
          => _checkLine(_recordOf("new*") with { NewName = RENAMED }, folder, "new", expected);
 
+      [TestMethod]
+      /*
+       * Someone puts another vault in place of ours while the recovery syncs it. The file
+       * about to be deleted is now all that is left of the vault, unless there is a private
+       * copy: a last look sees that, and the recovery starts again from what is there.
+       */
+      [DataRow("old>new", "vault=new previous=old", "", "vault=alien conflict=old")]
+      [DataRow("old>new", "vault=new previous=old", "new", "vault=alien conflict=new")]
+      [DataRow("old>opened", "vault=old part=opened", "", "vault=alien conflict=opened")]
+      [DataRow("old>opened", "vault=old part=opened", "opened", "vault=alien conflict=opened")]
+      public void Case15_VaultReplacedDuringTheRecovery_StaysNextToOurs(string record, string folder, string privateCopy, string expected)
+         => _ = _checkLine(
+            record,
+            folder,
+            privateCopy.Length == 0 ? null : privateCopy,
+            expected,
+            static folders => folders.Once($"Sync {VAULT}", () => folders.Put(VAULT, _content("alien"))));
+
       private static FolderHost _newHost()
          => new(new DeviceState(
             new Dictionary<string, byte[]>(_otherFiles) { [VAULT] = _old },
@@ -617,6 +651,7 @@ namespace UnitTests.Presentation
                   "part" => PART,
                   "previous" => PREVIOUS,
                   "conflict" => CONFLICT,
+                  "conflict-too" => CONFLICT_TOO,
                   "renamed" => RENAMED,
                   "renamed-conflict" => RENAMED_CONFLICT,
                   _ => throw new ArgumentException($"Unknown file: {file[0]}"),

@@ -4,8 +4,8 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Helper
 {
    /// <summary>
-   /// Replaces a small file in one step: whatever stops the app, the file holds its old
-   /// content or the new one, never a part of it.
+   /// Replaces a file in one step: whatever stops the app, the file holds its old content or
+   /// the new one, never a part of it.
    /// </summary>
    internal static class AtomicFile
    {

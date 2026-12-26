@@ -457,10 +457,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          try
          {
             (result, failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
-            renamed = rename is not null
+            if (rename is not null
                && result is VaultWriteBackResult.Written or VaultWriteBackResult.Skipped or VaultWriteBackResult.Restored
-               && await rename.Saved.ConfigureAwait(false)
-               && await _tryRenameAsync(source, rename.NewFileName).ConfigureAwait(false);
+               && await rename.Saved.ConfigureAwait(false))
+            {
+               renamed = await _tryRenameAsync(source, rename.NewFileName).ConfigureAwait(false);
+               if (!renamed)
+               {
+                  // Maybe because someone replaced or removed the vault since that write. The
+                  // working copy goes next, so its changes are looked after once more.
+                  (VaultWriteBackResult last, Exception? reason) = await _tryWriteBackAsync(source).ConfigureAwait(false);
+                  if (last is not (VaultWriteBackResult.Written or VaultWriteBackResult.Skipped))
+                  {
+                     (result, failure) = (last, reason);
+                  }
+               }
+            }
          }
          finally
          {

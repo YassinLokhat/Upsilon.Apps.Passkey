@@ -562,8 +562,10 @@ its Android side is still to be written:
   until it can be, and when the app is stopped, until its next start. A small
   record beside it names the folder and the file. Uninstalling the app or clearing
   its data deletes the copy, with the changes that had not reached the folder. When
-  the storage of the device damages it, the app deletes it, tells the user that
-  those changes are lost, and opens the vault of the folder.
+  the storage of the device damages it, the app tells the user that those changes
+  are lost, deletes it, and opens the vault of the folder. Only the damaged copy of
+  a new vault that never reached its folder goes without a word: nothing tells it
+  from a creation that was interrupted.
 - **Never half a vault**: a save writes a new file, reads it back, then swaps the
   names. Wherever the app is stopped, each `.pku` it leaves in the folder is a
   complete vault, and the next start finishes or undoes what was in progress. With
@@ -573,8 +575,8 @@ its Android side is still to be written:
 - **Another version is never overwritten**: a vault changed elsewhere since it was
   read is left as it is, and this device's version goes next to it. The same goes
   for a folder that loses, during a session, what that session saved there. When the
-  other version was made from this device's, it stays alone and the user is told
-  (see "Known Limitations").
+  other version was made from this device's, it stays alone, and the user is told
+  as long as the session lasts (see "Known Limitations").
 - **Forged files**: before Core opens a file of the folder, the app checks its list
   of entries, then their lengths and checksums, within Core's own size limits.
 
@@ -720,7 +722,8 @@ These are conscious trade-offs, documented for transparency:
   log cannot tell, it keeps both, so a conflict copy can turn out to be useless.
   The log is no proof against someone who can write to the folder: an older vault
   given the newest log passes for a version made from this device's. The user is
-  told that the vault was changed elsewhere, not that it is older.
+  told that the vault was changed elsewhere, not that it is older, and only as long
+  as the session lasts.
 - **Dropped activity rows** (MAUI client, in progress): opening a vault adds rows
   to its activity log. Two versions that differ by those rows only are not a
   conflict: one is kept, and the rows of the other are lost, a failed login on the

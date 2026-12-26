@@ -18,6 +18,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private readonly string _fileName;
       private readonly bool _isNew;
 
+      // Damaged copies of earlier sessions: the login tells that their changes are lost.
+      private readonly List<WorkingCopy> _damaged = [];
+
       private WorkingCopy? _copy;
 
       // The file the user knows the session works in: a conflict copy only once they were told.
@@ -99,7 +102,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          VaultRecord record = new(_folder, _vaults.Folders.GetDisplayName(_folder), name, name, content);
 
          // Lines of the activity log that the folder still refuses: the session goes on from
-         // them, so there is never more than one copy that waits, and none of them is lost.
+         // them, or each session would leave one more copy that waits.
          WorkingCopy? waiting = _vaults.GetClosedCopies().FirstOrDefault(copy => FolderVaults.IsOf(copy, _folder, _fileName) && _isLongerLog(copy, content));
          _copy = _vaults.CheckOut(record, waiting?.ReadVault() ?? bytes);
          _isPostponed = waiting is not null;
@@ -131,9 +134,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                ConflictLabel = conflict;
                result = VaultCheckoutResult.StaleCopyKeptAsConflict;
             }
-            else if (sent == VaultWriteBackResult.WorkingCopyDamaged)
+
+            if (sent == VaultWriteBackResult.WorkingCopyDamaged)
             {
-               result = VaultCheckoutResult.LocalChangesLost;
+               _damaged.Add(copy);
             }
             else if (hasEdits
                && result == VaultCheckoutResult.Fresh
@@ -143,7 +147,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             }
          }
 
-         return result;
+         return _damaged.Count == 0 ? result : VaultCheckoutResult.LocalChangesLost;
       }
 
       private string _find()
@@ -167,7 +171,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private VaultWriteBackResult _writeBack()
       {
          WorkingCopy copy = _checkedOut;
-         _wasSent = true;
+         _noteSent();
          SendResult sent;
          try
          {
@@ -196,6 +200,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             : FolderVaults.ToWriteBack(sent, conflict);
       }
 
+      // Core did open the vault, so the login told what was lost. When it does not, the user
+      // is only told why, and the damaged copies wait for the next opening.
+      private void _noteSent()
+      {
+         _wasSent = true;
+         foreach (WorkingCopy copy in _damaged)
+         {
+            copy.TryDrop();
+         }
+
+         _damaged.Clear();
+      }
+
       private bool _delete()
       {
          WorkingCopy copy = _checkedOut;
@@ -210,7 +227,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          try
          {
             // What was being sent goes too.
-            _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+            if (!_settle(copy))
+            {
+               return false;
+            }
+
             VaultRecord record = copy.Record!;
             IReadOnlyList<string> names = _vaults.Folders.List(_folder);
             string? name = FolderWriter.Find(names, record.FileName);
@@ -237,8 +258,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             // The vault it held is deleted: nothing is left to send, whatever the folder did.
             _failure = null;
             _isPostponed = false;
-            _wasSent = true;
+            _noteSent();
          }
+      }
+
+      // Finishes what was being sent. Not when another file took the name of the vault, and
+      // ours became a conflict copy: that is not the file the user means.
+      private bool _settle(WorkingCopy copy)
+      {
+         _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         return FolderNames.AreSame(copy.Record!.FileName, _knownFile);
       }
 
       // Someone else can have put another version there since the last write.
@@ -248,7 +277,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private bool _rename(string newFileName)
       {
          WorkingCopy copy = _checkedOut;
-         _ = _vaults.Writer.Settle(copy, hasPrivateCopy: true);
+         if (!_settle(copy))
+         {
+            return false;
+         }
+
          VaultRecord record = copy.Record!;
          IReadOnlyList<string> names = _vaults.Folders.List(_folder);
          if (!FolderNames.IsUsable(newFileName)

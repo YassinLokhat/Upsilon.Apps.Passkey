@@ -1391,7 +1391,7 @@ Another copy of Passkey may be using it.</value>
     <value>Your vault was changed elsewhere since you opened it. That version was left as it was; yours is in the same folder, in the file whose name ends with {0}.</value>
   </data>
   <data name="Login_WriteBackRestored" xml:space="preserve">
-    <value>Your vault was no longer in its folder. It was put back there with your changes.</value>
+    <value>Your vault was no longer in its folder. It was put back there.</value>
   </data>
   <data name="Login_WriteBackFailed" xml:space="preserve">
     <value>Your changes are saved on this device but not in your folder yet.</value>
@@ -1408,6 +1408,9 @@ Another copy of Passkey may be using it.</value>
   <data name="Login_WorkingCopyDamaged" xml:space="preserve">
     <value>The copy of your vault kept on this device was damaged. The changes that were not in your folder yet are lost.</value>
   </data>
+  <data name="Login_WorkingCopyDamagedWithConflict" xml:space="preserve">
+    <value>The copy of your vault kept on this device was damaged. The changes that were not in your folder yet are lost. The others are in that folder, in the file whose name ends with {0}.</value>
+  </data>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Your last changes are not saved yet, not even on this device: {0}</value>
   </data>
@@ -1419,6 +1422,9 @@ Another copy of Passkey may be using it.</value>
   </data>
   <data name="Login_StaleCopyKeptAsConflict" xml:space="preserve">
     <value>Your vault was changed elsewhere and was opened as it is. The changes of your interrupted session are in the same folder, in the file whose name ends with {0}.</value>
+  </data>
+  <data name="Login_ChangesInConflictCopy" xml:space="preserve">
+    <value>The changes of your interrupted session are in the same folder, in the file whose name ends with {0}.</value>
   </data>
   <data name="Login_WriteBackFailedWithReason" xml:space="preserve">
     <value>Your changes are saved on this device but not in your folder yet: {0}</value>

@@ -16,6 +16,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          VaultWriteBackResult.Restored => Strings.Login_WriteBackRestored,
          VaultWriteBackResult.SourceMissing => Strings.Login_WriteBackSourceMissing,
          VaultWriteBackResult.SourceChanged => Strings.Login_WriteBackSourceChanged,
+         VaultWriteBackResult.WorkingCopyDamaged when conflictLabel is not null =>
+            Strings.Format(nameof(Strings.Login_WorkingCopyDamagedWithConflict), conflictLabel),
          VaultWriteBackResult.WorkingCopyDamaged => Strings.Login_WorkingCopyDamaged,
          VaultWriteBackResult.Failed when failure is null => Strings.Login_WriteBackFailed,
          VaultWriteBackResult.Failed => Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), ErrorText.Describe(failure)),

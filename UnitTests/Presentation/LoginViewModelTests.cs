@@ -977,7 +977,7 @@ namespace UnitTests.Presentation
 
          _ = viewModel.DatabaseOpened.Should().BeFalse();
          string failure = Strings.Format(nameof(Strings.Login_OpenFailed), Strings.Error_FolderUnreachable);
-         string copy = Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL);
+         string copy = Strings.Format(nameof(Strings.Login_ChangesInConflictCopy), CONFLICT_LABEL);
          _ = viewModel.StatusMessage.Should().Be($"{failure}. {copy}");
          _ = host.EditsIn($"vault {CONFLICT_LABEL}").Should().Be("unsent");
 
@@ -990,21 +990,81 @@ namespace UnitTests.Presentation
       /*
        * The changes of an interrupted session were only on this device, and its storage
        * damaged them: the vault of the folder opens, and the login says that they are lost.
+       * Those that the folder already had, in a conflict copy without its name yet, are not:
+       * the login names that file too, even if an earlier opening failed after it was named.
        */
-      public async Task Case28_FolderHost_DamagedPrivateCopy_TellsThatItsChangesAreLost()
+      [DataRow(false, false)]
+      [DataRow(true, false)]
+      [DataRow(true, true)]
+      public async Task Case28_FolderHost_DamagedPrivateCopy_TellsThatItsChangesAreLost(bool hasConflictCopy, bool failsFirst)
+      {
+         using FolderHost host = _configureFolderHost(out _);
+         byte[] vault = host.Folders.Peek(FolderHost.Vault)!;
+         if (hasConflictCopy)
+         {
+            host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
+         }
+
+         await _leaveUnsentAsync(host, TestVault.Build("unsent"));
+         if (hasConflictCopy)
+         {
+            host.Folders.Put(FolderHost.Vault, vault);
+            host.Folders.Once("Rename", () => host.Folders.Offline = true);
+            _ = await host.Vaults.GetUnsentAsync(send: true);
+            host.Folders.Offline = false;
+         }
+
+         string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
+         File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
+         using LoginViewModel viewModel = new();
+         if (failsFirst)
+         {
+            host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
+            await _openFromFolderAsync(viewModel, host);
+            _ = viewModel.DatabaseOpened.Should().BeFalse();
+            _ = viewModel.StatusMessage.Should().EndWith(Strings.Format(nameof(Strings.Login_ChangesInConflictCopy), CONFLICT_LABEL));
+            host.Folders.Offline = false;
+         }
+
+         await _openFromFolderAsync(viewModel, host);
+
+         string news = WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, hasConflictCopy ? CONFLICT_LABEL : null);
+         _ = viewModel.StatusMessage.Should().Be($"{news} {Strings.Login_EnterPasskeys}");
+         _ = viewModel.DatabaseOpened.Should().BeTrue();
+         _ = host.EditsIn($"vault {CONFLICT_LABEL}").Should().Be(hasConflictCopy ? "unsent" : null);
+         viewModel.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * The user leaves while the vault opens, and never sees that changes are lost: the
+       * next opening tells it.
+       */
+      public async Task Case29_FolderHost_ResetDuringTheOpening_LeavesTheNewsToTheNextOne()
       {
          using FolderHost host = _configureFolderHost(out _);
          await _leaveUnsentAsync(host, TestVault.Build("unsent"));
          string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
          File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
          using LoginViewModel viewModel = new();
+         host.Folders.Once("Read", viewModel.Reset);
 
          await _openFromFolderAsync(viewModel, host);
 
-         _ = viewModel.StatusMessage.Should().Be($"{Strings.Login_WorkingCopyDamaged} {Strings.Login_EnterPasskeys}");
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = viewModel.IsBusy.Should().BeFalse();
+         _ = viewModel.SelectedVaultName.Should().BeEmpty("the reset ran");
+         _ = viewModel.StatusMessage.Should().BeEmpty();
+         _ = host.PrivateCopies.Should().ContainSingle().Which.VaultPath.Should().Be(copy);
+
+         await _openFromFolderAsync(viewModel, host);
+
          _ = viewModel.DatabaseOpened.Should().BeTrue();
+         _ = viewModel.StatusMessage.Should().Be($"{Strings.Login_WorkingCopyDamaged} {Strings.Login_EnterPasskeys}");
          viewModel.Reset();
          _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+         _ = host.PrivateCopies.Should().BeEmpty();
       }
 
       /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>

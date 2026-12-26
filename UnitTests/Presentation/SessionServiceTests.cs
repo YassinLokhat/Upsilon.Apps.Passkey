@@ -992,6 +992,106 @@ namespace UnitTests.Presentation
          _ = reports.Should().BeEmpty();
       }
 
+      [TestMethod]
+      /*
+       * The username changed, but the vault cannot get its new name once the session has
+       * written it. Someone may have replaced it since, and the private copy goes next: one
+       * more write keeps both versions. Nothing is forgotten of what the last one had to
+       * tell, and it was done even if the folder does not answer any more.
+       */
+      [DataRow("replaced", nameof(VaultWriteBackResult.Conflict))]
+      [DataRow("removed, and the new name is taken", nameof(VaultWriteBackResult.Restored))]
+      [DataRow("offline", nameof(VaultWriteBackResult.Written))]
+      public async Task Case16_RefusedRename_WritesOnceMore(string cause, string expected)
+      {
+         using FolderHost host = new();
+         (string[] passkeys, VaultRename rename) = await _saveForRenameAsync(host);
+         byte[] other = TestVault.Build("other");
+         if (cause.StartsWith("removed", StringComparison.Ordinal))
+         {
+            host.Folders.Put(rename.NewFileName, other);
+            host.Folders.Remove(FolderHost.Vault);
+         }
+         else
+         {
+            _beforeTheRename(host, () =>
+            {
+               if (cause == "replaced")
+               {
+                  host.Folders.Put(FolderHost.Vault, other);
+               }
+
+               host.Folders.Offline = cause == "offline";
+            });
+         }
+
+         (VaultRenameOutcome outcome, string message) = await _endAsync(rename);
+
+         _ = outcome.Renamed.Should().BeFalse();
+         _ = outcome.WriteBack.ToString().Should().Be(expected);
+         _ = message.Should().Be(WriteBackText.Describe(outcome.WriteBack, CONFLICT_LABEL));
+         _ = _servicesIn(host, passkeys, cause == "replaced" ? $"vault {CONFLICT_LABEL}" : FolderHost.Vault).Should().Equal("New");
+
+         // Kept when the folder does not answer, and compared with it later.
+         _ = host.PrivateCopies.Should().HaveCount(cause == "offline" ? 1 : 0);
+         host.Folders.Offline = false;
+         _ = (await host.Vaults.GetUnsentAsync(send: true)).News.Should().BeEmpty();
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The vault is removed just before it gets its new name, and its folder is full. The
+       * user is told that the changes are only on this device, and they go to the folder later.
+       */
+      public async Task Case17_RefusedRename_VaultThatCannotBePutBack_IsTold()
+      {
+         using FolderHost host = new();
+         (string[] passkeys, VaultRename rename) = await _saveForRenameAsync(host);
+         _beforeTheRename(host, () =>
+         {
+            host.Folders.Remove(FolderHost.Vault);
+            host.Folders.CutCreateAt = 40;
+         });
+
+         (VaultRenameOutcome outcome, string message) = await _endAsync(rename);
+
+         _ = outcome.Renamed.Should().BeFalse();
+         _ = outcome.WriteBack.Should().Be(VaultWriteBackResult.Failed);
+         _ = message.Should().Be(Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FolderUnreachable));
+         _ = host.PrivateCopies.Should().ContainSingle();
+
+         host.Folders.CutCreateAt = null;
+         _ = (await host.Vaults.GetUnsentAsync(send: true)).News.Should().Equal(Strings.Login_WriteBackRestored);
+         _ = _servicesIn(host, passkeys).Should().Equal("New");
+         _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      /// <summary>A session that saved a new username: its vault gets another name once it ends.</summary>
+      private static async Task<(string[] Passkeys, VaultRename Rename)> _saveForRenameAsync(FolderHost host)
+      {
+         (IDatabase database, string[] passkeys) = await _startInFolderAsync(host);
+         _ = database.User!.AddService("New");
+         VaultRename rename = new("renamed.pku");
+         await AppServices.Session.SaveThenRenameAtEndAsync(database, rename);
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         return (passkeys, rename);
+      }
+
+      // The last write lists the files of the folder, then the rename does.
+      private static void _beforeTheRename(FolderHost host, Action change)
+         => host.Folders.Once("List", () => host.Folders.Once("List", change));
+
+      /// <summary>Ends the session, and returns what became of the vault with the only message of the end.</summary>
+      private static async Task<(VaultRenameOutcome Outcome, string Message)> _endAsync(VaultRename rename)
+      {
+         List<VaultWriteBackEventArgs> reports = [];
+         AppServices.Session.WriteBackCompleted += (_, e) => reports.Add(e);
+         AppServices.Session.EndSession();
+         VaultRenameOutcome outcome = await rename.Outcome.WaitAsync(_patience);
+         return (outcome, reports.Should().ContainSingle().Which.Message);
+      }
+
       private static IDatabase _createDatabase(ISerializationCenter? serialization = null)
       {
          UnitTestsHelper.ClearTestEnvironment();

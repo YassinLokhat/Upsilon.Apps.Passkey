@@ -282,6 +282,8 @@ namespace UnitTests.Presentation
          _ = WriteBackText.Describe(VaultWriteBackResult.SourceMissing).Should().Be(Strings.Login_WriteBackSourceMissing);
          _ = WriteBackText.Describe(VaultWriteBackResult.SourceChanged).Should().Be(Strings.Login_WriteBackSourceChanged);
          _ = WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged).Should().Be(Strings.Login_WorkingCopyDamaged);
+         _ = WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, "(label).pku").Should().Contain("(label).pku")
+            .And.StartWith(Strings.Login_WorkingCopyDamaged);
          _ = WriteBackText.Describe(VaultWriteBackResult.Conflict, "(label).pku").Should().Contain("(label).pku");
          _ = WriteBackText.Describe(VaultWriteBackResult.SourceDamaged, "(label).pku").Should().Contain("(label).pku")
             .And.NotBe(WriteBackText.Describe(VaultWriteBackResult.Conflict, "(label).pku"));

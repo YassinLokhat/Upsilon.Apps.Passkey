@@ -1391,7 +1391,7 @@ Une autre copie de Passkey l'utilise peut-être.</value>
     <value>Votre coffre a été modifié ailleurs depuis son ouverture. Cette version est restée telle quelle ; la vôtre est dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
   </data>
   <data name="Login_WriteBackRestored" xml:space="preserve">
-    <value>Votre coffre n&apos;était plus dans son dossier. Il y a été remis avec vos modifications.</value>
+    <value>Votre coffre n&apos;était plus dans son dossier. Il y a été remis.</value>
   </data>
   <data name="Login_WriteBackFailed" xml:space="preserve">
     <value>Vos modifications sont enregistrées sur cet appareil mais pas encore dans votre dossier.</value>
@@ -1408,6 +1408,9 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   <data name="Login_WorkingCopyDamaged" xml:space="preserve">
     <value>La copie de votre coffre gardée sur cet appareil a été endommagée. Les modifications qui n&apos;étaient pas encore dans votre dossier sont perdues.</value>
   </data>
+  <data name="Login_WorkingCopyDamagedWithConflict" xml:space="preserve">
+    <value>La copie de votre coffre gardée sur cet appareil a été endommagée. Les modifications qui n&apos;étaient pas encore dans votre dossier sont perdues. Les autres s&apos;y trouvent, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Vos dernières modifications ne sont pas encore enregistrées, même sur cet appareil : {0}</value>
   </data>
@@ -1419,6 +1422,9 @@ Une autre copie de Passkey l'utilise peut-être.</value>
   </data>
   <data name="Login_StaleCopyKeptAsConflict" xml:space="preserve">
     <value>Votre coffre a été modifié ailleurs et a été ouvert tel quel. Les modifications de votre session interrompue sont dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
+  </data>
+  <data name="Login_ChangesInConflictCopy" xml:space="preserve">
+    <value>Les modifications de votre session interrompue sont dans le même dossier, dans le fichier dont le nom se termine par {0}.</value>
   </data>
   <data name="Login_WriteBackFailedWithReason" xml:space="preserve">
     <value>Vos modifications sont enregistrées sur cet appareil mais pas encore dans votre dossier : {0}</value>

@@ -107,10 +107,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       public Task<string> MoveUnsentAsync(string id, string folder)
          => _runAsync(() => _moveUnsent(id, folder));
 
+      /// <summary>
+      /// Whether the changes of this copy are for this vault. A damaged one is of the vault it
+      /// was made from, even once what it was sending is a conflict copy: that is where its
+      /// loss is told.
+      /// </summary>
       internal static bool IsOf(WorkingCopy copy, string folder, string fileName)
          => copy.Record is { } record
             && record.Folder == folder
-            && FolderNames.AreSame(record.FileName, fileName);
+            && (FolderNames.AreSame(record.FileName, fileName)
+               || (FolderNames.AreSame(record.LocalName, fileName) && copy.IsDamaged()));
 
       internal static VaultWriteBackResult ToWriteBack(SendResult sent, string? conflictLabel) => sent switch
       {
@@ -148,7 +154,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>
       /// Sends a closed working copy to its folder, then deletes it. Fails when its changes
       /// cannot be sent. A copy that only has new lines of the activity log then stays, without
-      /// a word, for the next time.
+      /// a word, for the next time. A damaged one stays too: the caller deletes it once the
+      /// user is told.
       /// </summary>
       /// <returns>
       /// The label is set when its changes ended up in a conflict copy, even one made by the
@@ -162,13 +169,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             return (VaultWriteBackResult.Skipped, null);
          }
 
-         VaultRecord record = copy.Record!;
-         string? conflict = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone or SendResult.Unreadable
+         string? conflict = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone
+            || copy.Record is not { } record
             || FolderNames.AreSame(record.FileName, record.LocalName)
             ? null
             : FolderNames.ConflictLabel(record.FileName);
 
-         copy.Drop();
+         if (sent != SendResult.Unreadable)
+         {
+            copy.Drop();
+         }
+
          _ = _failures.Remove(copy.Id);
          return (ToWriteBack(sent, conflict), conflict);
       }
@@ -346,8 +357,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             if (copy.Record is not null)
             {
-               (VaultWriteBackResult result, string? conflict) = SendClosed(copy);
-               return WriteBackText.Describe(result, conflict);
+               return _sendAndTell(copy);
             }
 
             // Its folder is unknown: the user picks one. Without a vault, nothing is lost.
@@ -369,6 +379,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          }
 
          return string.Empty;
+      }
+
+      private string _sendAndTell(WorkingCopy copy)
+      {
+         (VaultWriteBackResult result, string? conflict) = SendClosed(copy);
+         if (result == VaultWriteBackResult.WorkingCopyDamaged)
+         {
+            copy.Drop();
+         }
+
+         return WriteBackText.Describe(result, conflict);
       }
 
       private string _moveUnsent(string id, string folder)
@@ -393,14 +414,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          try
          {
-            (VaultWriteBackResult result, string? conflict) = SendClosed(copy);
-            return WriteBackText.Describe(result, conflict);
+            return _sendAndTell(copy);
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
             if (isMoving && former is not null)
             {
-               // A move that fails changes nothing: the first folder may be the one that answers next.
+               // The first folder may be the one that answers next. A vault that already has its
+               // name in the other one stays there: complete, and the next try finds it.
                if (copy.Record?.Sending is { } sending)
                {
                   _ = Writer.TryDelete(folder, sending.Part);

@@ -287,8 +287,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
                username,
                cancellationToken).ConfigureAwait(true);
 
-            // The host closed while the vault was opening: never publish it.
-            if (_disposed)
+            // The host closed, or the user left, while the vault was opening: never publish it.
+            // Nobody was told of changes that are lost, so the next opening tells it.
+            if (_disposed || _resetPending)
             {
                database.Close();
                return;
@@ -313,7 +314,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
                VaultCheckoutResult.RecoveredLocalChanges => $"{Strings.Login_RecoveredLocalChanges} {Strings.Login_EnterPasskeys}",
                VaultCheckoutResult.StaleCopyKeptAsConflict =>
                   $"{Strings.Format(nameof(Strings.Login_StaleCopyKeptAsConflict), opened.ConflictLabel)} {Strings.Login_EnterPasskeys}",
-               VaultCheckoutResult.LocalChangesLost => $"{Strings.Login_WorkingCopyDamaged} {Strings.Login_EnterPasskeys}",
+               VaultCheckoutResult.LocalChangesLost =>
+                  $"{WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, opened.ConflictLabel)} {Strings.Login_EnterPasskeys}",
                _ => Strings.Login_EnterPasskeys,
             };
          }
@@ -342,8 +344,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
          finally
          {
-            // Not handed to the session (open failed): release it now, with its
-            // working copy.
+            // Not handed to the session (the open failed, or the user left): release it now,
+            // with its working copy.
             if (source is not null)
             {
                _ = await AppServices.Session.RunSourceOperationAsync(async () =>
@@ -355,12 +357,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
             _vaultOperationRunning = false;
             IsBusy = false;
-         }
-
-         if (_resetPending)
-         {
-            _resetNow();
-            return;
+            if (_resetPending)
+            {
+               _resetNow();
+            }
          }
 
          if (DatabaseOpened)
@@ -536,7 +536,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       // opening the vault again would not tell it.
       private void _reportOpenFailure(string title, string message, IVaultSource? source)
          => _reportError(title, source?.ConflictLabel is { } copy
-            ? $"{message.TrimEnd('.')}. {WriteBackText.Describe(VaultWriteBackResult.Conflict, copy)}"
+            ? $"{message.TrimEnd('.')}. {Strings.Format(nameof(Strings.Login_ChangesInConflictCopy), copy)}"
             : message);
 
       private void _reportError(string title, string message)

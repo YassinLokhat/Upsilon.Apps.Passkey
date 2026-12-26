@@ -784,8 +784,8 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * Someone removes the vault as it is being written: before it is set aside, or once the
-       * new version has its name. Nothing tells the first one from the instant between the
-       * two renames, so the vault comes back, and the user is told, whatever was written.
+       * new version has its name. Nothing tells either from the instant between the two
+       * renames, so the vault comes back, and the user is told, whatever was written.
        */
       [DataRow($"Rename {VAULT} >", "new")]
       [DataRow($"Rename {VAULT} >", "old")]
@@ -796,10 +796,7 @@ namespace UnitTests.Presentation
          byte[] saved = _edit(copy, edits, auditRows: 5);
          _folders.Once(call, () => _folders.Remove(VAULT));
 
-         SendResult result = _writer.Send(copy, isOpen: true);
-
-         // Removed after the swap, the version set aside took its name back, then was replaced as usual.
-         _ = result.Should().Be(call.StartsWith("Sync", StringComparison.Ordinal) ? SendResult.Written : SendResult.Restored);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Restored);
          _ = _folders.NamesIn().Should().Equal(VAULT);
          _ = _folders.Peek(VAULT).Should().Equal(saved);
       }
@@ -835,10 +832,11 @@ namespace UnitTests.Presentation
       [TestMethod]
       /*
        * A write that was interrupted before its last rename is finished later. That is only
-       * news when someone removed the vault: not when the app itself had moved it away, nor for
-       * a file that was not there yet.
+       * news when someone removed the vault: not when the app itself had moved it away, even if
+       * a power loss then cut the new version, nor for a file that was not there yet.
        */
       [DataRow("a save", $"Rename {PART}")]
+      [DataRow("a save cut by a power loss", $"Rename {PART}")]
       [DataRow("a new vault", "Rename")]
       [DataRow("a conflict copy", "Rename")]
       public void Case38_InterruptedWrite_FinishedLater_IsNotNews(string written, string lastRename)
@@ -858,6 +856,10 @@ namespace UnitTests.Presentation
          _folders.Once(lastRename, () => _folders.Offline = true);
          _ = _sending(copy).Should().Throw<VaultFolderException>();
          _folders.Offline = false;
+         if (written == "a save cut by a power loss")
+         {
+            _folders.Put(PART, saved[..40]);
+         }
 
          _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Written);
          _ = _folders.Peek(copy.Record!.FileName).Should().Equal(saved);
@@ -881,6 +883,75 @@ namespace UnitTests.Presentation
 
          _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Conflict);
          _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, "theirs"));
+      }
+
+      [TestMethod]
+      /*
+       * Only lines of the activity log were being written when the folder stopped answering,
+       * before or after the older version was set aside. When it answers again, a damaged file
+       * has the name of the vault. The file that waits is complete: it gets the name of a
+       * conflict copy at once, and is never deleted, even for a moment. The user is told that
+       * their vault is damaged, not that it was changed.
+       */
+      [DataRow($"Rename {VAULT} >")]
+      [DataRow($"Rename {PART}")]
+      public void Case40_DamagedWhileAWriteWithoutEditsWaits_KeepsTheFileThatWaits(string lastCall)
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] opened = _edit(copy, "old", auditRows: 5);
+         _folders.Once(lastCall, () => _folders.Offline = true);
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Postponed);
+         _folders.Offline = false;
+         _folders.Put(VAULT, TestVault.Damage(opened));
+
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Damaged);
+
+         _ = _editsInFolder().Should().Equal((CONFLICT, "old"), (VAULT, null));
+         _ = _folders.Peek(CONFLICT).Should().Equal(opened);
+         _ = _folders.Calls.Should().NotContain($"Delete {PART}");
+         _ = copy.Record!.FileName.Should().Be(CONFLICT, "the message names it");
+      }
+
+      [TestMethod]
+      /*
+       * A write waits between its two renames, and someone removes the version set aside. The
+       * next one puts the vault back, then starts again because another device opens it at
+       * that very moment. The user is told that it was missing all the same.
+       */
+      public void Case41_PutBackThenOpenedElsewhere_IsStillNews()
+      {
+         WorkingCopy copy = _checkOut();
+         _ = _edit(copy, "new");
+         _folders.Once($"Rename {PART}", () => _folders.Offline = true);
+         _ = _sending(copy).Should().Throw<VaultFolderException>();
+         _folders.Offline = false;
+         _folders.Remove(PREVIOUS);
+
+         _ = _edit(copy, "newer");
+         _folders.Once($"Create {PART}", () => _folders.Once($"Sync {VAULT}", () => _editElsewhere("newer", auditRows: 5)));
+
+         _ = _writer.Send(copy, isOpen: true).Should().Be(SendResult.Restored);
+         _ = _editsInFolder().Should().Equal((VAULT, "newer"));
+      }
+
+      [TestMethod]
+      /*
+       * The vault of the folder is damaged, and the folder stops answering while a complete
+       * copy goes next to it. The write that ends this still says that the vault is damaged,
+       * not that someone changed it.
+       */
+      public void Case42_InterruptedCopyOfADamagedVault_IsStillToldAsDamaged()
+      {
+         WorkingCopy copy = _checkOut();
+         byte[] saved = _edit(copy, "new");
+         _folders.Put(VAULT, TestVault.Damage(saved));
+         _folders.Once("Rename", () => _folders.Offline = true);
+         _ = _sending(copy).Should().Throw<VaultFolderException>();
+         _folders.Offline = false;
+
+         _ = _writer.Send(copy, isOpen: false).Should().Be(SendResult.Damaged);
+         _ = _editsInFolder().Should().Equal((CONFLICT, "new"), (VAULT, null));
+         _ = copy.Record!.FileName.Should().Be(CONFLICT);
       }
 
       /// <summary>A folder with a vault, and its private copy, as after an opening.</summary>

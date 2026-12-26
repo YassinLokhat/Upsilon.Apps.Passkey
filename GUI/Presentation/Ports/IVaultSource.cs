@@ -76,7 +76,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <summary>An interrupted run's changes conflicted with the source and were set aside.</summary>
       StaleCopyKeptAsConflict = 2,
 
-      /// <summary>The working copy of an interrupted run was damaged: its changes that the durable vault lacks are lost.</summary>
+      /// <summary>
+      /// The working copy of an interrupted run was damaged: its changes that were nowhere
+      /// else are lost. What was already sent may be in a conflict copy.
+      /// </summary>
       LocalChangesLost = 3,
    }
 
@@ -111,7 +114,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </summary>
       SourceChanged = 7,
 
-      /// <summary>The working copy was damaged and deleted: the changes that were only there are lost.</summary>
+      /// <summary>The working copy was damaged: the changes that were only there are lost.</summary>
       WorkingCopyDamaged = 8,
    }
 

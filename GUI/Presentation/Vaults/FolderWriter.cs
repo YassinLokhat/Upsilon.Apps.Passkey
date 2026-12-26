@@ -13,7 +13,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>The folder holds this version.</summary>
       Written = 1,
 
-      /// <summary>The vault was missing: it was put back, with its changes.</summary>
+      /// <summary>The vault was missing: it was put back.</summary>
       Restored = 2,
 
       /// <summary>The folder's version was changed elsewhere, and lacks changes this one has: it was left alone, and this one put next to it.</summary>
@@ -62,7 +62,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>The longest file Core opens (<c>ResourceBudgets.MaxArchiveBytes</c>, not visible here).</summary>
       public const int MaxVaultBytes = 72 * 1024 * 1024;
 
-      // A device leaves one at most, and reading a forged one can take seconds.
+      // There is rarely more than one, and reading a forged one can take seconds.
       private const int MAX_PARTS_READ = 3;
 
       private readonly IVaultFolders _folders = folders ?? throw new ArgumentNullException(nameof(folders));
@@ -110,14 +110,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// another state this method knows, with the same record: being stopped here too changes nothing.
       /// </summary>
       /// <param name="hasPrivateCopy">The working copy still holds a complete vault: what was being sent can be sent again.</param>
-      /// <returns>Whether someone had removed the vault, and it came back.</returns>
-      public bool Settle(WorkingCopy copy, bool hasPrivateCopy)
+      /// <returns>
+      /// What the user must know of it: <see cref="SendResult.Restored"/> when someone had
+      /// removed the vault, <see cref="SendResult.Damaged"/> when a damaged file took its name.
+      /// Else <see cref="SendResult.Nothing"/>: the name of the file tells a conflict copy.
+      /// </returns>
+      public SendResult Settle(WorkingCopy copy, bool hasPrivateCopy)
       {
          ArgumentNullException.ThrowIfNull(copy);
 
          if (copy.Record is not { Sending: { } sending } record)
          {
-            return false;
+            return SendResult.Nothing;
          }
 
          string folder = record.Folder;
@@ -136,7 +140,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             {
                if (part is not null)
                {
-                  _clearPart(record, part, sending.New, keepNew: false);
+                  _clearPart(record, part, sending.New);
                }
 
                _take(folder, target.Name, sending.Part);
@@ -149,6 +153,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             target = previous with { Name = sending.Target };
             previous = null;
          }
+
+         // A conflict copy is being written, maybe because the vault itself is damaged: the app
+         // was stopped, or the folder failed, before that was told.
+         SendResult news = !FolderNames.AreSame(sending.Target, record.FileName)
+            && _look(folder, names, record.FileName, line: null) is { Vault: null }
+            ? SendResult.Damaged
+            : SendResult.Nothing;
 
          // Someone gave the vault another file while it had no name. Theirs keeps the name, and
          // this write goes on as a conflict copy. When it was not complete yet, the version set
@@ -168,7 +179,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             {
                if (part is not null)
                {
-                  _clearPart(record, part, sending.New, keepNew: false);
+                  _clearPart(record, part, sending.New);
                }
 
                sending = new VaultSending(previous.Vault!, name, previous.Name, previous.Vault!.LastLine);
@@ -176,6 +187,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             }
 
             copy.Save(record with { Sending = sending });
+            news = target.Vault is null ? SendResult.Damaged : news;
+            target = null;
+         }
+
+         // The file that waits is complete, and the one that has the name of the vault lacks its
+         // data. It becomes a conflict copy too when nothing would send it again. Either the
+         // private copy is lost, or this write had no change: someone then replaced the version
+         // it comes from, and the file can be all that is left of the vault.
+         if (part?.Content == sending.New.Content
+            && (!hasPrivateCopy || record.Base?.Edits == sending.New.Edits)
+            && target is not null
+            && !_hasAllOf(target, sending.New))
+         {
+            sending = sending with { Target = _conflictName(folder, record.FileName) };
+            copy.Save(record with { Sending = sending });
+            news = target.Vault is null ? SendResult.Damaged : news;
             target = null;
          }
 
@@ -189,16 +216,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                _take(folder, part.Name, sending.Target);
                target = part with { Name = sending.Target };
                part = null;
-               isPutBack = previous is null
-                  && record.Base is not null
-                  && FolderNames.AreSame(sending.Target, record.FileName);
+
+               // The app leaves both between the two renames.
+               isPutBack = previous is null;
             }
             else if (previous is not null)
             {
                _take(folder, previous.Name, sending.Target);
                target = previous with { Name = sending.Target };
                previous = null;
+
+               // An unfinished one was cut by a power loss, and nobody removed anything.
+               isPutBack = part is null;
             }
+
+            // A new vault was not there before, nor was a conflict copy.
+            isPutBack &= record.Base is not null && FolderNames.AreSame(sending.Target, record.FileName);
          }
 
          // The new version must survive a power cut before anything older goes.
@@ -210,14 +243,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          if (part is not null)
          {
-            _clearPart(record, part, sending.New, keepNew: !isThere && !hasPrivateCopy);
+            if (isThere && part.Content == sending.New.Content)
+            {
+               _lookAgain(folder, target!);
+            }
+
+            _clearPart(record, part, sending.New);
          }
 
          if (previous is not null)
          {
-            _clearPrevious(record, previous, canGo: target is not null
+            bool canGo = target is not null
                && ((isThere && previous.Content == sending.Replaced)
-               || (previous.Vault is not null && previous.Edits == target.Edits)));
+               || (previous.Vault is not null && previous.Edits == target.Edits));
+            _clearPrevious(record, previous, canGo ? target : null);
          }
 
          // With no change in it, the write may not have begun: the version it replaces has the
@@ -234,7 +273,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
                   : record.Base,
                Sending = null,
             });
-         return isPutBack;
+         return isPutBack ? SendResult.Restored : news;
       }
 
       /// <summary>The name of <paramref name="names"/> that is <paramref name="name"/>, else the one that only differs by its case.</summary>
@@ -360,7 +399,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private SendResult _send(WorkingCopy copy, byte[]? bytes, VaultFingerprint? mine, bool isOpen)
       {
          bool isDamaged = mine is null && copy.IsDamaged();
-         bool isPutBack = false;
+         SendResult news = SendResult.Nothing;
 
          // Someone else can change the folder at any time. Once is bad luck, and starting
          // again deals with it; twice in a row, it is still being changed.
@@ -368,7 +407,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             try
             {
-               isPutBack |= Settle(copy, hasPrivateCopy: mine is not null);
+               SendResult settled = Settle(copy, hasPrivateCopy: mine is not null);
+               news = settled == SendResult.Nothing ? news : settled;
                if (bytes is null || mine is null)
                {
                   return isDamaged ? SendResult.Unreadable : SendResult.Nothing;
@@ -376,7 +416,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
                if (_compareAndWrite(copy, bytes, mine, isOpen) is { } result)
                {
-                  return isPutBack && result is SendResult.Nothing or SendResult.Written ? SendResult.Restored : result;
+                  return news != SendResult.Nothing && result is SendResult.Nothing or SendResult.Written ? news : result;
                }
             }
             catch (VaultFolderException ex) when (ex.Issue == VaultFolderIssue.NotFound)
@@ -570,10 +610,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private static bool _hasAllOf(FolderFile file, VaultFingerprint version)
          => file.Edits == version.Edits || file.HasLine;
 
-      // An interrupted write is deleted, unless it is the only copy of what it holds.
-      private void _clearPart(VaultRecord record, FolderFile part, VaultFingerprint version, bool keepNew)
+      // An interrupted write is deleted: the folder or the private copy has all of it. Another
+      // vault under that name is someone's.
+      private void _clearPart(VaultRecord record, FolderFile part, VaultFingerprint version)
       {
-         if (part.Content == version.Content ? keepNew : part.Vault is not null)
+         if (part.Vault is not null && part.Content != version.Content)
          {
             _take(record.Folder, part.Name, _conflictName(record.Folder, record.FileName));
          }
@@ -585,15 +626,26 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       // The version set aside goes once the folder holds all of it elsewhere, and unless
       // someone changed it since it was looked at.
-      private void _clearPrevious(VaultRecord record, FolderFile previous, bool canGo)
+      private void _clearPrevious(VaultRecord record, FolderFile previous, FolderFile? newer)
       {
-         if (canGo && Holds(record.Folder, previous.Name, previous.Content))
+         if (newer is not null && Holds(record.Folder, previous.Name, previous.Content))
          {
+            _lookAgain(record.Folder, newer);
             _ = TryDelete(record.Folder, previous.Name);
          }
          else
          {
             _take(record.Folder, previous.Name, _conflictName(record.Folder, record.FileName));
+         }
+      }
+
+      // Right before a complete version is deleted because this file has all of it: someone may
+      // have replaced this one since it was read. The next attempt starts from what is there.
+      private void _lookAgain(string folder, FolderFile file)
+      {
+         if (!Holds(folder, file.Name, file.Content))
+         {
+            throw new VaultFolderException(VaultFolderIssue.NotFound);
          }
       }
 
