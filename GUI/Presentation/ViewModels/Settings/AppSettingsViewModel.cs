@@ -510,7 +510,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          double pct = 100.0 * progress.CompletedPrefixes / progress.TotalPrefixes;
          return progress.IsRefresh
-            ? Strings.Format(nameof(Strings.Msg_OfflineLeakUpdateProgress), pct, progress.CompletedPrefixes, progress.TotalPrefixes, progress.UnchangedPrefixes, progress.ChangedPrefixes, _mebibytes(progress.DownloadedBytes))
+            ? Strings.Format(nameof(Strings.Msg_OfflineLeakUpdateProgress), pct, progress.ChangedPrefixes, _mebibytes(progress.DownloadedBytes))
             : Strings.Format(nameof(Strings.Msg_OfflineLeakBuildProgress), pct, progress.CompletedPrefixes, progress.TotalPrefixes, progress.InsertedHashes);
       }
 

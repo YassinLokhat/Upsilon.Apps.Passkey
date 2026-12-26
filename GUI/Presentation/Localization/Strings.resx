@@ -1222,7 +1222,7 @@ This downloads the whole HIBP corpus again (tens of GiB) and can take several ho
     <value>{0:0.00}% · prefixes {1}/{2} · hashes ≈ {3}</value>
   </data>
   <data name="Msg_OfflineLeakUpdateProgress" xml:space="preserve">
-    <value>{0:0.00}% · ranges {1}/{2} · unchanged {3} · refreshed {4} · {5:0.0} MiB</value>
+    <value>{0:0.00}% · refreshed {1} · {2:0.0} MiB</value>
   </data>
   <data name="Msg_OfflineLeakAlreadyUpToDate" xml:space="preserve">
     <value>Already up to date.</value>
