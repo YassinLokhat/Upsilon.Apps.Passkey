@@ -6,19 +6,16 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 {
    internal sealed class SessionService : ISessionService, IDisposable
    {
       private readonly Lock _gate = new();
-      private readonly Lock _writeBackGate = new();
-      private Task _writeBackTail = Task.CompletedTask;
-      private readonly Dictionary<IDatabase, IVaultSource> _sources = new(ReferenceEqualityComparer.Instance);
-      private readonly Dictionary<IDatabase, TaskCompletionSource<bool>> _deleting = new(ReferenceEqualityComparer.Instance);
-      private readonly Dictionary<IDatabase, (string FileName, TaskCompletionSource<VaultRenameOutcome> Done)> _renaming = new(ReferenceEqualityComparer.Instance);
+      private readonly Dictionary<IDatabase, TrackedVault> _tracked = new(ReferenceEqualityComparer.Instance);
+      private Task _lastTurn = Task.CompletedTask;
       private IDatabase? _database;
-      private readonly HashSet<IVaultSource> _conflicted = [];
       private IClipboardService? _clipboard;
       private bool _disposed;
 
@@ -54,109 +51,37 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
          lock (_gate)
          {
-            _sources[database] = source;
+            _tracked[database] = new TrackedVault(source);
          }
 
          // Core raises DatabaseClosed after the final flush and once the file
          // lock is released, so the working copy is complete at that point.
-         void onClosed(object? sender, LogoutEventArgs e)
+         database.DatabaseClosed += _onDatabaseClosed;
+         if (source.IsWorkingCopy)
          {
-            database.DatabaseClosed -= onClosed;
-            TaskCompletionSource<bool>? deleted;
-            (string FileName, TaskCompletionSource<VaultRenameOutcome> Done) rename;
-            bool renaming;
-            lock (_gate)
-            {
-               _ = _sources.Remove(database);
-               _ = _conflicted.Remove(source);
-               _ = _deleting.Remove(database, out deleted);
-               renaming = _renaming.Remove(database, out rename);
-            }
-
-            _ = _enqueue(deleted is not null
-               ? () => _deleteThenDisposeAsync(source, deleted)
-               : renaming
-               ? () => _writeBackRenameThenDisposeAsync(source, rename.FileName, rename.Done)
-               : () => _writeBackThenDisposeAsync(source));
+            // Not only the session's vault: the login saves too, before the session starts.
+            database.DatabaseSaved += _onDatabaseSaved;
          }
-
-         database.DatabaseClosed += onClosed;
       }
 
-      public async Task<VaultWriteBackResult?> FlushToSourceAsync()
-      {
-         IDatabase? database;
-         IVaultSource? source = null;
-         lock (_gate)
-         {
-            database = _database;
-            if (database is not null)
-            {
-               _ = _sources.TryGetValue(database, out source);
-            }
-         }
-
-         if (database is null || source is null)
-         {
-            return null;
-         }
-
-         // After a conflict every later flush would conflict again and add one more copy;
-         // the user was told once, the final write-back at close still runs.
-         lock (_gate)
-         {
-            if (_conflicted.Contains(source))
-            {
-               return VaultWriteBackResult.Conflict;
-            }
-         }
-
-         VaultWriteBackResult? result = null;
-         await _enqueue(async () =>
-         {
-            try
-            {
-               database.FlushPendingChanges();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-               // Writing back the older file would claim the latest edits are saved.
-               AppServices.Log.Warn($"Flushing pending changes failed: {ErrorText.ForLog(ex)}");
-               result = VaultWriteBackResult.Failed;
-               _report(VaultWriteBackResult.Failed, ex);
-               return;
-            }
-
-            (VaultWriteBackResult written, Exception? failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
-            result = written;
-            if (written == VaultWriteBackResult.Conflict)
-            {
-               lock (_gate)
-               {
-                  _ = _conflicted.Add(source);
-               }
-            }
-
-            _report(written, failure);
-         }).ConfigureAwait(false);
-
-         return result;
-      }
+      public Task<VaultWriteBackResult?> FlushToSourceAsync()
+         => Database is { } database
+            ? _flushAsync(database)
+            : Task.FromResult<VaultWriteBackResult?>(null);
 
       public void DeleteVault() => _ = DeleteVaultAsync();
 
-      public Task<bool> DeleteVaultAsync()
+      public Task<VaultDeleteResult> DeleteVaultAsync()
       {
          IDatabase database;
-         TaskCompletionSource<bool> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-         bool tracked;
+         TaskCompletionSource<VaultDeleteResult> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+         TrackedVault? tracked;
          lock (_gate)
          {
             database = _database ?? throw new InvalidOperationException("No active session.");
-            tracked = _sources.ContainsKey(database);
-            if (tracked)
+            if (_tracked.TryGetValue(database, out tracked))
             {
-               _deleting[database] = done;
+               tracked.Deletion = done;
             }
          }
 
@@ -168,7 +93,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          {
             lock (_gate)
             {
-               _ = _deleting.Remove(database);
+               tracked?.Deletion = null;
             }
 
             throw;
@@ -176,48 +101,46 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
          EndSession(closeDatabase: false);
 
-         if (!tracked)
+         if (tracked is null)
          {
             // Untracked vaults are the real file: Core's delete is the whole job.
-            done.TrySetResult(true);
+            done.SetResult(VaultDeleteResult.Deleted);
          }
 
          return done.Task;
       }
 
-      public async Task<VaultRenameOutcome> EndSessionAndRenameAsync(string newFileName)
+      public async Task SaveThenRenameAtEndAsync(IDatabase database, VaultRename rename)
       {
-         ArgumentException.ThrowIfNullOrWhiteSpace(newFileName);
+         ArgumentNullException.ThrowIfNull(database);
+         ArgumentNullException.ThrowIfNull(rename);
 
-         IDatabase database;
-         TaskCompletionSource<VaultRenameOutcome> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
-         bool tracked;
+         TrackedVault? tracked;
          lock (_gate)
          {
-            database = _database ?? throw new InvalidOperationException("No active session.");
-            tracked = _sources.ContainsKey(database);
-            if (tracked)
+            // Before the save, which an auto-logout can follow at once.
+            if (_tracked.TryGetValue(database, out tracked))
             {
-               _renaming[database] = (newFileName, done);
+               tracked.Rename = rename;
             }
          }
 
-         string databaseFile = database.DatabaseFile;
-         EndSession();
-
-         if (tracked)
+         bool isSaved = false;
+         try
          {
-            return await done.Task.ConfigureAwait(false);
+            await database.SaveAsync().ConfigureAwait(false);
+            isSaved = true;
+         }
+         finally
+         {
+            rename.SetSaved(isSaved);
          }
 
-         if (AppServices.VaultSources is not { } factory)
+         if (tracked is null)
          {
-            return new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, databaseFile);
+            // Nothing says where the vault comes from: it keeps its name.
+            rename.SetOutcome(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, database.DatabaseFile));
          }
-
-         IVaultSource source = await factory.OpenPathAsync(databaseFile).ConfigureAwait(false);
-         _ = _enqueue(() => _writeBackRenameThenDisposeAsync(source, newFileName, done));
-         return await done.Task.ConfigureAwait(false);
       }
 
       public void StartSession(IDatabase database)
@@ -271,7 +194,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             {
                if (closeDatabase)
                {
-                  database.Close();
+                  _close(database);
                }
             },
             _announceEnd);
@@ -279,15 +202,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public async Task<bool> FlushWriteBacksAsync(TimeSpan timeout)
       {
-         Task tail;
-         lock (_writeBackGate)
+         Task lastTurn;
+         lock (_gate)
          {
-            tail = _writeBackTail;
+            lastTurn = _lastTurn;
          }
 
          try
          {
-            await tail.WaitAsync(timeout).ConfigureAwait(false);
+            await lastTurn.WaitAsync(timeout).ConfigureAwait(false);
             return true;
          }
          catch (TimeoutException)
@@ -388,81 +311,221 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private void _onSecretCopied(object? sender, ClipboardSecretCopiedEventArgs e)
          => User?.RememberClipboardSecret(e.Text);
 
+      private void _close(IDatabase database)
+      {
+         try
+         {
+            database.Close();
+         }
+         finally
+         {
+            _releaseSource(database);
+         }
+      }
+
+      private void _onDatabaseSaved(object? sender, EventArgs e)
+      {
+         if (sender is IDatabase database)
+         {
+            _ = _flushAsync(database);
+         }
+      }
+
+      private void _onDatabaseClosed(object? sender, LogoutEventArgs e)
+      {
+         if (sender is IDatabase database)
+         {
+            _releaseSource(database);
+         }
+      }
+
+      /// <summary>
+      /// Queues the last operation on the source of a vault that closed. Not only for
+      /// <see cref="IDatabase.DatabaseClosed"/>: when another thread is already closing the
+      /// vault, <see cref="IDatabase.Close"/> can return before that event, and whoever then
+      /// waits for the queue must find this operation in it.
+      /// </summary>
+      private void _releaseSource(IDatabase database)
+      {
+         TrackedVault? tracked;
+         TaskCompletionSource<VaultDeleteResult>? deletion;
+         VaultRename? rename;
+         Turn turn;
+         lock (_gate)
+         {
+            if (!_tracked.Remove(database, out tracked))
+            {
+               return;
+            }
+
+            deletion = tracked.Deletion;
+            rename = tracked.Rename;
+            turn = _takeTurn_NoLock();
+         }
+
+         database.DatabaseClosed -= _onDatabaseClosed;
+         database.DatabaseSaved -= _onDatabaseSaved;
+         _ = turn.RunAsync(deletion is null
+            ? () => _writeBackThenDisposeAsync(tracked.Source, rename)
+            : () => _deleteThenDisposeAsync(tracked.Source, deletion));
+      }
+
       /// <summary>
       /// One source operation at a time, in request order: a new session or a
       /// flush must not race a previous write on the same durable source.
       /// </summary>
       private Task _enqueue(Func<Task> work)
       {
-         lock (_writeBackGate)
+         Turn turn;
+         lock (_gate)
          {
-            _writeBackTail = _runAfterAsync(_writeBackTail, work);
-            return _writeBackTail;
-         }
-      }
-
-      private static async Task _runAfterAsync(Task previous, Func<Task> work)
-      {
-         // A faulted predecessor must not block every later write-back.
-         await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-         await work().ConfigureAwait(false);
-      }
-
-      private async Task _writeBackThenDisposeAsync(IVaultSource source)
-      {
-         (VaultWriteBackResult result, Exception? failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
-         await _disposeAsync(source).ConfigureAwait(false);
-         _report(result, failure);
-      }
-
-      private async Task _writeBackRenameThenDisposeAsync(
-         IVaultSource source,
-         string newFileName,
-         TaskCompletionSource<VaultRenameOutcome> done)
-      {
-         (VaultWriteBackResult result, Exception? failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
-         bool renamed = false;
-
-         if (result is VaultWriteBackResult.Written or VaultWriteBackResult.Skipped)
-         {
-            try
-            {
-               renamed = await source.RenameAsync(newFileName).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (_isSourceFailure(ex))
-            {
-               AppServices.Log.Error($"Vault rename failed: {ErrorText.ForLog(ex)}");
-            }
+            turn = _takeTurn_NoLock();
          }
 
-         string location = source.Location;
-         await _disposeAsync(source).ConfigureAwait(false);
-         _report(result, failure);
-         done.TrySetResult(new VaultRenameOutcome(renamed, result, location));
+         return turn.RunAsync(work);
       }
 
-      private async Task _deleteThenDisposeAsync(IVaultSource source, TaskCompletionSource<bool> done)
+      // Caller must hold _gate, and run the turn once out of it: the next ones wait for it.
+      private Turn _takeTurn_NoLock()
       {
-         bool deleted;
+         Turn turn = new(_lastTurn);
+         _lastTurn = turn.Over;
+         return turn;
+      }
+
+      private async Task<VaultWriteBackResult?> _flushAsync(IDatabase database)
+      {
+         VaultWriteBackResult? result = null;
+         await _enqueue(async () => result = await _flushInTurnAsync(database).ConfigureAwait(false)).ConfigureAwait(false);
+         return result;
+      }
+
+      private async Task<VaultWriteBackResult?> _flushInTurnAsync(IDatabase database)
+      {
+         // Closed or deleted since: that has its own turn, with the last state.
+         if (_getOpenSource(database) is not { } source)
+         {
+            return null;
+         }
+
+         VaultWriteBackResult result = VaultWriteBackResult.Failed;
+         Exception? failure = null;
+         string? message = null;
          try
          {
-            deleted = await source.DeleteAsync().ConfigureAwait(false);
+            // It writes to the disk, and waits for a write already running: never on the UI thread.
+            await Task.Run(database.FlushPendingChanges).ConfigureAwait(false);
+         }
+         catch (Exception ex) when (_isSourceFailure(ex))
+         {
+            // Writing back the older file would claim the latest edits are saved.
+            AppServices.Log.Warn($"Flushing pending changes failed: {ErrorText.ForLog(ex)}");
+            failure = ex;
+            message = Strings.Format(nameof(Strings.Login_LocalSaveFailed), ErrorText.Describe(ex));
+         }
+
+         if (failure is null)
+         {
+            (result, failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
+         }
+
+         // Closed or deleted while it ran, which may be why it failed.
+         if (failure is not null && _getOpenSource(database) is null)
+         {
+            return null;
+         }
+
+         _report(source, result, message ?? WriteBackText.Describe(result, source.ConflictLabel, failure));
+         return result;
+      }
+
+      private IVaultSource? _getOpenSource(IDatabase database)
+      {
+         lock (_gate)
+         {
+            return _tracked.TryGetValue(database, out TrackedVault? tracked) && tracked.Deletion is null
+               ? tracked.Source
+               : null;
+         }
+      }
+
+      private async Task _writeBackThenDisposeAsync(IVaultSource source, VaultRename? rename)
+      {
+         VaultWriteBackResult result = VaultWriteBackResult.Failed;
+         Exception? failure = null;
+         bool renamed = false;
+         try
+         {
+            (result, failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
+            if (rename is not null
+               && result is VaultWriteBackResult.Written or VaultWriteBackResult.Skipped or VaultWriteBackResult.Restored
+               && await rename.Saved.ConfigureAwait(false))
+            {
+               renamed = await _tryRenameAsync(source, rename.NewFileName).ConfigureAwait(false);
+               if (!renamed)
+               {
+                  // Maybe because someone replaced or removed the vault since that write. The
+                  // working copy goes next, so its changes are looked after once more.
+                  (VaultWriteBackResult last, Exception? reason) = await _tryWriteBackAsync(source).ConfigureAwait(false);
+                  if (last is not (VaultWriteBackResult.Written or VaultWriteBackResult.Skipped))
+                  {
+                     (result, failure) = (last, reason);
+                  }
+               }
+            }
+         }
+         finally
+         {
+            // Even after a failure that nobody foresaw: the vault can be opened again, and
+            // whoever waits for its new name gets an answer.
+            string location = source.Location;
+            await _disposeAsync(source).ConfigureAwait(false);
+            _report(source, result, WriteBackText.Describe(result, source.ConflictLabel, failure));
+            rename?.SetOutcome(new VaultRenameOutcome(renamed, result, location));
+         }
+      }
+
+      private static async Task<bool> _tryRenameAsync(IVaultSource source, string newFileName)
+      {
+         try
+         {
+            return await source.RenameAsync(newFileName).ConfigureAwait(false);
+         }
+         catch (Exception ex) when (_isSourceFailure(ex))
+         {
+            AppServices.Log.Error($"Vault rename failed: {ErrorText.ForLog(ex)}");
+            return false;
+         }
+      }
+
+      private async Task _deleteThenDisposeAsync(IVaultSource source, TaskCompletionSource<VaultDeleteResult> done)
+      {
+         VaultDeleteResult result = VaultDeleteResult.Failed;
+         try
+         {
+            result = await source.DeleteAsync().ConfigureAwait(false)
+               ? VaultDeleteResult.Deleted
+               : VaultDeleteResult.ChangedElsewhere;
          }
          catch (Exception ex) when (_isSourceFailure(ex))
          {
             AppServices.Log.Error($"Vault delete failed: {ErrorText.ForLog(ex)}");
-            deleted = false;
          }
-
-         await _disposeAsync(source).ConfigureAwait(false);
-         if (!deleted)
+         finally
          {
-            UiThread.Post(() => WriteBackCompleted?.Invoke(
-               this,
-               new VaultWriteBackEventArgs(VaultWriteBackResult.Failed, Strings.Login_VaultDeleteRefused)));
-         }
+            // As at the end of any session: whoever waits gets an answer.
+            await _disposeAsync(source).ConfigureAwait(false);
+            if (result != VaultDeleteResult.Deleted)
+            {
+               UiThread.Post(() => WriteBackCompleted?.Invoke(
+                  this,
+                  new VaultWriteBackEventArgs(
+                     VaultWriteBackResult.Failed,
+                     result == VaultDeleteResult.ChangedElsewhere ? Strings.Login_VaultDeleteRefused : Strings.Msg_VaultDeleteFailed)));
+            }
 
-         done.TrySetResult(deleted);
+            done.SetResult(result);
+         }
       }
 
       private static async Task<(VaultWriteBackResult Result, Exception? Failure)> _tryWriteBackAsync(IVaultSource source)
@@ -490,31 +553,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
+      // Those of the disk or the folder, then those of a vault that closes meanwhile
+      // (ObjectDisposedException is an InvalidOperationException), is damaged, or is too big
+      // for the memory of a phone.
       private static bool _isSourceFailure(Exception ex)
          => ex is IOException
             or UnauthorizedAccessException
             or InvalidOperationException
-            or NotSupportedException;
+            or NotSupportedException
+            or InvalidDataException
+            or CorruptedSourceException
+            or OutOfMemoryException;
 
-      private void _report(VaultWriteBackResult result, Exception? failure)
+      private void _report(IVaultSource source, VaultWriteBackResult result, string message)
       {
-         if (result is not (VaultWriteBackResult.Conflict or VaultWriteBackResult.Failed or VaultWriteBackResult.SourceDamaged))
+         if (!source.IsWorkingCopy
+            && result is not (VaultWriteBackResult.Conflict or VaultWriteBackResult.Failed or VaultWriteBackResult.SourceDamaged))
          {
             return;
          }
 
-         UiThread.Post(() =>
-         {
-            string message = result switch
-            {
-               VaultWriteBackResult.Conflict => Strings.Login_WriteBackConflict,
-               VaultWriteBackResult.SourceDamaged => Strings.Login_WriteBackSourceDamaged,
-               _ when failure is null => Strings.Login_WriteBackFailed,
-               _ => Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), ErrorText.Describe(failure)),
-            };
-            WriteBackCompleted?.Invoke(this, new VaultWriteBackEventArgs(result, message));
-         });
+         UiThread.Post(() => WriteBackCompleted?.Invoke(this, new VaultWriteBackEventArgs(result, message)));
       }
+
       private HostSecurityIssue _evaluateHostPosture()
       {
          HostSecurityIssue issues = HostSecurityIssue.None;
@@ -534,6 +595,47 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          return issues;
+      }
+
+      /// <summary>
+      /// An open vault and where it comes from. <see cref="_gate"/> guards what is asked of
+      /// it for the end of its session.
+      /// </summary>
+      private sealed class TrackedVault(IVaultSource source)
+      {
+         public IVaultSource Source { get; } = source;
+
+         /// <summary>Set while the vault is being deleted: nothing is written back any more.</summary>
+         public TaskCompletionSource<VaultDeleteResult>? Deletion { get; set; }
+
+         public VaultRename? Rename { get; set; }
+      }
+
+      /// <summary>A place in the queue of source operations.</summary>
+      private sealed class Turn(Task previous)
+      {
+         private readonly TaskCompletionSource _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+         /// <summary>
+         /// Completes after the operation, and never fails: its failure is for whoever asked
+         /// for it, not for those who wait for their turn.
+         /// </summary>
+         public Task Over => _over.Task;
+
+         // At once, on the caller's thread, when nothing is running: a host with paths then
+         // goes on inline. A source that can be slow leaves that thread by itself.
+         public async Task RunAsync(Func<Task> work)
+         {
+            try
+            {
+               await previous.ConfigureAwait(false);
+               await work().ConfigureAwait(false);
+            }
+            finally
+            {
+               _over.SetResult();
+            }
+         }
       }
    }
 }

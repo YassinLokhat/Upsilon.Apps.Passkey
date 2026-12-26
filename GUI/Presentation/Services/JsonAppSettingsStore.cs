@@ -1,5 +1,6 @@
 using System.Security;
 using System.Text.Json;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
@@ -36,9 +37,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             or UnauthorizedAccessException
             or SecurityException)
          {
-            AppServices.Log.Error("App settings missing or invalid; writing defaults", ex);
+            AppServices.Log.Error("App settings missing or invalid; using defaults", ex);
             Current = CreateDefault();
-            _trySave();
+
+            // A file that another program holds for a moment still has the user's settings.
+            if (ex is JsonException or FileNotFoundException or DirectoryNotFoundException)
+            {
+               _trySave();
+            }
+
             return false;
          }
       }
@@ -47,7 +54,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       {
          string configDirectory = Path.GetDirectoryName(ConfigFilePath) ?? "./";
          _ = Directory.CreateDirectory(configDirectory);
-         File.WriteAllText(ConfigFilePath, JsonSerializer.Serialize(Current, _options));
+
+         // The app can be stopped at any time: a file cut short would lose the vault folder.
+         AtomicFile.Write(ConfigFilePath, JsonSerializer.SerializeToUtf8Bytes(Current, _options));
       }
 
       public AppSettings CreateDefault() => _withHostDefaults(new AppSettings(), _paths);

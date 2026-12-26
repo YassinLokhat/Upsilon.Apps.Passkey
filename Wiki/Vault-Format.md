@@ -85,6 +85,98 @@ What a session writes stays within these limits, so the next one can read it: a 
 
 While a user is logged in, autosave and activity-log ZIP rewrites are coalesced with a short debounce (~500 ms) so a burst of field edits becomes a single disk write. Pending work is flushed on explicit `Save` and on `Close`; `FlushPendingChanges` writes it at once. When field edits are undone and nothing is left to save, the next of these writes removes the `autosave` entry. `Close` and `FlushPendingChanges` also wait for a deferred write that has already started, and `Close` for a `Save` or another `Close` running on another thread. `Close` does not wait for a login: a vault closed during one, or after one that failed, keeps its `autosave` entry for the next login, and its activity log is not sealed. Pre-login events still write immediately.
 
+## A vault in a folder the user picked (MAUI client, in progress)
+
+Android gives no path to the user's files, only the documents of a folder they picked, and no way to replace one of them in a single step. The vault is an ordinary `.pku` there. Core works on a private copy of it, as encrypted as the original, with its own lock and atomic writes as above. `GUI/Presentation/Vaults/` writes that copy back to the folder after each save and when the vault closes, then deletes it. Core, the format of the file and the WPF client know nothing of this. The shared part is written and tested; the Android side and the screens are still to come.
+
+### What the folder holds during a write
+
+A write never goes into a file that is already there. It creates a new one, reads it back, then swaps the names. `X` is the vault's name without its extension, the date is the local time of the write.
+
+| Step | `X.pku` | `X (previous 2026-12-23 14-05-33).pku` | `X (new 2026-12-23 14-05-33).part` |
+| ---- | ------- | -------------------------------------- | ---------------------------------- |
+| Before | old, complete | | |
+| New content being written | old, complete | | incomplete |
+| Written and read back | old, complete | | new, complete |
+| Between the two renames | | old, complete | new, complete |
+| Swapped, then synced to the storage | new, complete | old, complete | |
+| End | new, complete | | |
+
+So every `.pku` that the app leaves in the folder is a complete vault at any instant, for whoever reads it: another app, a sync client, a PC. A write that was interrupted is finished or undone at the next start of the app, thanks to a small record kept next to the private copy. With a cloud provider, "read back" and "synced" concern what the provider holds on the device: only the provider knows when the file has reached the cloud.
+
+To sort out by hand what an interrupted write left (app removed, folder copied to a PC), rename first, and delete nothing before the vault opens:
+
+* `X.pku` is there: it is the vault. A `(previous …)` file is the version it replaced, or one that another device wrote at that very moment: open it before you delete it. A `.part` file is a write that did not end: if a copy of it opens once renamed to `.pku`, it holds the changes of the save it was written for, most often the last one.
+* `X.pku` is missing: the app was stopped between the two renames. The most recent `.part` becomes the vault once renamed to `X.pku`; if it does not open, the `(previous …)` file does.
+* `X (conflict 2026-12-23 14-05-33).pku` is another version of the vault, made on another device or on this one: open both, keep one.
+
+### Comparing two versions
+
+The app compares files without opening them.
+
+* **A complete vault** has the entries that Core writes, each once (`header`, `database`, `activity`, with or without `autosave`), and nothing else. Each one has the length and the CRC-32 that the archive gives, within the limits above. A file cut at any byte is not complete: a ZIP archive ends with the list of its entries. Only Core can tell whether the entries are genuine.
+* **The edits** are the SHA-256 of the name, length and content of each entry except `activity`. An encrypted entry changes completely at each save, while opening then closing a vault only adds rows to `activity`. Two versions with the same edits therefore hold the same data, and are never a conflict.
+* **The activity log tells which version was made from which.** Core adds a row at each opening and at each save, encrypted with a key of its own, and copies the earlier rows as they are. A version that has the newest row of another one was made from it. The app keeps a part of that row (its longest run of letters and digits) when a session writes the folder, and looks for it there until the session ends. An older version that a sync client puts back does not have it, nor does a version that another device made from an older one: what the session saved is then put next to it.
+
+The row can be missing from a version that does come from ours: Core encrypts a row again when the user marks it as reviewed, and all of them when it drops the oldest ones; it also removes the row of a change not saved yet when the same field changes again. The app then makes a conflict copy that was not needed. It does so too when the newest row proves nothing, because the version being replaced, or the one that was there before the vault went missing, may have it as well.
+
+The log is no proof against someone who can write to the folder: an older vault that is given the newest log looks as if it was made from ours, and is left alone as such. The user is then told that their vault was changed elsewhere, not that it is older, and only while the session lasts. Whoever can do that can also delete the vault, or put back an older copy of it once it is closed.
+
+### When the app starts again
+
+What was not finished is settled at the next start of the app, or when the vault is opened again, in two steps. A session goes through the same two steps before each write. "old" is the version that was opened, "new" the one saved since on this device, "theirs" one that another device made from "old".
+
+First, the write in progress, if the record tells of one:
+
+| Interrupted | The folder holds | What is done |
+| ----------- | ---------------- | ------------ |
+| Before the new file is complete, or the file read back is not what was written | old, with or without an incomplete `.part` | The `.part` is deleted, then the versions are compared |
+| Before the first rename | old and a complete `.part` | Same |
+| Between the two renames | `(previous …)` and a complete `.part` | The `.part` takes the name; `(previous …)` is deleted |
+| Same, and someone deleted `(previous …)`, or the vault itself before the first rename | a complete `.part` only | The `.part` takes the name: nothing tells a vault that was just deleted from one that the app had moved away, so it comes back, and the user is told unless they are opening it, or something stops the recovery right then |
+| Between the two renames, and the storage damaged the `.part` | `(previous …)` and an incomplete `.part` | `(previous …)` takes its name back, the `.part` is deleted, then the versions are compared |
+| After the second rename, and someone deleted the new version | `(previous …)` only | It takes its name back, then the versions are compared; the user is told as above |
+| After the second rename | new or a version made from it, and `(previous …)` or not | `(previous …)` is deleted |
+| First write of a new vault, or a vault put back | a complete `.part` only | The `.part` takes the name |
+| Changed elsewhere just before the first rename | theirs, under the name `(previous …)` | It takes its name back, then the versions are compared |
+| Another file takes the name between the two renames | theirs or a damaged file, `(previous …)` and the `.part` | The `.part` becomes a conflict copy, unless the other file has all of its data, and `(previous …)` is deleted. If the `.part` is not complete, `(previous …)` becomes that copy |
+| Same, but no `(previous …)` holds old: someone deleted it, or that file took the name before the first rename | theirs or a damaged file, and a complete `.part` | The version of this device becomes a conflict copy, unless the other file has all of its data |
+| Write of a conflict copy | the other version, and a complete `.part` or not | The `.part` takes the name of the conflict copy. If it is not complete, it is deleted, then the versions are compared |
+| Someone deleted all of it | nothing, or an incomplete `.part` | The private copy is put back, even if the write only added activity rows |
+| Any of these, and the private copy is lost | a complete `.part` that is alone, or has changes that the vault lacks | Never deleted: it takes the name it was written for if that is free, else that of a conflict copy |
+
+When the app was giving the vault another name, the record tells the new one. The vault is the file with that name when it holds the version of the private copy or one made from it, or when nothing has the old name any more. Otherwise the vault still has the old name.
+
+Then, the version of the folder and the private copy, when the session had written nothing yet but activity rows:
+
+| The folder holds | The private copy has no change | The private copy has changes |
+| ---------------- | ------------------------------ | ---------------------------- |
+| old | Only its new activity rows are written, if any | Written |
+| The same data as the private copy, with another activity log | | Nothing to write |
+| old, with more activity rows: opened elsewhere, not changed | Left alone; the new activity rows of the private copy are dropped | Written; the rows added elsewhere are dropped |
+| theirs, or any other vault that took the name, such as an old backup | Same | Left alone; the private copy goes next to it as a conflict copy |
+| A file that is not a complete vault | Left alone; the private copy goes next to it as a conflict copy | Same |
+| Nothing: deleted, moved or renamed elsewhere | Not put back | Put back |
+| Nothing, and the vault is new | | Written |
+
+And when it had:
+
+| The folder holds | No change since the last write | Changes since the last write |
+| ---------------- | ------------------------------ | ---------------------------- |
+| The version written | Only its new activity rows are written, if any | Written |
+| A version made from it: opened elsewhere, not changed | Left alone | Written; the rows added elsewhere are dropped |
+| A version made from it: changed elsewhere | Left alone, and the user is told once while the session lasts | Left alone; the private copy goes next to it as a conflict copy |
+| Any other version, or a file that is not a complete vault | Left alone; the private copy goes next to it as a conflict copy | Same |
+| Nothing | Put back as long as the session lasts, its last write included. At the next start it is not, and the user is told | Put back |
+
+When the folder does not answer, or its access was withdrawn, the private copy stays and is sent later. The user is told when it holds changes, and the vault does not open before they are sent: they would be missing from it. When it only holds activity rows nothing is said: the vault opens, and the session goes on from that copy to keep its rows, unless the log of the folder has changed meanwhile or an interrupted write still cannot be finished.
+
+When the storage of the device damages the private copy, nobody can read it any more. The write in progress is still finished with what the folder holds. Then the user is told that the changes the folder did not have yet are lost, when the app starts or at the next opening that succeeds, with the name of the conflict copy if there is one. The private copy is deleted after that. The vault of the folder opens as usual. One case goes without a word: a new vault that never reached its folder, since nothing tells its damaged copy from a creation that was interrupted.
+
+A version is never merged into another. The app deletes a `.pku` only once it has proved that it is the version being replaced, or the one the user asked to delete; a complete version that nothing replaces, as far as the log tells, at worst gets another name. Before the app deletes the version it replaced, at the end of a save or of a recovery, it looks one last time at that file and at the new one, already synced. A folder has no lock, though: what someone else writes over the old one between that look and its deletion goes with it, and what they write over the new one is only seen by the next write of the session, if there is one. When the folder refuses to delete a `(previous …)` file, the next write of the session tries once more. After the last one the file stays: it is a complete older version, for the user to delete.
+
+Without a record (app reinstalled, another device), stray files are left alone, since another device may be writing. One exception: when `X.pku` is missing, the most recent `.part` that is a complete vault takes the name. The app reads the three newest ones at most.
+
 ## Concrete scenario: crash during edits
 
 1. The user changes an account password. That writes (debounced) into the `autosave` ZIP entry, not yet into `database`.

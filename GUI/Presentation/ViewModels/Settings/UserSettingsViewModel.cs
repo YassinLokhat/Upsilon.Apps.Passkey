@@ -593,7 +593,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             bool deleted;
             try
             {
-               deleted = await AppServices.Session.DeleteVaultAsync().ConfigureAwait(true);
+               deleted = await AppServices.Session.DeleteVaultAsync().ConfigureAwait(true) == VaultDeleteResult.Deleted;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -816,11 +816,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
 
          string fileName = AppServices.Cryptography.GetHash(username) + ".pku";
-         IVaultSource? source;
+         IVaultSource source;
 
          if (AppServices.Capabilities.SupportsFileSystemPaths)
          {
-            string path = Path.GetFullPath(Path.Join(vaultDirectory, fileName));
+            string path = factory.Locate(vaultDirectory, fileName);
             if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), path), Strings.Title_UseDefaultLocation).ConfigureAwait(true) != DialogResult.Yes)
             {
                string? picked = await _dialogs.PickSaveFileAsync(Strings.Filter_Pku, Strings.Title_NewUserDatabase, fileName, Path.GetDirectoryName(path)).ConfigureAwait(true);
@@ -844,22 +844,39 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                return;
             }
 
-            source = await factory.CreatePathAsync(path).ConfigureAwait(true);
+            source = await factory.CreateAsync(path).ConfigureAwait(true);
          }
          else
          {
-            source = await factory.CreateInteractiveAsync(fileName).ConfigureAwait(true);
-            if (source is null)
+            string location = factory.Locate(vaultDirectory, fileName);
+            try
+            {
+               if (await factory.ExistsAsync(location).ConfigureAwait(true))
+               {
+                  await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), fileName), Strings.Title_Error).ConfigureAwait(true);
+                  return;
+               }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+               await _showCreationFailureAsync(ex).ConfigureAwait(true);
+               return;
+            }
+
+            // The folder can be slow to answer: once the settings closed, nothing is created.
+            if (!_canAct)
             {
                return;
             }
+
+            source = await factory.CreateAsync(location).ConfigureAwait(true);
          }
 
          IDatabase database;
          try
          {
-            // A document source only writes back what it checked out.
-            _ = await source.CheckoutAsync().ConfigureAwait(true);
+            // A working copy only exists, and is only written back, once checked out.
+            _ = await AppServices.Session.RunSourceOperationAsync(() => source.CheckoutAsync()).ConfigureAwait(true);
             database = await Core.Models.Database.CreateAsync(
                AppServices.Cryptography,
                AppServices.Serialization,
@@ -872,9 +889,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
          {
-            AppServices.Log.Error($"Vault creation failed: {ErrorText.ForLog(ex)}");
-            await source.DisposeAsync().ConfigureAwait(true);
-            await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, ErrorText.Describe(ex)), Strings.Title_Error).ConfigureAwait(true);
+            _ = await AppServices.Session.RunSourceOperationAsync(async () =>
+            {
+               await source.DisposeAsync().ConfigureAwait(false);
+               return true;
+            }).ConfigureAwait(true);
+            await _showCreationFailureAsync(ex).ConfigureAwait(true);
             return;
          }
 
@@ -908,16 +928,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
          finally
          {
-            // Its own session only: once the settings closed, another vault may have been
-            // opened. This one is then closed already, unless its session failed to start.
-            if (ReferenceEquals(AppServices.Session.Database, database))
-            {
-               AppServices.Session.EndSession();
-            }
-            else
-            {
-               database.Close();
-            }
+            _endSessionOf(database);
+         }
+      }
+
+      private static Task _showCreationFailureAsync(Exception failure)
+      {
+         AppServices.Log.Error($"Vault creation failed: {ErrorText.ForLog(failure)}");
+         return _dialogs.ErrorAsync(
+            Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, ErrorText.Describe(failure)),
+            Strings.Title_Error);
+      }
+
+      // Its own session only: once the settings closed, another vault may have been
+      // opened. This one is then closed already, unless its session failed to start.
+      private static void _endSessionOf(IDatabase database)
+      {
+         if (ReferenceEquals(AppServices.Session.Database, database))
+         {
+            AppServices.Session.EndSession();
+         }
+         else
+         {
+            database.Close();
          }
       }
 
@@ -990,7 +1023,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         if (!await _applyAndSaveAsync(database, username, passkeys).ConfigureAwait(true))
+         VaultRename? renaming = rename ? new VaultRename(newFileName) : null;
+         if (!await _applyAndSaveAsync(database, username, passkeys, renaming).ConfigureAwait(true))
          {
             return;
          }
@@ -1006,14 +1040,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_CredentialsUpdated), username), Strings.Title_Success).ConfigureAwait(true);
          _requestClose();
 
-         if (!rename)
-         {
-            AppServices.Session.EndSession();
-            return;
-         }
+         // The message can outlive the session: it may have ended, and renamed the vault, by itself.
+         _endSessionOf(database);
 
-         VaultRenameOutcome outcome = await AppServices.Session.EndSessionAndRenameAsync(newFileName).ConfigureAwait(true);
-         if (!outcome.Renamed)
+         if (renaming is not null
+            && await renaming.Outcome.ConfigureAwait(true) is { Renamed: false } outcome)
          {
             await _dialogs.WarnAsync(
                Strings.Format(nameof(Strings.Msg_VaultRenameKept), Environment.NewLine, outcome.Location ?? oldFileName),
@@ -1025,7 +1056,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       /// Saves the edited values in the open session (<see cref="_trySaveAsync"/>):
       /// warns first when no alert is to be notified, and shows why a save failed.
       /// </summary>
-      private async Task<bool> _applyAndSaveAsync(IDatabase database, string username, string[] passkeys)
+      private async Task<bool> _applyAndSaveAsync(IDatabase database, string username, string[] passkeys, VaultRename? renaming = null)
       {
          if (BuildAlertsToNotify().Count == 0)
          {
@@ -1038,7 +1069,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             }
          }
 
-         if (await _trySaveAsync(database, username, passkeys).ConfigureAwait(true) is { } failure)
+         if (await _trySaveAsync(database, username, passkeys, renaming).ConfigureAwait(true) is { } failure)
          {
             await _showSaveFailureAsync(failure).ConfigureAwait(true);
             return false;
@@ -1063,8 +1094,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       }
 
       /// <summary>Applies the edited values and saves; restores the previous values when saving fails.</summary>
+      /// <param name="renaming">Set when the vault's file is named after the username, and that changes.</param>
       /// <returns>What made the save fail, already logged; else <see langword="null"/>.</returns>
-      private async Task<Exception?> _trySaveAsync(IDatabase database, string username, string[] passkeys)
+      private async Task<Exception?> _trySaveAsync(IDatabase database, string username, string[] passkeys, VaultRename? renaming = null)
       {
          IUser user = database.User!;
          ISettings settings = user.Settings;
@@ -1095,7 +1127,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             settings.Accent = _keptOrPicked(settings.Accent, SelectedAccent.Code, AccentPreferences.GetCodeOrDefault);
             settings.AlertsToNotify = BuildAlertsToNotify();
 
-            await database.SaveAsync().ConfigureAwait(true);
+            await (renaming is null
+               ? database.SaveAsync()
+               : AppServices.Session.SaveThenRenameAtEndAsync(database, renaming)).ConfigureAwait(true);
             return null;
          }
          // ArgumentException: a setting refused by the vault (out of its bounds).

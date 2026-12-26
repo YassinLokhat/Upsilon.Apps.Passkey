@@ -1394,6 +1394,59 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          UnitTestsHelper.ClearTestEnvironment();
       }
 
+      [TestMethod]
+      /*
+       * Creating or opening a vault writes to its file at once. When the disk refuses that
+       * write, nobody gets a vault to close: the file and its sibling .lock are released,
+       * so the vault can be opened again without restarting the process.
+      */
+      public void Case32_RefusedFirstWrite_ReleasesTheFile()
+      {
+         // Given
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         HookSerializationCenter fullDisk = new() { Serializing = static _ => throw new IOException("full") };
+
+         UnitTestsHelper.ClearTestEnvironment();
+
+         // When (creating)
+         Action create = () => Database.Create(UnitTestsHelper.CryptographyCenter,
+            fullDisk,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username,
+            passkeys);
+
+         // Then
+         _ = create.Should().Throw<IOException>().WithMessage("full");
+         _ = File.Exists(databaseFile + ".lock").Should().BeFalse();
+         Action delete = () => File.Delete(databaseFile);
+         _ = delete.Should().NotThrow();
+
+         // When (opening)
+         UnitTestsHelper.CreateTestDatabase(passkeys).Close();
+         Action open = () => Database.Open(UnitTestsHelper.CryptographyCenter,
+            fullDisk,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            databaseFile,
+            username);
+
+         // Then
+         _ = open.Should().Throw<IOException>().WithMessage("full");
+         _ = File.Exists(databaseFile + ".lock").Should().BeFalse();
+         IDatabase database = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         _ = database.User.Should().NotBeNull();
+
+         // Finally
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
       // Plaintext of a well-formed log entry, as the vault writes one.
       private static string _activityRow(long ticks, string username)
          => new Activity(ticks,

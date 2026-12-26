@@ -25,6 +25,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
       private User? _loggedInUser;
       private bool _isTornDown;
 
+      // 1 while a login runs: another one is refused.
+      private int _isLoggingIn;
+
       private void _save(bool logSaveEvent, bool refreshAlerts = true, AutoSaveMergeBehavior? merged = null)
       {
          lock (_sessionGate)

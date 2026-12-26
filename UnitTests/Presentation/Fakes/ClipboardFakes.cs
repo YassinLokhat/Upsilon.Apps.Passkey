@@ -72,6 +72,8 @@ namespace UnitTests.Presentation.Fakes
       private readonly List<ManualTimer> _timers = [];
       private TimeSpan _elapsed;
 
+      public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
       public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
       public override long GetTimestamp() => _elapsed.Ticks;

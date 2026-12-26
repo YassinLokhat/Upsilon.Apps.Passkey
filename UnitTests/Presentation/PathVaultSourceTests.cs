@@ -63,6 +63,40 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * On a host with paths, the address of a vault is its path, and what the factory
+       * answers is already known: its callers never wait.
+       */
+      public async Task Factory_FindsAndCreatesVaultsByPath()
+      {
+         string dir = Path.Join(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}");
+         PathVaultSourceFactory factory = new();
+         try
+         {
+            string location = factory.Locate(dir, "a.pku");
+            _ = location.Should().Be(Path.GetFullPath(Path.Join(dir, "a.pku")));
+            _ = _now(factory.GetFolderLabelAsync(dir)).Should().Be(dir);
+            _ = _now(factory.ExistsAsync(location)).Should().BeFalse();
+            await File.WriteAllTextAsync(_now(factory.CreateAsync(location)).WorkingPath, "vault");
+
+            _ = _now(factory.ExistsAsync(location)).Should().BeTrue();
+            IVaultSource source = _now(factory.OpenAsync(location));
+            _ = _now(source.CheckoutAsync()).Should().Be(VaultCheckoutResult.Fresh);
+            _ = _now(source.WriteBackAsync()).Should().Be(VaultWriteBackResult.Skipped);
+            _ = source.DisplayName.Should().Be("a.pku");
+            _ = source.IsWorkingCopy.Should().BeFalse();
+            _ = source.ConflictLabel.Should().BeNull();
+         }
+         finally
+         {
+            if (Directory.Exists(dir))
+            {
+               Directory.Delete(dir, recursive: true);
+            }
+         }
+      }
+
+      [TestMethod]
       public async Task Rename_NeverOverwritesAndRejectsPaths()
       {
          string dir = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), $"pku-{Guid.NewGuid():N}")).FullName;
@@ -86,6 +120,12 @@ namespace UnitTests.Presentation
          {
             Directory.Delete(dir, recursive: true);
          }
+      }
+
+      private static T _now<T>(Task<T> task)
+      {
+         _ = task.IsCompletedSuccessfully.Should().BeTrue("its callers never wait");
+         return task.Result;
       }
    }
 }

@@ -72,12 +72,17 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// <exception cref="CorruptedSourceException">
       /// The database entry is corrupted or not a Passkey vault payload.
       /// </exception>
+      /// <exception cref="InvalidOperationException">
+      /// The vault is already unlocked, by a login or by its creation, or another
+      /// login is running. This passkey is not added: the session, or that login,
+      /// goes on.
+      /// </exception>
       /// <remarks>
       /// Nothing can be saved until a login succeeds: closing the vault during one,
       /// or after one that threw, leaves its unsaved changes in the file for the
       /// next one. Throws, or returns <see langword="null"/>, when another thread
-      /// closes the vault meanwhile. After an exception, close the vault and open
-      /// it again.
+      /// closes the vault meanwhile. After any exception but the refusals above,
+      /// close the vault and open it again.
       /// </remarks>
       IUser? Login(string passkey);
 

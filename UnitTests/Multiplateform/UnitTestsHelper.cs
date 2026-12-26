@@ -305,6 +305,15 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
          return database;
       }
 
+      /// <summary>The whole vault, open or not.</summary>
+      public static byte[] ReadVault([CallerMemberName] string username = "")
+      {
+         using FileStream stream = new(ComputeDatabaseFilePath(username), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+         byte[] vault = new byte[stream.Length];
+         stream.ReadExactly(vault);
+         return vault;
+      }
+
       public static IAlert[] FlattenCoreAlerts(IDatabase database)
          => [.. database.CoreAlerts.Values.SelectMany(static list => list)];
 

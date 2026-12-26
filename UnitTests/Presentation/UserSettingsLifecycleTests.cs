@@ -43,6 +43,7 @@ namespace UnitTests.Presentation
          _exchangeDirectory = Path.GetFullPath(Path.Join(UnitTestsHelper.ComputeTestDirectory(TestUsername), "exchange"));
          _database = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), TestUsername);
          _ = Directory.CreateDirectory(_exchangeDirectory);
+         AppServices.Session.TrackVaultSource(_database, new PathVaultSource(_database.DatabaseFile));
          AppServices.Session.StartSession(_database);
       }
 
@@ -652,6 +653,49 @@ namespace UnitTests.Presentation
          _ = _dialogs.LastError.Should().BeNull();
          _ = _database.User.Should().NotBeNull("the vault itself was never closed");
          _database.Close();
+      }
+
+      [TestMethod]
+      /*
+       * The vault closes by itself while the user still reads that their credentials were
+       * changed: its file is named after the new username all the same, since the login looks
+       * for it there.
+       */
+      public async Task Case17_UsernameChange_SessionEndingDuringTheMessage_StillRenames()
+      {
+         string oldFile = Path.GetFullPath(_database!.DatabaseFile);
+         string renamed = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.Informing = _database.Close;
+
+         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         await vm.SaveAsync();
+
+         _ = File.Exists(renamed).Should().BeTrue();
+         _ = File.Exists(oldFile).Should().BeFalse();
+         _ = _dialogs.Infos.Should().ContainSingle();
+         _ = _dialogs.Warnings.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * Another file takes the new name before the session ends: it is left as it is, and
+       * the user is told under which name their vault stays.
+       */
+      public async Task Case18_UsernameChange_NameTakenMeanwhile_TellsTheOldOne()
+      {
+         string oldFile = Path.GetFullPath(_database!.DatabaseFile);
+         string taken = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.Informing = () => File.WriteAllText(taken, "other");
+
+         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         await vm.SaveAsync();
+
+         _ = File.ReadAllText(taken).Should().Be("other");
+         _ = File.Exists(oldFile).Should().BeTrue();
+         _ = _dialogs.Warnings.Should().ContainSingle().Which.Should()
+            .Be(Strings.Format(nameof(Strings.Msg_VaultRenameKept), Environment.NewLine, oldFile));
       }
    }
 }

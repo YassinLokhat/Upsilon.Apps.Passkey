@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -265,6 +266,41 @@ namespace UnitTests.Presentation
          navigation.RequestItem("item-42");
 
          _ = requested.Should().Be("item-42");
+      }
+
+      [TestMethod]
+      /*
+       * What the user reads after a write to their folder: nothing when all went well, the
+       * file that holds their changes when there are two, and why it failed otherwise. A
+       * folder's own failures say what to do.
+       */
+      public void Case09_WriteBacks_SayWhatTheUserHasToKnow()
+      {
+         _ = WriteBackText.Describe(VaultWriteBackResult.Written).Should().BeEmpty();
+         _ = WriteBackText.Describe(VaultWriteBackResult.Skipped).Should().BeEmpty();
+         _ = WriteBackText.Describe(VaultWriteBackResult.Restored).Should().Be(Strings.Login_WriteBackRestored);
+         _ = WriteBackText.Describe(VaultWriteBackResult.SourceMissing).Should().Be(Strings.Login_WriteBackSourceMissing);
+         _ = WriteBackText.Describe(VaultWriteBackResult.SourceChanged).Should().Be(Strings.Login_WriteBackSourceChanged);
+         _ = WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged).Should().Be(Strings.Login_WorkingCopyDamaged);
+         _ = WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, "(label).pku").Should().Contain("(label).pku")
+            .And.StartWith(Strings.Login_WorkingCopyDamaged);
+         _ = WriteBackText.Describe(VaultWriteBackResult.Conflict, "(label).pku").Should().Contain("(label).pku");
+         _ = WriteBackText.Describe(VaultWriteBackResult.SourceDamaged, "(label).pku").Should().Contain("(label).pku")
+            .And.NotBe(WriteBackText.Describe(VaultWriteBackResult.Conflict, "(label).pku"));
+         _ = WriteBackText.Describe(VaultWriteBackResult.Failed).Should().Be(Strings.Login_WriteBackFailed);
+
+         (VaultFolderIssue Issue, string Text)[] issues =
+         [
+            (VaultFolderIssue.AccessLost, Strings.Error_FolderAccessLost),
+            (VaultFolderIssue.NotFound, Strings.Error_VaultNotInFolder),
+            (VaultFolderIssue.Failed, Strings.Error_FolderUnreachable),
+         ];
+         foreach ((VaultFolderIssue issue, string text) in issues)
+         {
+            VaultFolderException failure = new(issue);
+            _ = ErrorText.Describe(failure).Should().Be(text);
+            _ = WriteBackText.Describe(VaultWriteBackResult.Failed, failure: failure).Should().EndWith(text);
+         }
       }
 
       private static AppLanguage _satellite()

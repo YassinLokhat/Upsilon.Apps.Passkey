@@ -88,6 +88,52 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * The new settings go to a second file, which then takes the place of the first one. It
+       * cannot be written here, a directory has its name: the settings in use are not touched.
+       */
+      public void Save_ThatFails_KeepsTheFormerFile()
+      {
+         FakeAppPaths paths = new(_directory);
+         JsonAppSettingsStore store = new(paths);
+         store.Current.LoginIdleTimeoutSeconds = 42;
+         store.Save();
+         _ = Directory.CreateDirectory($"{paths.ConfigFilePath}.tmp");
+
+         store.Current.LoginIdleTimeoutSeconds = 43;
+         Action save = store.Save;
+
+         save.Should().Throw<Exception>().Where(static ex => ex is IOException || ex is UnauthorizedAccessException);
+         JsonAppSettingsStore reloaded = new(paths);
+         reloaded.Load().Should().BeTrue();
+         reloaded.Current.LoginIdleTimeoutSeconds.Should().Be(42);
+      }
+
+      [TestMethod]
+      /*
+       * Another program holds the file for a moment as the app starts: this run goes on with
+       * the defaults, and the settings of the user are not replaced by them.
+       */
+      public void Load_FileThatCannotBeReadNow_KeepsIt()
+      {
+         FakeAppPaths paths = new(_directory);
+         JsonAppSettingsStore store = new(paths);
+         store.Current.LoginIdleTimeoutSeconds = 42;
+         store.Save();
+
+         JsonAppSettingsStore unlucky = new(paths);
+         using (new FileStream(paths.ConfigFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+         {
+            unlucky.Load().Should().BeFalse();
+         }
+
+         unlucky.Current.LoginIdleTimeoutSeconds.Should().Be(5);
+         JsonAppSettingsStore next = new(paths);
+         next.Load().Should().BeTrue();
+         next.Current.LoginIdleTimeoutSeconds.Should().Be(42);
+      }
+
+      [TestMethod]
       public void Load_HostWithoutOfflineFilter_DisablesIt()
       {
          FakeAppPaths paths = new(_directory);

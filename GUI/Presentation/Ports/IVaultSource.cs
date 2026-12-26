@@ -1,36 +1,53 @@
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 {
    /// <summary>
-   /// Host vault file access. On Windows this is typically a direct path;
-   /// on Android it is SAF + private working copy with conflict detection.
-   /// Owned by the session: disposed after the final write-back, which removes
-   /// the working copy once it reached the durable source.
+   /// Host vault file access. On Windows this is the vault's own path; on Android,
+   /// a private working copy of a vault kept in a folder of the user, with conflict
+   /// detection. Owned by the session: disposed after the final write-back, which
+   /// removes the working copy once it reached the durable source.
    /// </summary>
    internal interface IVaultSource : IAsyncDisposable
    {
-      /// <summary>Local filesystem path Core can open (working copy or real file).</summary>
+      /// <summary>
+      /// Local filesystem path Core can open (working copy or real file). For a
+      /// working copy, only once <see cref="CheckoutAsync"/> succeeded.
+      /// </summary>
       string WorkingPath { get; }
 
-      /// <summary>Display name for UI (may differ from <see cref="WorkingPath"/>).</summary>
+      /// <summary>The vault's file name for UI (may differ from <see cref="WorkingPath"/>).</summary>
       string DisplayName { get; }
 
       /// <summary>
-      /// Key that reopens this vault through <see cref="IVaultSourceFactory.OpenPathAsync"/>
-      /// (a path, or a SAF URI string). Changes after <see cref="RenameAsync"/>.
+      /// Where the vault is, as a text to show: its path, or "folder / file". It does
+      /// not reopen the vault. Changes after <see cref="RenameAsync"/>.
       /// </summary>
       string Location { get; }
 
       /// <summary>
-      /// Check out / refresh the working copy from the durable source. A working
-      /// copy left by an interrupted run is recovered when the source did not
-      /// change since, and set aside as a conflict copy otherwise.
+      /// The durable vault is elsewhere: it lacks every save until the next
+      /// <see cref="WriteBackAsync"/>.
+      /// </summary>
+      bool IsWorkingCopy { get; }
+
+      /// <summary>
+      /// End of the name of the last conflict copy this source made, which is what the
+      /// user can recognize it by; <c>null</c> when it made none.
+      /// </summary>
+      string? ConflictLabel { get; }
+
+      /// <summary>
+      /// Check out the working copy from the durable source. A working copy left by an
+      /// interrupted run is first written back when the source did not change since,
+      /// and set aside as a conflict copy otherwise.
       /// </summary>
       Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default);
 
       /// <summary>
       /// Write the working copy back to the durable source. Safe while Core
       /// still has the vault open (call <c>IDatabase.FlushPendingChanges</c>
-      /// first). Returns a conflict result when the source changed since checkout.
+      /// first). Returns a conflict result when the source changed since checkout, or no
+      /// longer has what an earlier call wrote: the working copy then goes on in a file of
+      /// its own, and the next call writes there.
       /// </summary>
       Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default);
 
@@ -43,7 +60,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <summary>
       /// Renames the durable vault once the database is closed and written back.
       /// Never overwrites an existing vault; returns <c>false</c> when the
-      /// rename is refused or unsupported, leaving the vault under its old name.
+      /// rename is refused or unsupported, or when the source is another version by
+      /// now, leaving the vault under its old name.
       /// </summary>
       Task<bool> RenameAsync(string newFileName, CancellationToken cancellationToken = default);
    }
@@ -52,37 +70,79 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    {
       Fresh = 0,
 
-      /// <summary>Unsaved changes from an interrupted run were kept as the working copy.</summary>
+      /// <summary>Unsaved changes from an interrupted run were written to the durable vault, which was then opened.</summary>
       RecoveredLocalChanges = 1,
 
       /// <summary>An interrupted run's changes conflicted with the source and were set aside.</summary>
       StaleCopyKeptAsConflict = 2,
+
+      /// <summary>
+      /// The working copy of an interrupted run was damaged: its changes that were nowhere
+      /// else are lost. What was already sent may be in a conflict copy.
+      /// </summary>
+      LocalChangesLost = 3,
    }
 
    internal enum VaultWriteBackResult
    {
       Written = 0,
+
+      /// <summary>Changed on both sides: the durable vault was left alone, and the working copy put next to it.</summary>
       Conflict = 1,
+
+      /// <summary>Nothing to write.</summary>
       Skipped = 2,
+
+      /// <summary>The working copy was kept.</summary>
       Failed = 3,
 
-      /// <summary>A failed write could not be undone; the local copy was kept.</summary>
+      /// <summary>
+      /// The durable file is not a complete vault: it was left alone, and the working copy
+      /// put next to it.
+      /// </summary>
       SourceDamaged = 4,
-   }
 
-   internal interface IVaultSourceFactory
-   {
-      /// <summary>Open an existing vault by filesystem path (Windows / tests).</summary>
-      Task<IVaultSource> OpenPathAsync(string path, CancellationToken cancellationToken = default);
+      /// <summary>The durable vault had disappeared: it was put back.</summary>
+      Restored = 5,
 
-      /// <summary>Create a new vault path under the default database directory.</summary>
-      Task<IVaultSource> CreatePathAsync(string path, CancellationToken cancellationToken = default);
+      /// <summary>The durable vault has disappeared, and nothing was changed since: it was not put back.</summary>
+      SourceMissing = 6,
 
       /// <summary>
-      /// Lets the user choose where to create a new vault (SAF <c>CreateDocument</c>).
-      /// <c>null</c> when cancelled, unsupported by the host, or when the chosen
-      /// document is not empty.
+      /// The durable vault was changed elsewhere after the last save of the session, and from
+      /// it as far as it tells: it was left alone.
       /// </summary>
-      Task<IVaultSource?> CreateInteractiveAsync(string suggestedFileName, CancellationToken cancellationToken = default);
+      SourceChanged = 7,
+
+      /// <summary>The working copy was damaged: the changes that were only there are lost.</summary>
+      WorkingCopyDamaged = 8,
+   }
+
+   /// <summary>
+   /// Finds and opens the vaults of a folder. <see cref="OpenAsync"/> and
+   /// <see cref="CreateAsync"/> only build the source: the vault is not read before
+   /// <see cref="IVaultSource.CheckoutAsync"/>.
+   /// </summary>
+   internal interface IVaultSourceFactory
+   {
+      /// <summary>
+      /// Address of a file of a folder, for the other members. Opaque: never shown,
+      /// logged nor split.
+      /// </summary>
+      string Locate(string folder, string fileName);
+
+      /// <summary>The folder as the user knows it.</summary>
+      Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default);
+
+      Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default);
+
+      /// <summary>Open an existing vault.</summary>
+      Task<IVaultSource> OpenAsync(string location, CancellationToken cancellationToken = default);
+
+      /// <summary>
+      /// Create a new vault. Nothing appears at <paramref name="location"/> until Core
+      /// has created it.
+      /// </summary>
+      Task<IVaultSource> CreateAsync(string location, CancellationToken cancellationToken = default);
    }
 }
