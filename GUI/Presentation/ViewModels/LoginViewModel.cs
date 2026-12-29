@@ -152,6 +152,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          SessionEnded = null;
          IdleTimeoutElapsed = null;
          CredentialsReset = null;
+         CredentialsCleared = null;
          ErrorReported = null;
       }
 
@@ -167,6 +168,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       /// host's own reset); the host clears its credential controls.
       /// </summary>
       public event EventHandler? CredentialsReset;
+
+      /// <summary>
+      /// Raised by <see cref="ClearCredentials"/>, before the vault takes the place of the
+      /// login: the host clears its credential controls and leaves the focus where it is.
+      /// </summary>
+      public event EventHandler? CredentialsCleared;
 
       /// <summary>
       /// Raised with each failure also shown in <see cref="StatusMessage"/>, for hosts
@@ -685,6 +692,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       }
 
       /// <summary>
+      /// The vault is about to be shown: nothing typed at the login stays behind it. The open
+      /// session goes on. <see cref="ShellCoordinator"/> calls it.
+      /// </summary>
+      public void ClearCredentials() => CredentialsCleared?.Invoke(this, EventArgs.Empty);
+
+      /// <summary>
       /// The last changes of the vault that was open may be lost: it closed, but could not be
       /// written. Until <see cref="TellCloseProblems"/>.
       /// </summary>
@@ -957,30 +970,50 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             _closeFailure = e.Failure;
          }
 
-         // Whatever fails, the clipboard for one, the login is ready for the next vault.
-         UiThread.Post(() => Teardown.RunAll(
-            () =>
-            {
-               if (ReferenceEquals(AppServices.Session.Database, database))
+         UiThread.Post(() => _endSessionOf(database, wasUnlocked, e));
+      }
+
+      // On the UI thread, it may still be inside Core's Close: a failure thrown from here would
+      // keep the vault's view, and all who listen after the login, from learning that it closed.
+      private void _endSessionOf(IDatabase database, bool wasUnlocked, LogoutEventArgs e)
+      {
+         try
+         {
+            // Whatever fails, the clipboard for one, the login is ready for the next vault.
+            Teardown.RunAll(
+               () =>
                {
-                  AppServices.Session.EndSession(closeDatabase: false);
-               }
-            },
-            () =>
-            {
-               if (ReferenceEquals(_database, database))
+                  if (ReferenceEquals(AppServices.Session.Database, database))
+                  {
+                     AppServices.Session.EndSession(closeDatabase: false);
+                  }
+               },
+               () =>
                {
-                  _clearSessionState();
-               }
-            },
-            () =>
-            {
-               if (wasUnlocked)
+                  if (ReferenceEquals(_database, database))
+                  {
+                     _clearSessionState();
+                  }
+               },
+               () =>
                {
-                  _followLastWrite();
-               }
-            },
-            () => SessionEnded?.Invoke(this, e)));
+                  if (wasUnlocked)
+                  {
+                     _followLastWrite();
+                  }
+               },
+               () => SessionEnded?.Invoke(this, e));
+         }
+         catch (Exception ex) when (_logEnd(ex))
+         {
+            // Nobody waits for this: the vault is closed already.
+         }
+      }
+
+      private static bool _logEnd(Exception exception)
+      {
+         AppServices.Log.Error($"Ending the session of a closed vault failed: {ErrorText.ForLog(exception)}");
+         return true;
       }
 
       // A folder can take its time. Whatever the login shows meanwhile stays there.

@@ -804,6 +804,56 @@ namespace UnitTests.Presentation
          _ = Strings.Login_EnterPasskeys.Should().Be(english);
       }
 
+      [TestMethod]
+      /*
+       * What was typed at the login leaves its fields once, before the vault takes its place. The
+       * login itself is reset later, with its session.
+      */
+      public async Task Case28_Fields_AreClearedOnceBeforeTheVaultShows()
+      {
+         const string FIELDS_CLEARED = "fields cleared";
+         int resets = 0;
+         int resetsWhileShown = -1;
+         _login.CredentialsCleared += (_, _) => _navigator.Log.Add(FIELDS_CLEARED);
+         _login.CredentialsReset += (_, _) => resets++;
+         _navigator.ShowingVault = vault =>
+         {
+            resetsWhileShown = resets;
+            vault.ViewModel.LogoutCommand.Execute(null);
+         };
+
+         _ = await _shell.ShowVaultAsync();
+
+         _ = resetsWhileShown.Should().Be(0);
+         _ = _navigator.Log.Should().Equal(
+            FIELDS_CLEARED,
+            FakeShellNavigator.VaultShown,
+            FakeShellNavigator.VaultClosed,
+            FakeShellNavigator.SessionViewsClosed,
+            SESSION_ENDED,
+            FakeShellNavigator.LoginShown);
+      }
+
+      [TestMethod]
+      /*
+       * Core tells the login first that the vault closed. Something fails there: it is logged,
+       * without its message, and the vault's view still learns it and closes.
+      */
+      public async Task Case29_LoginListenerThatFails_DoesNotKeepTheVaultOpen()
+      {
+         RecordingLog log = new();
+         AppServices.Log = log;
+         _login.SessionEnded += static (_, _) => throw new InvalidOperationException("secret");
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+
+         _login.Database!.Close();
+
+         _ = (await shown).Should().Be(VaultEnd.SessionEnded);
+         _ = _navigator.Log.Should().Contain(FakeShellNavigator.VaultClosed).And.EndWith([FakeShellNavigator.LoginShown]);
+         _ = log.Messages.Where(static line => line.StartsWith("ERROR", StringComparison.Ordinal)).Should().ContainSingle().Which
+            .Should().StartWith("ERROR Ending the session of a closed vault failed: InvalidOperationException").And.NotContain("secret");
+      }
+
       /// <summary>Interrupts the first timer creation, inside the view model's constructor.</summary>
       private sealed class InterruptingTimerFactory(Action interrupt) : IUiTimerFactory
       {

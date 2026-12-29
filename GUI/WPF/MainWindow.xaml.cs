@@ -36,6 +36,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
          DataContext = _viewModel = new LoginViewModel();
          _viewModel.CredentialsReset += _viewModel_CredentialsReset;
+         _viewModel.CredentialsCleared += _viewModel_CredentialsCleared;
          _viewModel.ErrorReported += _viewModel_ErrorReported;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
          _shell = new ShellCoordinator(_viewModel, new WpfShellNavigator(this));
@@ -105,6 +106,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
 
          _disposed = true;
          _viewModel.CredentialsReset -= _viewModel_CredentialsReset;
+         _viewModel.CredentialsCleared -= _viewModel_CredentialsCleared;
          _viewModel.ErrorReported -= _viewModel_ErrorReported;
          _viewModel.PropertyChanged -= _viewModel_PropertyChanged;
          _clearCredentials();
@@ -168,12 +170,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _focusCredential();
       }
 
-      /// <summary>The vault takes over: hides this window and empties its credential boxes.</summary>
-      internal void HideForVault()
-      {
-         Hide();
-         _clearCredentials();
-      }
+      /// <summary>The vault takes over; the credential boxes are empty by then.</summary>
+      internal void HideForVault() => Hide();
 
       /// <summary>Back from the vault. Nothing when the app leaves, or once this window closed.</summary>
       internal void ShowAfterVault()
@@ -192,6 +190,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF
          _clearCredentials();
          _focusCredential();
       }
+
+      private void _viewModel_CredentialsCleared(object? sender, EventArgs e) => _clearCredentials();
 
       private void _viewModel_ErrorReported(object? sender, LoginErrorEventArgs e)
       {

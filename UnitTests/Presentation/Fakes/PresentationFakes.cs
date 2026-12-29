@@ -60,6 +60,12 @@ namespace UnitTests.Presentation.Fakes
    {
       public DialogResult ConfirmAnswer { get; set; } = DialogResult.Cancel;
 
+      /// <summary>
+      /// The answer of <see cref="ConfirmAsync"/> instead of <see cref="ConfirmAnswer"/>, for a
+      /// host whose prompt stays up even once its token is cancelled.
+      /// </summary>
+      public Task<DialogResult>? PendingAnswer { get; set; }
+
       public int ConfirmCount { get; private set; }
 
       /// <summary>Runs inside <see cref="ConfirmAsync"/>, before the answer is returned.</summary>
@@ -73,7 +79,7 @@ namespace UnitTests.Presentation.Fakes
          ConfirmCount++;
          LastConfirmToken = cancellationToken;
          Confirming?.Invoke();
-         return Task.FromResult(ConfirmAnswer);
+         return PendingAnswer ?? Task.FromResult(ConfirmAnswer);
       }
 
       public List<string> Infos { get; } = [];

@@ -9,9 +9,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    internal interface IShellNavigator
    {
       /// <summary>
-      /// Hides the login view, clears its credential inputs and shows the vault
-      /// view on <see cref="VaultSurface.ViewModel"/>. The task completes once the
-      /// view is gone, and fails when it could not be shown: either way the
+      /// Hides the login view, whose credential inputs are empty by then, and shows
+      /// the vault view on <see cref="VaultSurface.ViewModel"/>. The task completes
+      /// once the view is gone, and fails when it could not be shown: either way the
       /// coordinator then ends the session. It may block until then (WPF modal).
       /// See <see cref="VaultSurface"/> for what the view reports back.
       /// </summary>
