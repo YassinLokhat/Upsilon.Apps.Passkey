@@ -26,6 +26,9 @@ namespace UnitTests.Presentation
       private static string _unreachable
          => Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FolderUnreachable);
 
+      private static string _conflict
+         => Strings.Format(nameof(Strings.Login_WriteBackConflict), "(conflict 2026-12-23 12-00-00).pku");
+
       [TestCleanup]
       public void Cleanup() => ViewModelTestServices.Reset();
 
@@ -126,14 +129,13 @@ namespace UnitTests.Presentation
 
          await _saveAsync(vault);
 
-         string conflict = Strings.Format(nameof(Strings.Login_WriteBackConflict), "(conflict 2026-12-23 12-00-00).pku");
-         _ = notice.Text.Should().Be(conflict);
+         _ = notice.Text.Should().Be(_conflict);
          _ = notice.IsBehind.Should().BeFalse();
 
          host.Folders.Offline = true;
          _ = AppServices.Session.User.AddService("Second");
          await _saveAsync(vault);
-         _ = notice.Text.Should().Be($"{conflict} {_unreachable}");
+         _ = notice.Text.Should().Be($"{_conflict} {_unreachable}");
 
          notice.DismissCommand.Execute(null);
          _ = notice.Text.Should().Be(_unreachable);
@@ -263,6 +265,37 @@ namespace UnitTests.Presentation
          _ = notice.IsBehind.Should().BeFalse();
 
          login.Reset();
+      }
+
+      [TestMethod]
+      /*
+       * The same save finds that the vault was changed elsewhere while the login asked its
+       * question: it makes a conflict copy. The folder lacks nothing, so the view of the
+       * vault has nothing to try again. The login tells the copy once it is back.
+      */
+      public async Task Case09_ConflictDuringTheLogin_IsNotAFailure()
+      {
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         string passkey = host.PutVaultOf(TEST_USERNAME);
+         using LoginViewModel login = new();
+         await _logInAsync(login, passkey);
+         _ = login.User!.AddService("Recovered");
+         login.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.Confirming = () => host.Folders.Put(_fileName, TestVault.Build("theirs"));
+
+         await _logInAsync(login, passkey);
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         using (UserServicesViewModel vault = new("Test"))
+         {
+            _ = vault.FolderNotice!.IsBehind.Should().BeFalse();
+         }
+
+         login.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = login.StatusMessage.Should().Be(_conflict);
       }
 
       /// <summary>A session open on the user's vault, whose opening is over in the folder too.</summary>
