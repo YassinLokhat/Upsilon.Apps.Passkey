@@ -1,4 +1,5 @@
 ﻿using Upsilon.Apps.Passkey.Core.Utils;
+using System.Globalization;
 using System.Windows.Input;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
@@ -757,7 +758,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             file = await _files.OpenWriteAsync(
                json ? Strings.Title_ExportJson : Strings.Title_ExportCsv,
-               $"{database.User?.ItemId}-{DateTime.Now:yyyyMMddHHmm}{extension}",
+               $"{database.User?.ItemId}-{DateTime.Now.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture)}{extension}",
                extension).ConfigureAwait(true);
             if (file is null)
             {

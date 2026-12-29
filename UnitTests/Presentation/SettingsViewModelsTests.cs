@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.Core.Models;
@@ -44,7 +45,7 @@ namespace UnitTests.Presentation
             await vm.ExportAsync(json: true);
          }
 
-         files.WriteRequests.Should().ContainSingle().Which.Should().Be(".json");
+         files.WriteRequests.Should().ContainSingle().Which.Should().EndWith(".json");
          string exported = files.Written!;
          exported.Should().Contain("Exported service");
 
@@ -88,6 +89,29 @@ namespace UnitTests.Presentation
 
          database.User!.Services.Should().BeEmpty();
          ((FakeDialogService)AppServices.Dialogs!).LastError.Should().Contain(EnumDisplayHelper.FormatFieldValue(nameof(ImportExportError), nameof(ImportExportError.ExtensionFileNotSupported)));
+      }
+
+      [TestMethod]
+      /*
+       * The name of an export ends with the date, for the user to sort them: always in the usual
+       * calendar, whatever that of the thread (2569 for a Thai one).
+      */
+      public async Task Export_SuggestsADatedName_WhateverTheThreadsCulture()
+      {
+         FakeFileExchange files = _startSession(out _);
+         CultureInfo before = CultureInfo.CurrentCulture;
+         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+         try
+         {
+            using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
+            await vm.ExportAsync(json: true);
+         }
+         finally
+         {
+            CultureInfo.CurrentCulture = before;
+         }
+
+         files.WriteRequests.Should().ContainSingle().Which.Should().MatchRegex(@"-20\d{10}\.json$");
       }
 
       [TestMethod]
@@ -882,6 +906,7 @@ namespace UnitTests.Presentation
 
          public MemoryStream? LastReadStream { get; private set; }
 
+         /// <summary>The names suggested for the exported files.</summary>
          public List<string> WriteRequests { get; } = [];
 
          public string? Written { get; private set; }
@@ -894,7 +919,7 @@ namespace UnitTests.Presentation
 
          public Task<ExchangeFile?> OpenWriteAsync(string title, string suggestedFileName, string extension, CancellationToken cancellationToken = default)
          {
-            WriteRequests.Add(extension);
+            WriteRequests.Add(suggestedFileName);
             CapturingStream stream = new(text => Written = text);
             return Task.FromResult<ExchangeFile?>(new ExchangeFile(stream, extension, suggestedFileName));
          }

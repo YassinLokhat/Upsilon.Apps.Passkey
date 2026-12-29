@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
@@ -24,7 +25,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
             _ = Directory.CreateDirectory(directory);
 
-            string file = Path.Join(directory, $"app-{DateTime.Now:yyyyMMdd}.log");
+            string file = Path.Join(directory, $"app-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
 
             TextWriterTraceListener fileListener = new(file, "PasskeyFile");
             _ = _source.Listeners.Add(fileListener);
@@ -61,6 +62,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
       public static void Flush() => _source.Flush();
 
       private static string _format(string message)
-         => $"[{DateTime.Now:HH:mm:ss.fff}] {message}";
+         => $"[{DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)}] {message}";
    }
 }
