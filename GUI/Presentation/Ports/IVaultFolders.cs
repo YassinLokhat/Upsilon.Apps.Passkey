@@ -10,7 +10,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
    /// </summary>
    internal interface IVaultFolders
    {
-      /// <summary>The folder's own name, never its address.</summary>
+      /// <summary>The folder's own name, never its address. <see cref="Localization.NameText"/> shows it.</summary>
       string GetDisplayName(string folder);
 
       /// <summary>Names of the files directly in the folder: all of them, or it throws.</summary>

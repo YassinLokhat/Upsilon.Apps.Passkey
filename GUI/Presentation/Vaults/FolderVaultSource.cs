@@ -54,7 +54,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       public string DisplayName => NameText.Show(_copy?.Record?.FileName ?? _fileName);
 
-      public string Location => _copy?.Record is { } record ? $"{NameText.Show(record.FolderName)} / {DisplayName}" : DisplayName;
+      // The mark (U+200E) keeps the folder first when both names are written right to left.
+      public string Location => _copy?.Record is { } record ? $"{NameText.Show(record.FolderName)} /\u200E {DisplayName}" : DisplayName;
 
       public bool IsWorkingCopy => true;
 

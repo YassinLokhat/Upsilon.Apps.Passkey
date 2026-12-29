@@ -17,7 +17,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public string DisplayName => NameText.Show(Path.GetFileName(WorkingPath));
 
-      public string Location => WorkingPath;
+      public string Location => NameText.Show(WorkingPath);
 
       public bool IsWorkingCopy => false;
 
@@ -107,7 +107,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          => Path.GetFullPath(Path.Join(folder, fileName));
 
       public Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default)
-         => Task.FromResult(folder);
+         => Task.FromResult(NameText.Show(folder));
 
       public Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default)
          => Task.FromResult(File.Exists(location));

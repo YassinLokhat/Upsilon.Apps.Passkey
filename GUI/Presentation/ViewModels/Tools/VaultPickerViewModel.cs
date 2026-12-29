@@ -189,7 +189,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          await using (file.ConfigureAwait(true))
          {
-            return (file.DisplayName, await Task.Run(() => _readAsync(file.Stream)).ConfigureAwait(true));
+            return (file.FileName, await Task.Run(() => _readAsync(file.Stream)).ConfigureAwait(true));
          }
       }
 

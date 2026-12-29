@@ -56,7 +56,7 @@ namespace UnitTests.Presentation
          IVaultSource source = await _host.OpenAsync();
          _ = FolderHost.EditsOpen(source).Should().Be("old");
          _ = source.DisplayName.Should().Be(VAULT);
-         _ = source.Location.Should().Be($"{InMemoryVaultFolders.FolderName} / {VAULT}", "it is shown to the user, unlike the address");
+         _ = source.Location.Should().Be($"{InMemoryVaultFolders.FolderName} /\u200E {VAULT}", "it is shown to the user, unlike the address");
          _ = await FolderHost.CloseAsync(source);
 
          _host.EditElsewhere("theirs");

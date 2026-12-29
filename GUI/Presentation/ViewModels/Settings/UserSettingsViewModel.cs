@@ -997,7 +997,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private static async Task<(string? Location, string Name)> _pickPathForAsync(IVaultSourceFactory factory, string fileName)
       {
          string path = factory.Locate(AppServices.DefaultVaultDirectory ?? string.Empty, fileName);
-         if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), path), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
+         if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), NameText.Show(path)), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
          {
             return (path, fileName);
          }

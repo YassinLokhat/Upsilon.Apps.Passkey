@@ -380,7 +380,7 @@ namespace UnitTests.Presentation
          _ = _dialogs.Warnings.Should().Equal(Strings.Format(
             isConflict ? nameof(Strings.Msg_VaultRenameConflict) : nameof(Strings.Msg_VaultRenameKept),
             Environment.NewLine,
-            $"{InMemoryVaultFolders.FolderName} / {(isConflict ? conflict : _fileName)}"));
+            $"{InMemoryVaultFolders.FolderName} /\u200E {(isConflict ? conflict : _fileName)}"));
          string[] expected = cause switch
          {
             "name taken" => [_fileName, _newFileName],

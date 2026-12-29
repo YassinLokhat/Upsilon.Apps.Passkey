@@ -127,7 +127,7 @@ Windows shown through `ShowAsync` follow the host-neutral dialog contract of Pre
 * Opening by username alone (no path set yet) resolves `{DefaultDatabaseDirectory}/{GetHash(username)}.pku` — the same configured folder. Use `Ctrl+O` or a command-line path for vaults stored elsewhere.
 * `Ctrl+O` opens an existing `.pku`. A path can also be passed as the **first command-line argument**.
 * Rolling daily logs under `%LocalAppData%\Passkey\logs`, wherever the rest is (`DesktopAppPaths.UserLogDirectory`, known before the other folders are looked for). An error is logged by its type and code, never by its message.
-* A file or folder name with characters that do not show or turn the text around is shown with their codes (`[U+202E]`): somebody else may have chosen it. Only the text shown changes.
+* A name or a path with characters that do not show, turn the text around or pile up accents is shown with their codes (`[U+202E]`): somebody else may have chosen it. Only the text shown changes.
 
 ## When a write fails
 

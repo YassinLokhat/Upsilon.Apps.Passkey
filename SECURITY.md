@@ -559,9 +559,10 @@ login:
 ### Names and logs
 
 - **Names chosen by others**: somebody else can have named a vault file or a folder
-  (a shared folder, a file received). What does not show or turns the text around is
-  shown as its code: `invoice[U+202E]ukp.pku`. The name itself is what still opens the
-  file. Letters that look alike are not told apart.
+  (a shared folder, a file received). In a name or a path, what does not show, turns
+  the text around or piles up accents is shown as its code: `invoice[U+202E]ukp.pku`.
+  The name itself is what still opens the file. Letters that look alike are not told
+  apart, and right-to-left letters can still move the digits and signs next to them.
 - **Application log** (the daily files): an error is logged with its type and code,
   plus the calls that led to it when nobody expected it, never with its message, which
   can hold a path or a name.

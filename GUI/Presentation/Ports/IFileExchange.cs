@@ -10,11 +10,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       /// <summary>Wraps a stream the host already opened; the file takes ownership of it.</summary>
       /// <param name="discard">Deletes the document (<see cref="TryDiscard"/>); never throws.</param>
-      public ExchangeFile(Stream stream, string extension, string displayName, Func<bool>? discard = null)
+      public ExchangeFile(Stream stream, string extension, string fileName, Func<bool>? discard = null)
       {
          Stream = stream ?? throw new ArgumentNullException(nameof(stream));
          Extension = extension ?? string.Empty;
-         DisplayName = displayName ?? string.Empty;
+         FileName = fileName ?? string.Empty;
          _discard = discard;
       }
 
@@ -23,7 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       public ExchangeFile(string path, FileMode mode, FileAccess access, FileShare share, Func<bool>? discard = null)
       {
          Extension = Path.GetExtension(path);
-         DisplayName = Path.GetFileName(path);
+         FileName = Path.GetFileName(path);
          Stream = new FileStream(path, mode, access, share);
          _discard = discard;
       }
@@ -32,7 +32,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       public string Extension { get; }
 
-      public string DisplayName { get; }
+      /// <summary>Its name, which somebody else may have chosen: <see cref="Localization.NameText"/> shows it.</summary>
+      public string FileName { get; }
 
       /// <summary>
       /// Deletes a document that was written in part, or is no longer wanted: an export is in

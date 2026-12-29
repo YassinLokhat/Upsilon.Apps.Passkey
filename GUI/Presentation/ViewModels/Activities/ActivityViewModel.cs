@@ -85,12 +85,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
             ActivityEventType.LoginFailed => Strings.Format(nameof(Strings.Activity_LoginFailed), activity.Username, activity.FieldValue),
             ActivityEventType.UserLoggedIn => Strings.Format(nameof(Strings.Activity_UserLoggedIn), activity.Username),
             ActivityEventType.UserLoggedOut => StringsHelper.ComputeUserLoggedOutStrings(activity),
-            ActivityEventType.ImportingDataStarted => Strings.Format(nameof(Strings.Activity_ImportingDataStarted), activity.FieldValue),
+            ActivityEventType.ImportingDataStarted => Strings.Format(nameof(Strings.Activity_ImportingDataStarted), _shownFile(activity)),
             ActivityEventType.ImportingDataSucceeded => Strings.Activity_ImportingDataSucceeded,
             ActivityEventType.ImportingDataFailed => Strings.Format(
                nameof(Strings.Activity_ImportingDataFailed),
                EnumDisplayHelper.FormatFieldValue(activity.FieldName, activity.FieldValue)),
-            ActivityEventType.ExportingDataStarted => Strings.Format(nameof(Strings.Activity_ExportingDataStarted), activity.FieldValue),
+            ActivityEventType.ExportingDataStarted => Strings.Format(nameof(Strings.Activity_ExportingDataStarted), _shownFile(activity)),
             ActivityEventType.ExportingDataSucceeded => Strings.Activity_ExportingDataSucceeded,
             ActivityEventType.ExportingDataFailed => Strings.Format(
                nameof(Strings.Activity_ExportingDataFailed),
@@ -106,5 +106,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
          message = message.Trim();
          return message[..1].ToUpperInvariant() + message[1..];
       }
+
+      // Its extension. Older versions wrote its name, which somebody else may have chosen.
+      private static string _shownFile(IActivity activity) => NameText.Show(activity.FieldValue ?? string.Empty);
    }
 }

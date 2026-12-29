@@ -172,7 +172,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          if (tracked is null)
          {
             // Nothing says where the vault comes from: it keeps its name.
-            rename.SetOutcome(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, database.DatabaseFile));
+            rename.SetOutcome(new VaultRenameOutcome(false, VaultWriteBackResult.Skipped, NameText.Show(database.DatabaseFile)));
          }
       }
 

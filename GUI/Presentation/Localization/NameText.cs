@@ -5,19 +5,22 @@ using System.Text;
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
 {
    /// <summary>
-   /// Shows the name of a file or a folder that another program, or somebody else, may have
-   /// chosen. What does not show, or turns the text around, shows as its code (<c>[U+202E]</c>),
-   /// so that two names that differ only by it look different. Shown text only: the name itself
-   /// stays what opens the file.
+   /// Shows the name of a file or a folder, or a path, that another program, or somebody else,
+   /// may have chosen. What does not show, or turns the text around, shows as its code
+   /// (<c>[U+202E]</c>), so that two names that differ only by it look different. Shown text
+   /// only: the name itself stays what opens the file.
    /// </summary>
    internal static class NameText
    {
       private const string CODE_START = "[U+";
 
+      // More than any script piles up on a letter. Beyond that, they cover the text around.
+      private const int MAX_MARKS = 8;
+
       /// <summary>
       /// <paramref name="name"/> as it can be shown. Letters of every script stay, right-to-left
-      /// ones too; an emoji made of several shows in parts. Letters that look alike are not told
-      /// apart.
+      /// ones too; an emoji made of several shows in parts. Two things are not told apart: letters
+      /// that look alike, and digits or signs that right-to-left letters moved.
       /// </summary>
       public static string Show(string name)
       {
@@ -25,18 +28,36 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
 
          StringBuilder text = new(name.Length);
          int index = 0;
+
+         // A mark (an accent) is drawn on the character before it: there is none yet.
+         int marksLeft = 0;
          while (index < name.Length)
          {
             // One half of a pair alone is no character: it shows as its code too.
             bool isCharacter = Rune.DecodeFromUtf16(name.AsSpan(index), out Rune rune, out int length) == OperationStatus.Done;
-            _ = isCharacter && !_isHidden(rune) && !_isEdgeSpace(name, index) && !_isCode(name, index)
-               ? text.Append(name, index, length)
-               : text.Append(CultureInfo.InvariantCulture, $"{CODE_START}{(isCharacter ? rune.Value : name[index]):X4}]");
+            bool isMark = isCharacter && _isMark(rune);
+            if (isCharacter && _isShown(name, index, rune) && (!isMark || marksLeft > 0))
+            {
+               _ = text.Append(name, index, length);
+               marksLeft = isMark ? marksLeft - 1 : MAX_MARKS;
+            }
+            else
+            {
+               _ = text.Append(CultureInfo.InvariantCulture, $"{CODE_START}{(isCharacter ? rune.Value : name[index]):X4}]");
+               marksLeft = 0;
+            }
+
             index += length;
          }
 
          return text.ToString();
       }
+
+      private static bool _isMark(Rune rune)
+         => Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
+
+      private static bool _isShown(string name, int index, Rune rune)
+         => !_isHidden(rune) && !_isEdgeSpace(name, index) && !_isCode(name, index);
 
       // A space shows between two characters only.
       private static bool _isEdgeSpace(string name, int index)
@@ -58,8 +79,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          _ => _isBlank(rune.Value),
       };
 
-      // Letters, marks and symbols that draw nothing: joiners, Hangul and Khmer fillers,
-      // variation selectors, the empty Braille cell.
+      // Letters, marks and symbols that draw nothing: joiners, Hangul, Khmer and Khitan fillers,
+      // variation selectors, the empty Braille cell, blank hieroglyphs, the musical head without
+      // a note, the place of an object.
       private static bool _isBlank(int value) => value is
          0x034F
          or 0x115F or 0x1160
@@ -69,6 +91,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          or 0x3164
          or (>= 0xFE00 and <= 0xFE0F)
          or 0xFFA0
+         or 0xFFFC
+         or 0x13441 or 0x13442
+         or 0x16FE4
+         or 0x1D159
          or (>= 0xE0100 and <= 0xE01EF);
    }
 }

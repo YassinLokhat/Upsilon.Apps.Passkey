@@ -26,8 +26,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
 
    /// <summary>The vault to open.</summary>
    /// <param name="Location">Address given by <see cref="Ports.IVaultSourceFactory.Locate"/>: never shown nor logged.</param>
-   /// <param name="DisplayName">Its file name.</param>
-   internal sealed record PickedVault(string Location, string DisplayName)
+   /// <param name="FileName">Its name in the folder: <see cref="Localization.NameText"/> shows it.</param>
+   internal sealed record PickedVault(string Location, string FileName)
    {
       public override string ToString() => nameof(PickedVault);
    }

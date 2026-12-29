@@ -783,7 +783,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          {
             if (await dialogs.ShowAsync(new PickVaultRequest()).ConfigureAwait(true) is { } picked)
             {
-               SelectVault(picked.Location, picked.DisplayName);
+               SelectVault(picked.Location, picked.FileName);
             }
 
             // The user may have chosen their first folder there.

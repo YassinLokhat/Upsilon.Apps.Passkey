@@ -301,7 +301,7 @@ namespace UnitTests.Presentation
          await using (written.ConfigureAwait(false))
          {
             _ = written.Extension.Should().Be(".json");
-            _ = written.DisplayName.Should().Be("data.json");
+            _ = written.FileName.Should().Be("data.json");
             written.Stream.WriteByte(42);
          }
 
