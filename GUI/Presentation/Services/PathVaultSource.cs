@@ -22,6 +22,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public string? ConflictLabel => null;
 
+      public string? TakeOtherLabel() => null;
+
       public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
          => Task.FromResult(VaultCheckoutResult.Fresh);
 

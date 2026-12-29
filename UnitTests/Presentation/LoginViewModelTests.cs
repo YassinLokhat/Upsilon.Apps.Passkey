@@ -1,6 +1,8 @@
 using FluentAssertions;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
@@ -10,6 +12,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
 {
@@ -824,7 +827,7 @@ namespace UnitTests.Presentation
          viewModel.Reset();
          _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
 
-         _ = viewModel.StatusMessage.Should().BeEmpty("nothing went wrong");
+         _ = SpinWait.SpinUntil(() => viewModel.StatusMessage.Length == 0, TimeSpan.FromSeconds(30)).Should().BeTrue("nothing went wrong");
          _ = VaultFingerprint.TryRead(host.Folders.Peek(FolderHost.Vault)!)!.Edits.Should().NotBe(VaultFingerprint.TryRead(before)!.Edits);
          _ = host.Folders.NamesIn().Should().Equal(FolderHost.Vault);
          _ = host.PrivateCopies.Should().BeEmpty();
@@ -972,8 +975,8 @@ namespace UnitTests.Presentation
          host.Folders.Put(FolderHost.Vault, TestVault.Build("before"));
          await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Put(FolderHost.Vault, vault);
+         using LoginViewModel viewModel = await _newLoginAsync();
          host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
-         using LoginViewModel viewModel = new();
 
          await _openFromFolderAsync(viewModel, host);
 
@@ -1019,7 +1022,7 @@ namespace UnitTests.Presentation
 
          string copy = host.PrivateCopies.Should().ContainSingle().Subject.VaultPath;
          File.WriteAllBytes(copy, TestVault.Damage(File.ReadAllBytes(copy)));
-         using LoginViewModel viewModel = new();
+         using LoginViewModel viewModel = await _newLoginAsync();
          if (failsFirst)
          {
             host.Folders.Once("GetDisplayName", () => host.Folders.Offline = true);
@@ -1072,8 +1075,9 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * What the start of the app could not send is told by the login, which keeps it through
-       * its resets until the user goes on. Another login does not tell it again.
+       * What the start of the app could not send is listed by the login, not told in its
+       * status, which the next message replaces. The system can create the login's view
+       * again: the new one lists it too.
        */
       public async Task Case30_FolderHost_UnsentAtTheStart_IsTold()
       {
@@ -1081,23 +1085,25 @@ namespace UnitTests.Presentation
          await host.LeaveUnsentAsync(TestVault.Build("unsent"));
          host.Folders.Revoked = true;
          host.Vaults.SendUnsentAtStart();
-         Task<UnsentReport> report = host.Vaults.StartReport!;
-         _ = await report;
+         _ = await host.Vaults.StartReport!;
          using LoginViewModel viewModel = new();
 
          string expected = Strings.Format(nameof(Strings.Login_Unsent), InMemoryVaultFolders.FolderName, Strings.Error_FolderAccessLost);
-         _ = viewModel.StatusMessage.Should().Be(expected);
+         _ = viewModel.Unsent!.Items.Should().ContainSingle().Which.Text.Should().Be(expected);
+         _ = viewModel.StatusMessage.Should().BeEmpty();
          viewModel.Reset();
-         _ = viewModel.StatusMessage.Should().Be(expected);
+         _ = viewModel.Unsent.HasItems.Should().BeTrue();
          _ = host.Vaults.StartReport.Should().BeNull();
 
          using LoginViewModel next = new();
-         _ = next.StatusMessage.Should().BeEmpty();
+         _ = SpinWait.SpinUntil(() => next.Unsent!.HasItems, TimeSpan.FromSeconds(30)).Should().BeTrue();
+         _ = next.Unsent!.Items.Single().Text.Should().Be(expected);
       }
 
       [TestMethod]
       /*
-       * A login that closes before the folder answered leaves the news to the next one.
+       * A login that closes before the folder answered leaves the news to the next one, which
+       * tells them once.
        */
       public async Task Case31_FolderHost_UnsentReport_WaitsForALoginThatIsThere()
       {
@@ -1115,7 +1121,11 @@ namespace UnitTests.Presentation
 
          using LoginViewModel viewModel = new();
 
-         _ = viewModel.StatusMessage.Should().Be(Strings.Login_WriteBackRestored);
+         _ = viewModel.Unsent!.News.Should().Be(Strings.Login_WriteBackRestored);
+         _ = viewModel.StatusMessage.Should().BeEmpty();
+
+         using LoginViewModel next = await _newLoginAsync();
+         _ = next.Unsent!.HasNews.Should().BeFalse();
       }
 
       [TestMethod]
@@ -1195,6 +1205,108 @@ namespace UnitTests.Presentation
          _ = viewModel.StatusMessage.Should().Be(told);
       }
 
+      [TestMethod]
+      /*
+       * A damaged vault can fail in more ways than the one Core names, and one can be too
+       * big for the memory of a phone. The login says that it cannot open it, instead of
+       * staying on "Opening" or ending the app, and the vault is released.
+       */
+      [DataRow(typeof(InvalidDataException), false)]
+      [DataRow(typeof(JsonException), false)]
+      [DataRow(typeof(OutOfMemoryException), false)]
+      [DataRow(typeof(InvalidDataException), true)]
+      [DataRow(typeof(JsonException), true)]
+      [DataRow(typeof(OutOfMemoryException), true)]
+      public async Task Case34_VaultThatCannotBeRead_IsTold(Type failure, bool isAtLogin)
+      {
+         string testName = $"{nameof(Case34_VaultThatCannotBeRead_IsTold)}_{failure.Name}_{isAtLogin}";
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         void fail() => throw (Exception)Activator.CreateInstance(failure)!;
+         HookSerializationCenter serialization = new();
+         AppServices.Serialization = serialization;
+         if (isAtLogin)
+         {
+            serialization.Deserializing = type =>
+            {
+               if (type == typeof(User))
+               {
+                  fail();
+               }
+            };
+         }
+         else
+         {
+            AppServices.VaultSources = new InterruptingVaultSourceFactory(fail);
+         }
+
+         using LoginViewModel viewModel = new();
+         List<string> errors = [];
+         viewModel.ErrorReported += (_, e) => errors.Add(e.Message);
+
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = viewModel.DatabaseOpened.Should().Be(isAtLogin);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeFalse();
+
+         string told = Strings.Format(
+            isAtLogin ? nameof(Strings.Login_LoginFailed) : nameof(Strings.Login_OpenFailed),
+            failure == typeof(OutOfMemoryException) ? Strings.Error_Unexpected : Strings.Error_InvalidVault);
+         _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().Equal(told);
+         _ = viewModel.IsBusy.Should().BeFalse();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+
+         serialization.Deserializing = null;
+         AppServices.VaultSources = new PathVaultSourceFactory();
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
+
+         viewModel.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * Core closes the vault from its timer, and the clipboard fails as the session ends:
+       * the login is ready for the next vault all the same, and its host hears that the
+       * session ended. The failure still comes out.
+       */
+      public async Task Case35_ClipboardFailsAtAnAutoLogout_TheLoginIsStillReset()
+      {
+         string testName = nameof(Case35_ClipboardFailsAtAnAutoLogout_TheLoginIsStillReset);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+         QueuedUiDispatcher ui = new();
+         AppServices.Ui = ui;
+         using LoginViewModel viewModel = new();
+         int ends = 0;
+         viewModel.SessionEnded += (_, _) => ends++;
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
+         ui.RunPending();
+         Database database = (Database)viewModel.Database!;
+         clipboard.Clearing = static () => throw new InvalidOperationException("clipboard");
+
+         await Task.Run(() => database.Close(logCloseEvent: true, loginTimeoutReached: true));
+         _ = viewModel.IsLoggedIn.Should().BeTrue("the UI thread was busy");
+         Action goOn = ui.RunPending;
+
+         _ = goOn.Should().Throw<InvalidOperationException>().WithMessage("clipboard");
+         _ = viewModel.IsLoggedIn.Should().BeFalse();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = AppServices.Session.Database.Should().BeNull();
+         _ = ends.Should().Be(1);
+
+         clipboard.Clearing = null;
+         ui.RunPending();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
       /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>
       private static FolderHost _configureFolderHost(out string[] passkeys, [CallerMemberName] string testName = "")
       {
@@ -1207,6 +1319,14 @@ namespace UnitTests.Presentation
          AppServices.VaultSources = host.Vaults;
          UnitTestsHelper.ClearTestEnvironment(testName);
          return host;
+      }
+
+      /// <summary>A login that is done with its first questions to the folder.</summary>
+      private static async Task<LoginViewModel> _newLoginAsync()
+      {
+         LoginViewModel viewModel = new();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+         return viewModel;
       }
 
       private static Task _openFromFolderAsync(LoginViewModel viewModel, FolderHost host, [CallerMemberName] string testName = "")

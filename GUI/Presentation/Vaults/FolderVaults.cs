@@ -91,6 +91,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>Copies a vault picked elsewhere into the folder. The picked file is only read.</summary>
       /// <returns><c>false</c> when the folder already has a file of that name.</returns>
       /// <exception cref="CorruptedSourceException"><paramref name="vault"/> is not a complete vault.</exception>
+      /// <exception cref="ArgumentException">No vault can have this name (<see cref="FolderNames.IsUsable"/>).</exception>
       public Task<bool> AddAsync(string folder, string fileName, byte[] vault)
          => _runAsync(() => _add(folder, fileName, vault));
 
@@ -131,8 +132,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// Sends to another folder a vault that <see cref="GetUnsentAsync"/> left. The private
       /// copy is deleted once the new folder holds it.
       /// </summary>
-      /// <returns>What to tell the user; empty when there is nothing to say.</returns>
-      public Task<string> MoveUnsentAsync(string id, string folder)
+      public Task<MoveReport> MoveUnsentAsync(string id, string folder)
          => _runAsync(() => _moveUnsent(id, folder));
 
       /// <summary>
@@ -186,30 +186,47 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// user is told.
       /// </summary>
       /// <returns>
-      /// The label is set when its changes ended up in a conflict copy, even one made by the
-      /// session that was stopped: whoever opens the vault does not find them there.
+      /// <c>ConflictLabel</c> is set when its changes ended up in a conflict copy, even one made
+      /// by the session that was stopped: whoever opens the vault does not find them there.
+      /// <c>OtherLabel</c> is that of the conflict copy that holds someone else's version.
       /// </returns>
-      internal (VaultWriteBackResult Result, string? ConflictLabel) SendClosed(WorkingCopy copy)
+      internal (VaultWriteBackResult Result, string? ConflictLabel, string? OtherLabel) SendClosed(WorkingCopy copy)
       {
+         string? fileName = copy.Record?.FileName;
          SendResult sent = Writer.Send(copy, isOpen: false);
          if (sent == SendResult.Postponed)
          {
-            return (VaultWriteBackResult.Skipped, null);
+            return (VaultWriteBackResult.Skipped, null, null);
          }
 
-         string? conflict = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone
-            || copy.Record is not { } record
-            || FolderNames.AreSame(record.FileName, record.LocalName)
-            ? null
-            : FolderNames.ConflictLabel(record.FileName);
-
+         string? conflict = _conflictOf(copy, fileName, sent);
+         string? other = OtherLabelOf(copy);
          if (sent != SendResult.Unreadable)
          {
             copy.Drop();
          }
 
          _ = _failures.Remove(copy.Id);
-         return (ToWriteBack(sent, conflict), conflict);
+         return (ToWriteBack(sent, conflict), conflict, other);
+      }
+
+      /// <summary>End of the name of the conflict copy that holds someone else's version (<see cref="VaultRecord.SetAside"/>), if any.</summary>
+      internal static string? OtherLabelOf(WorkingCopy copy)
+         => copy.Record?.SetAside is { } name ? FolderNames.ConflictLabel(name) : null;
+
+      // With nothing to send, a conflict copy is only news when it was made just now, by
+      // finishing a write that was interrupted. An earlier one was opened or removed elsewhere
+      // since: its user knows it.
+      private static string? _conflictOf(WorkingCopy copy, string? formerName, SendResult sent)
+      {
+         if (copy.Record is not { } record || FolderNames.AreSame(record.FileName, record.LocalName))
+         {
+            return null;
+         }
+
+         bool isOld = sent is SendResult.Nothing or SendResult.Superseded or SendResult.Gone
+            && record.FileName == formerName;
+         return isOld ? null : FolderNames.ConflictLabel(record.FileName);
       }
 
       private static Task<T> _runAsync<T>(Func<T> work, CancellationToken cancellationToken = default)
@@ -319,7 +336,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          if (!FolderNames.IsUsable(fileName))
          {
-            throw new VaultFolderException(VaultFolderIssue.Failed);
+            throw new ArgumentException("No vault can have this name.", nameof(fileName));
          }
 
          IReadOnlyList<string> names = Folders.List(folder);
@@ -385,7 +402,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             if (copy.Record is not null)
             {
-               return _sendAndTell(copy);
+               return _sendAndTell(copy).News;
             }
 
             // Its folder is unknown: the user picks one. Without a vault, nothing is lost.
@@ -409,40 +426,53 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          return string.Empty;
       }
 
-      private string _sendAndTell(WorkingCopy copy)
+      private (VaultWriteBackResult Result, string News) _sendAndTell(WorkingCopy copy)
       {
-         (VaultWriteBackResult result, string? conflict) = SendClosed(copy);
+         (VaultWriteBackResult result, string? conflict, string? other) = SendClosed(copy);
          if (result == VaultWriteBackResult.WorkingCopyDamaged)
          {
             copy.Drop();
          }
 
-         return WriteBackText.Describe(result, conflict);
+         return (result, WriteBackText.Join(WriteBackText.Describe(result, conflict), WriteBackText.DescribeOther(other)));
       }
 
-      private string _moveUnsent(string id, string folder)
+      private MoveReport _moveUnsent(string id, string folder)
       {
          if (GetClosedCopies().FirstOrDefault(copy => copy.Id == id) is not { VaultPath.Length: > 0 } copy)
          {
-            return string.Empty;
+            return new MoveReport(NewFolderName: null, string.Empty);
          }
 
          // The same folder is picked again when its access was lost: the record still tells what
-         // it holds, and what was being written there. A copy damaged since has nothing else to
-         // give than that.
+         // it holds, and what was being written there.
          VaultRecord? former = copy.Record;
-         bool isMoving = former?.Folder != folder && !copy.IsDamaged();
+         bool isMoving = former?.Folder != folder;
+         if (isMoving && copy.IsDamaged())
+         {
+            return new MoveReport(NewFolderName: null, _giveUp(copy));
+         }
+
+         string? newName = null;
+         string other = string.Empty;
          if (isMoving)
          {
+            // The new record does not name it: it is in the first folder.
+            other = WriteBackText.DescribeOther(OtherLabelOf(copy), former?.FolderName);
+
             // Its last name, unless a conflict in the other folder gave it: that means nothing here.
             string localName = Path.GetFileName(copy.VaultPath);
             string fileName = former is not null && FolderNames.ConflictLabel(former.FileName) is null ? former.FileName : localName;
-            copy.Save(new VaultRecord(folder, Folders.GetDisplayName(folder), fileName, localName));
+            newName = Folders.GetDisplayName(folder);
+            copy.Save(new VaultRecord(folder, newName, fileName, localName));
          }
 
          try
          {
-            return _sendAndTell(copy);
+            (VaultWriteBackResult result, string news) = _sendAndTell(copy);
+            return newName is null || result == VaultWriteBackResult.WorkingCopyDamaged
+               ? new MoveReport(NewFolderName: null, WriteBackText.Join(news, other))
+               : new MoveReport(newName, WriteBackText.Join(Strings.Format(nameof(Strings.Login_VaultMoved), newName), news, other));
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
@@ -464,6 +494,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
             throw;
          }
+      }
+
+      // The storage damaged the copy since it was listed: there is nothing to put in another
+      // folder. Its own folder may still have what was being written there. When it does not
+      // answer, the user just turned away from it, and a complete part is found without the copy.
+      private string _giveUp(WorkingCopy copy)
+      {
+         (_, string? conflict, _) = SendClosed(copy);
+         copy.Drop();
+         _ = _failures.Remove(copy.Id);
+         return WriteBackText.Join(
+            WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, conflict),
+            WriteBackText.DescribeOther(OtherLabelOf(copy), copy.Record?.FolderName));
       }
 
       // A copy whose only news is a longer activity log is tried again at the next start,
@@ -526,10 +569,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    /// <param name="Id">For <see cref="FolderVaults.MoveUnsentAsync"/>.</param>
    /// <param name="FolderName">Folder that lacks them; <c>?</c> when unknown.</param>
    /// <param name="Reason">Localized, fit for the middle of a sentence.</param>
-   internal sealed record UnsentVault(string Id, string FolderName, string Reason);
+   internal sealed record UnsentVault(string Id, string FolderName, string Reason)
+   {
+      /// <summary>What to tell the user, localized.</summary>
+      public string Text => Strings.Format(nameof(Strings.Login_Unsent), FolderName, Reason);
+   }
 
    /// <summary>What became of the vaults that a session could not send to their folder.</summary>
    /// <param name="Left">What is still not in its folder.</param>
    /// <param name="News">Localized messages about what was sent: a vault put back, a conflict copy.</param>
    internal sealed record UnsentReport(IReadOnlyList<UnsentVault> Left, IReadOnlyList<string> News);
+
+   /// <summary>What became of a vault that the user wanted in another folder.</summary>
+   /// <param name="NewFolderName">Name of the folder that has it now; <c>null</c> when it did not move.</param>
+   /// <param name="News">Localized message for the user; empty when there is nothing to say.</param>
+   internal sealed record MoveReport(string? NewFolderName, string News);
 }

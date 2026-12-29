@@ -5,6 +5,8 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
@@ -590,29 +592,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             Passkeys.ClearSecrets();
             _requestClose();
 
-            bool deleted;
-            try
-            {
-               deleted = await AppServices.Session.DeleteVaultAsync().ConfigureAwait(true) == VaultDeleteResult.Deleted;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-               AppServices.Log.Error($"Vault delete failed: {ErrorText.ForLog(ex)}");
-               deleted = false;
-            }
-
-            if (deleted)
+            string problem = await _tryDeleteAsync().ConfigureAwait(true);
+            if (problem.Length == 0)
             {
                await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserDeleted), username), Strings.Title_Success).ConfigureAwait(true);
             }
             else
             {
-               await _dialogs.ErrorAsync(Strings.Login_VaultDeleteRefused, Strings.Title_Error).ConfigureAwait(true);
+               await _dialogs.ErrorAsync(problem, Strings.Title_Error).ConfigureAwait(true);
             }
          }
          finally
          {
             IsBusy = false;
+         }
+      }
+
+      /// <returns>What is still there, and why, to tell the user; empty once all of it is deleted.</returns>
+      private static async Task<string> _tryDeleteAsync()
+      {
+         try
+         {
+            return await AppServices.Session.DeleteVaultAsync().ConfigureAwait(true) switch
+            {
+               VaultDeleteResult.Deleted => string.Empty,
+               VaultDeleteResult.ChangedElsewhere => Strings.Login_VaultDeleteRefused,
+               VaultDeleteResult.SessionEnded => Strings.Msg_SessionEndedBeforeDelete,
+               VaultDeleteResult.LeftoverKept => Strings.Msg_VaultLeftoverKept,
+               _ => Strings.Msg_VaultDeleteFailed,
+            };
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+         {
+            AppServices.Log.Error($"Vault delete failed: {ErrorText.ForLog(ex)}");
+            return ex is ExternalVaultReplacedException ? Strings.Login_VaultDeleteRefused : Strings.Msg_VaultDeleteFailed;
          }
       }
 
@@ -626,46 +639,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          IsBusy = true;
          try
          {
-            if (!await _savePendingChangesAsync(database, Strings.Msg_ImportData).ConfigureAwait(true))
+            string? problem = await _savePendingChangesAsync(database, Strings.Msg_ImportData).ConfigureAwait(true)
+               ? await _importPickedFileAsync(database).ConfigureAwait(true)
+               : null;
+            if (problem is null)
             {
                return;
             }
 
-            ExchangeFile? file = await _files.OpenReadAsync(Strings.Title_ImportData, _importExtensions).ConfigureAwait(true);
-            if (file is null)
-            {
-               return;
-            }
-
-            ImportExportError imported;
-            await using (file.ConfigureAwait(true))
-            {
-               // The picker can outlive the session: once it ended, nothing is imported.
-               if (!_canAct)
-               {
-                  return;
-               }
-
-               imported = _importExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)
-                  ? await database.ImportFromStreamAsync(file.Stream, file.Extension).ConfigureAwait(true)
-                  : ImportExportError.ExtensionFileNotSupported;
-            }
-
-            if (imported == ImportExportError.None)
+            if (problem.Length == 0)
             {
                // The import can replace the alerts to notify, and the broker
                // keeps the saved mask for the session: re-read it now.
                AppServices.Session.Alerts.RefreshSavedMask();
-
-               // The import replaced the settings: show them, or a save would
-               // write back those the dialog opened with.
-               _showSettings(database.User.Settings);
                await _dialogs.InfoAsync(Strings.Msg_ImportSuccess, Strings.Title_ImportSuccess).ConfigureAwait(true);
             }
             else
             {
-               string reason = EnumDisplayHelper.FormatFieldValue(nameof(ImportExportError), imported.ToString());
-               await _dialogs.ErrorAsync($"{Strings.Msg_ImportFailed}\n{reason}", Strings.Title_ImportFailed).ConfigureAwait(true);
+               await _dialogs.ErrorAsync(problem, Strings.Title_ImportFailed).ConfigureAwait(true);
             }
          }
          finally
@@ -673,6 +664,77 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             IsBusy = false;
          }
       }
+
+      /// <returns>
+      /// What went wrong, to tell the user; empty once the data is in the vault, <c>null</c>
+      /// when there is nothing to say.
+      /// </returns>
+      private async Task<string?> _importPickedFileAsync(IDatabase database)
+      {
+         string? problem = null;
+         try
+         {
+            if (await _files.OpenReadAsync(Strings.Title_ImportData, _importExtensions).ConfigureAwait(true) is { } file)
+            {
+               await using (file.ConfigureAwait(true))
+               {
+                  // The picker can outlive the session: once it ended, nothing is imported.
+                  problem = _canAct ? await _importAsync(database, file).ConfigureAwait(true) : null;
+               }
+            }
+
+            return problem;
+         }
+         catch (Exception ex) when (_isFileFailure(ex))
+         {
+            // Once the data was read, a file that does not close well changes nothing.
+            AppServices.Log.Error($"The file to import failed: {ErrorText.ForLog(ex)}");
+            return problem ?? Strings.Format(nameof(Strings.Msg_PickedFileFailed), ErrorText.Describe(ex));
+         }
+      }
+
+      /// <returns>What went wrong, to tell the user; empty once the data is in the vault.</returns>
+      private async Task<string> _importAsync(IDatabase database, ExchangeFile file)
+      {
+         try
+         {
+            ImportExportError imported = _importExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)
+               ? await database.ImportFromStreamAsync(file.Stream, file.Extension).ConfigureAwait(true)
+               : ImportExportError.ExtensionFileNotSupported;
+            if (imported != ImportExportError.None)
+            {
+               return _describe(Strings.Msg_ImportFailed, imported);
+            }
+
+            _showImportedSettings(database);
+            return string.Empty;
+         }
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex))
+         {
+            // Not the file, whose failures are results: the save that follows the import. The
+            // data is in the vault then, as changes that are not saved.
+            AppServices.Log.Error($"Import failed: {ErrorText.ForLog(ex)}");
+            _showImportedSettings(database);
+            return SaveFailureText.Describe(database, ex);
+         }
+      }
+
+      // The import replaced the settings: show them, or a save would write back those the
+      // dialog opened with.
+      private void _showImportedSettings(IDatabase database)
+      {
+         if (database.User is { } user)
+         {
+            _showSettings(user.Settings);
+         }
+      }
+
+      private static string _describe(string failure, ImportExportError error)
+         => $"{failure}\n{EnumDisplayHelper.FormatFieldValue(nameof(ImportExportError), error.ToString())}";
+
+      // Those announced by IFileExchange.
+      private static bool _isFileFailure(Exception ex)
+         => ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException;
 
       public async Task ExportAsync(bool json)
       {
@@ -691,41 +753,88 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                return;
             }
 
-            string extension = json ? ".json" : ".csv";
-            ExchangeFile? file = await _files.OpenWriteAsync(
-               json ? Strings.Title_ExportJson : Strings.Title_ExportCsv,
-               $"{database.User.ItemId}-{DateTime.Now:yyyyMMddHHmm}{extension}",
-               extension).ConfigureAwait(true);
-            if (file is null)
+            string? problem = await _exportToPickedFileAsync(database, json).ConfigureAwait(true);
+            if (problem is null)
             {
                return;
             }
 
-            ImportExportError exported;
-            await using (file.ConfigureAwait(true))
-            {
-               // The picker can outlive the session: once it ended, nothing is exported.
-               if (!_canAct)
-               {
-                  return;
-               }
-
-               exported = await database.ExportToStreamAsync(file.Stream, extension).ConfigureAwait(true);
-            }
-
-            if (exported == ImportExportError.None)
+            if (problem.Length == 0)
             {
                await _dialogs.InfoAsync(Strings.Msg_ExportSuccess, Strings.Title_ExportSuccess).ConfigureAwait(true);
             }
             else
             {
-               string reason = EnumDisplayHelper.FormatFieldValue(nameof(ImportExportError), exported.ToString());
-               await _dialogs.ErrorAsync($"{Strings.Msg_ExportFailed}\n{reason}", Strings.Title_ExportFailed).ConfigureAwait(true);
+               await _dialogs.ErrorAsync(problem, Strings.Title_ExportFailed).ConfigureAwait(true);
             }
          }
          finally
          {
             IsBusy = false;
+         }
+      }
+
+      /// <returns>
+      /// What went wrong, to tell the user; empty once the file is complete, <c>null</c> when
+      /// they gave up.
+      /// </returns>
+      private async Task<string?> _exportToPickedFileAsync(IDatabase database, bool json)
+      {
+         string extension = json ? ".json" : ".csv";
+         ExchangeFile? file = null;
+         bool isStarted = false;
+         bool isLeftInClear = false;
+         string? problem = null;
+         try
+         {
+            file = await _files.OpenWriteAsync(
+               json ? Strings.Title_ExportJson : Strings.Title_ExportCsv,
+               $"{database.User?.ItemId}-{DateTime.Now:yyyyMMddHHmm}{extension}",
+               extension).ConfigureAwait(true);
+            if (file is null)
+            {
+               return null;
+            }
+
+            await using (file.ConfigureAwait(true))
+            {
+               // The picker can outlive the session: once it ended, nothing is exported.
+               isStarted = _canAct;
+               problem = isStarted
+                  ? await _exportAsync(database, file, extension).ConfigureAwait(true)
+                  : _isCurrent(database) ? null : Strings.Msg_SessionEndedBeforeExport;
+            }
+         }
+         catch (Exception ex) when (_isFileFailure(ex))
+         {
+            AppServices.Log.Error($"The exported file failed: {ErrorText.ForLog(ex)}");
+            problem = Strings.Format(nameof(Strings.Msg_PickedFileFailed), ErrorText.Describe(ex));
+         }
+         finally
+         {
+            // Whatever stopped it, no part of an export stays: it is in clear.
+            if (file is not null && problem?.Length != 0)
+            {
+               isLeftInClear = !await Task.Run(file.TryDiscard).ConfigureAwait(true) && isStarted;
+            }
+         }
+
+         return isLeftInClear ? $"{problem}\n{Strings.Msg_ExportLeftInClear}" : problem;
+      }
+
+      /// <returns>What went wrong, to tell the user; empty once everything is written.</returns>
+      private static async Task<string> _exportAsync(IDatabase database, ExchangeFile file, string extension)
+      {
+         try
+         {
+            ImportExportError exported = await database.ExportToStreamAsync(file.Stream, extension).ConfigureAwait(true);
+            return exported == ImportExportError.None ? string.Empty : _describe(Strings.Msg_ExportFailed, exported);
+         }
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex))
+         {
+            // Not the file, whose failures are results.
+            AppServices.Log.Error($"Export failed: {ErrorText.ForLog(ex)}");
+            return database.User is null ? Strings.Msg_SessionEndedBeforeExport : SaveFailureText.Describe(database, ex);
          }
       }
 
@@ -805,7 +914,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private async Task _createAsync(string username, string[] passkeys)
       {
          if (AppServices.VaultSources is not { } factory
-            || AppServices.DefaultVaultDirectory is not { } vaultDirectory)
+            || (AppServices.DefaultVaultDirectory is null && AppServices.FolderVaults is null))
          {
             return;
          }
@@ -815,61 +924,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         string fileName = AppServices.Cryptography.GetHash(username) + ".pku";
          IVaultSource source;
-
-         if (AppServices.Capabilities.SupportsFileSystemPaths)
+         try
          {
-            string path = factory.Locate(vaultDirectory, fileName);
-            if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), path), Strings.Title_UseDefaultLocation).ConfigureAwait(true) != DialogResult.Yes)
-            {
-               string? picked = await _dialogs.PickSaveFileAsync(Strings.Filter_Pku, Strings.Title_NewUserDatabase, fileName, Path.GetDirectoryName(path)).ConfigureAwait(true);
-               if (string.IsNullOrEmpty(picked))
-               {
-                  return;
-               }
-
-               path = picked;
-            }
-
-            // The prompts can outlive the settings: once those closed, nothing is created.
-            if (!_canAct)
-            {
-               return;
-            }
-
-            if (File.Exists(path))
-            {
-               await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), Path.GetFileName(path)), Strings.Title_Error).ConfigureAwait(true);
-               return;
-            }
-
-            source = await factory.CreateAsync(path).ConfigureAwait(true);
-         }
-         else
-         {
-            string location = factory.Locate(vaultDirectory, fileName);
-            try
-            {
-               if (await factory.ExistsAsync(location).ConfigureAwait(true))
-               {
-                  await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), fileName), Strings.Title_Error).ConfigureAwait(true);
-                  return;
-               }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-               await _showCreationFailureAsync(ex).ConfigureAwait(true);
-               return;
-            }
-
-            // The folder can be slow to answer: once the settings closed, nothing is created.
-            if (!_canAct)
+            if (await _chooseNewLocationAsync(factory, AppServices.Cryptography.GetHash(username) + ".pku").ConfigureAwait(true) is not { } location)
             {
                return;
             }
 
             source = await factory.CreateAsync(location).ConfigureAwait(true);
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
+         {
+            await _showCreationFailureAsync(ex).ConfigureAwait(true);
+            return;
          }
 
          IDatabase database;
@@ -887,7 +955,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                username,
                passkeys).ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
             _ = await AppServices.Session.RunSourceOperationAsync(async () =>
             {
@@ -932,6 +1000,64 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
+      /// <summary>
+      /// Asks where the new vault goes: the user's vault folder, or somewhere else.
+      /// </summary>
+      /// <returns><c>null</c> when nothing is to be created: the user was told why, or decided it.</returns>
+      private async Task<string?> _chooseNewLocationAsync(IVaultSourceFactory factory, string fileName)
+      {
+         (string? location, string name) = AppServices.FolderVaults is { } folders
+            ? (await _pickFolderForAsync(folders, fileName).ConfigureAwait(true), fileName)
+            : await _pickPathForAsync(factory, fileName).ConfigureAwait(true);
+
+         // The prompts can outlive the settings: once those closed, nothing is created.
+         if (location is null || !_canAct)
+         {
+            return null;
+         }
+
+         if (await factory.ExistsAsync(location).ConfigureAwait(true))
+         {
+            await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), name), Strings.Title_Error).ConfigureAwait(true);
+            return null;
+         }
+
+         // A folder can be slow to answer.
+         return _canAct ? location : null;
+      }
+
+      private static async Task<(string? Location, string Name)> _pickPathForAsync(IVaultSourceFactory factory, string fileName)
+      {
+         string path = factory.Locate(AppServices.DefaultVaultDirectory ?? string.Empty, fileName);
+         if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), path), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
+         {
+            return (path, fileName);
+         }
+
+         string? picked = await _dialogs.PickSaveFileAsync(Strings.Filter_Pku, Strings.Title_NewUserDatabase, fileName, Path.GetDirectoryName(path)).ConfigureAwait(true);
+         return string.IsNullOrEmpty(picked) ? (null, fileName) : (picked, Path.GetFileName(picked));
+      }
+
+      private static async Task<string?> _pickFolderForAsync(FolderVaults folders, string fileName)
+      {
+         if (AppServices.DefaultVaultDirectory is { } usual)
+         {
+            string label = await folders.GetFolderLabelAsync(usual).ConfigureAwait(true);
+            if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), label), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
+            {
+               return folders.Locate(usual, fileName);
+            }
+         }
+
+         PickedFolder picked = await VaultFolderPrompt.PickOrStartWithAsync(folders).ConfigureAwait(true);
+         if (picked.Problem.Length != 0)
+         {
+            await _dialogs.ErrorAsync(picked.Problem, Strings.Title_Error).ConfigureAwait(true);
+         }
+
+         return picked.Folder is { } other ? folders.Locate(other, fileName) : null;
+      }
+
       private static Task _showCreationFailureAsync(Exception failure)
       {
          AppServices.Log.Error($"Vault creation failed: {ErrorText.ForLog(failure)}");
@@ -950,7 +1076,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
          else
          {
-            database.Close();
+            database.CloseQuietly();
          }
       }
 
@@ -960,31 +1086,32 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       /// </summary>
       private async Task _saveThenCloseAsync(IDatabase database, string username, string[] passkeys)
       {
-         Exception? failure = null;
+         string problem;
          try
          {
-            failure = await _trySaveAsync(database, username, passkeys).ConfigureAwait(true);
+            problem = await _trySaveAsync(database, username, passkeys).ConfigureAwait(true);
          }
          finally
          {
-            try
-            {
-               database.Close();
-            }
-            finally
-            {
-               // Closing writes to the file too: what failed the save often fails it as well.
-               if (failure is not null)
-               {
-                  await _showSaveFailureAsync(failure).ConfigureAwait(true);
-               }
-            }
+            // Writes to the file too: what failed the save often fails it as well, and is told below.
+            database.CloseQuietly();
+         }
+
+         if (problem.Length != 0)
+         {
+            await _dialogs.ErrorAsync(problem, Strings.Title_Error).ConfigureAwait(true);
          }
       }
 
       private async Task _saveExistingAsync(IDatabase database, string username, string[] passkeys)
       {
-         IUser user = database.User!;
+         // Checked by the caller, but an auto-logout can come at any time.
+         if (database.User is not { } user)
+         {
+            await _dialogs.ErrorAsync(Strings.Msg_SessionEndedBeforeSave, Strings.Title_Error).ConfigureAwait(true);
+            return;
+         }
+
          string oldFileName = AppServices.Cryptography.GetHash(user.Username) + ".pku";
          string newFileName = AppServices.Cryptography.GetHash(username) + ".pku";
 
@@ -1046,8 +1173,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          if (renaming is not null
             && await renaming.Outcome.ConfigureAwait(true) is { Renamed: false } outcome)
          {
+            // The vault that has the old name is then someone else's, or a damaged one.
+            string text = outcome.WriteBack is VaultWriteBackResult.Conflict or VaultWriteBackResult.SourceDamaged
+               ? nameof(Strings.Msg_VaultRenameConflict)
+               : nameof(Strings.Msg_VaultRenameKept);
             await _dialogs.WarnAsync(
-               Strings.Format(nameof(Strings.Msg_VaultRenameKept), Environment.NewLine, outcome.Location ?? oldFileName),
+               Strings.Format(text, Environment.NewLine, outcome.Location ?? oldFileName),
                Strings.Title_Error).ConfigureAwait(true);
          }
       }
@@ -1069,11 +1200,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             }
          }
 
-         if (await _trySaveAsync(database, username, passkeys, renaming).ConfigureAwait(true) is { } failure)
+         string problem = await _trySaveAsync(database, username, passkeys, renaming).ConfigureAwait(true);
+         if (problem.Length != 0)
          {
-            await _showSaveFailureAsync(failure).ConfigureAwait(true);
+            await _dialogs.ErrorAsync(problem, Strings.Title_Error).ConfigureAwait(true);
             return false;
          }
+
+         // Completes at once on hosts with paths. Whatever a folder answers, the login or the
+         // vault's view tells it.
+         _ = await AppServices.Session.FlushWriteBacksAsync(FolderNoticeViewModel.Patience).ConfigureAwait(true);
 
          // The broker keeps the saved alert mask (reading it again on every scan
          // would count as activity and keep the vault awake): re-read it now.
@@ -1084,21 +1220,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          return true;
       }
 
-      private static Task _showSaveFailureAsync(Exception failure)
-      {
-         // Saving again never works on a replaced file: this text says what to do.
-         string reason = failure is ExternalVaultReplacedException
-            ? Strings.Msg_VaultReplacedExternally
-            : ErrorText.Describe(failure);
-         return _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, reason), Strings.Title_Error);
-      }
-
-      /// <summary>Applies the edited values and saves; restores the previous values when saving fails.</summary>
+      /// <summary>
+      /// Applies the edited values and saves; restores the previous values when saving fails,
+      /// unless the session ended: nothing is left to restore then.
+      /// </summary>
       /// <param name="renaming">Set when the vault's file is named after the username, and that changes.</param>
-      /// <returns>What made the save fail, already logged; else <see langword="null"/>.</returns>
-      private async Task<Exception?> _trySaveAsync(IDatabase database, string username, string[] passkeys, VaultRename? renaming = null)
+      /// <returns>Why the vault could not be saved, to tell the user; else empty.</returns>
+      private async Task<string> _trySaveAsync(IDatabase database, string username, string[] passkeys, VaultRename? renaming = null)
       {
-         IUser user = database.User!;
+         if (database.User is not { } user)
+         {
+            return Strings.Msg_SessionEndedBeforeSave;
+         }
+
          ISettings settings = user.Settings;
          string oldUsername = user.Username;
          string[] oldPasskeys = [.. user.Passkeys];
@@ -1130,12 +1264,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             await (renaming is null
                ? database.SaveAsync()
                : AppServices.Session.SaveThenRenameAtEndAsync(database, renaming)).ConfigureAwait(true);
-            return null;
+            return string.Empty;
          }
          // ArgumentException: a setting refused by the vault (out of its bounds).
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex) || ex is ArgumentException)
          {
             AppServices.Log.Error($"User settings save failed: {ErrorText.ForLog(ex)}");
+            if (database.User is null)
+            {
+               return Strings.Msg_SessionEndedBeforeSave;
+            }
+
             try
             {
                user.Username = oldUsername;
@@ -1152,7 +1291,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             }
             // The last value is written to the file at once: this fails again when the file
             // is what failed the save. The first failure is the one to tell.
-            catch (Exception again) when (again is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception again) when (SaveFailureText.IsExpected(again))
             {
                AppServices.Log.Warn($"Restoring the user settings failed: {ErrorText.ForLog(again)}");
             }
@@ -1160,7 +1299,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             // Undo would go back through the refused values, one by one.
             database.EditHistory.Clear();
 
-            return ex;
+            // Saving again never works on a replaced file: this text says what to do.
+            string reason = ex is ExternalVaultReplacedException
+               ? Strings.Msg_VaultReplacedExternally
+               : SaveFailureText.DescribeReason(ex);
+            return Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, reason);
          }
          finally
          {
@@ -1170,7 +1313,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       private static async Task<bool> _savePendingChangesAsync(IDatabase database, string title)
       {
-         if (!database.User!.HasChanged())
+         if (database.User is not { } user)
+         {
+            return false;
+         }
+
+         if (!user.HasChanged())
          {
             return true;
          }
@@ -1182,8 +1330,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return false;
          }
 
-         await database.SaveAsync().ConfigureAwait(true);
-         return true;
+         try
+         {
+            await database.SaveAsync().ConfigureAwait(true);
+            return true;
+         }
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex))
+         {
+            AppServices.Log.Error($"Vault save failed: {ErrorText.ForLog(ex)}");
+            await _dialogs.ErrorAsync(SaveFailureText.Describe(database, ex), Strings.Title_Error).ConfigureAwait(true);
+            return false;
+         }
       }
 
       private static Task _viewActivitiesAsync()

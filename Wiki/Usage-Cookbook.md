@@ -119,6 +119,13 @@ database.DatabaseClosed += (_, e) =>
       {
          ShowIdleLogoutMessage();
       }
+
+      if (e.Failure is not null)
+      {
+         // The vault is closed, but its last changes may not be in the file.
+         // After an auto-logout, nothing else tells it.
+         ShowLastChangesMayBeLost(e.Failure);
+      }
    });
 };
 

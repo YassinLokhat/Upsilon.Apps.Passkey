@@ -212,10 +212,10 @@ login:
   as it was. A `Save` stops earlier, at an archive of **64 MiB**, and keeps the
   unsaved changes. The room above that is for what a session writes around its
   saves (the activity log and the unsaved changes). A full vault still opens and
-  logs its user in, and saves again once its activity log is shorter. Meanwhile,
-  the changes recovered at login stay unsaved, and what does not fit stays in
-  memory (new unsaved changes, and activities, failed logins included): closing
-  the vault loses it.
+  logs its user in, and saves again once its activity log is shorter: the client
+  names the setting that shortens it. Meanwhile, the changes recovered at login
+  stay unsaved, and what does not fit stays in memory (new unsaved changes, and
+  activities, failed logins included): closing the vault loses it.
 - The `header` entry holds the sticky `KdfParameters` (algorithm, iterations,
   output length, salt). It is not passkey-encrypted — only the shared
   JSON → GZip → Base64 pipeline applies — because those values must be readable
@@ -246,7 +246,8 @@ login:
   leaves no `.tmp`: the `.pku` already holds everything else. If the replace
   succeeds but the file cannot be reopened, the write is done: the session
   reopens the file at its next use, provided it is still the one it wrote. The
-  same goes for a vault file that could not be deleted.
+  same goes for a vault file that could not be deleted. `Delete` refuses a file
+  that another program put in the vault's place, as every write does: it stays.
 - **Save is one commit**: `Save` writes the `header` and `database` entries and
   removes the `autosave` entry in a single replace, and the session switches to
   newly derived passkeys only once that replace succeeds. A crash therefore
@@ -373,7 +374,9 @@ login:
 
 - **Auto-logout**: after a configurable inactivity timeout
   (`ISettings.LogoutTimeout`), the session is closed automatically and the
-  database file handle is released.
+  database file handle is released. When the last write of the vault fails then,
+  or at a logout, the vault is closed all the same, and the login says that its
+  last changes may be lost (`LogoutEventArgs.Failure`).
 - **Session timers**: auto-logout and the clipboard-history scrub use
   **wall-clock deadlines** in Core (`User`), so a suspended process does
   not freeze those countdowns: the first tick after resume ends an expired
@@ -394,10 +397,13 @@ login:
   app run, and it stays unlocked in memory until then. A question about unsaved
   changes that is still open at login is cancelled, and the changes are kept. What is
   typed for a new vault, or shown by the generator, before any login is not cleared:
-  no session ends there. A lock that fails still closes the session, and the login
-  says so. Leaving also sends the vault to the user's folder, and the next start
-  sends what an interrupted run could not. A copied secret whose delay has passed is
-  cleared when the app gets the focus back, in case the timer slept with the device.
+  no session ends there. A lock whose last write fails, or that cannot clear the
+  clipboard, still closes the session, and the login says so. For the clipboard, it
+  waits for the app to have the focus, without which Android refuses any clear: the
+  app tries again then, and only tells a copy that is still there. Leaving also sends
+  the vault to the user's folder, and the next start sends what an interrupted run
+  could not. A copied secret whose delay has passed is cleared when the app gets the
+  focus back, in case the timer slept with the device.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are
@@ -576,13 +582,15 @@ its Android side is still to be written:
 - **Private working copy**: Core needs a file path, so it works on a copy of the
   vault in the app's private storage, as encrypted as the original. The copy is
   deleted when the vault closes. It stays when the folder could not be written,
-  until it can be, and when the app is stopped, until its next start. A small
-  record beside it names the folder and the file. Uninstalling the app or clearing
-  its data deletes the copy, with the changes that had not reached the folder. When
-  the storage of the device damages it, the app tells the user that those changes
-  are lost, deletes it, and opens the vault of the folder. Only the damaged copy of
-  a new vault that never reached its folder goes without a word: nothing tells it
-  from a creation that was interrupted.
+  until it can be, and when the app is stopped, until its next start. The login
+  lists the vaults whose changes are not in their folder: the user can send them
+  again, or put them in another folder, and use that one from then on. A small
+  record beside the copy names the folder and the file. Uninstalling the app or
+  clearing its data deletes the copy, with the changes that had not reached the
+  folder. When the storage of the device damages it, the app tells the user that
+  those changes are lost, deletes it, and opens the vault of the folder. Only the
+  damaged copy of a new vault that never reached its folder goes without a word:
+  nothing tells it from a creation that was interrupted.
 - **Never half a vault**: a save writes a new file, reads it back, then swaps the
   names. Wherever the app is stopped, each `.pku` it leaves in the folder is a
   complete vault, and the next start finishes or undoes what was in progress. With
@@ -591,9 +599,11 @@ its Android side is still to be written:
   [Vault Format](Wiki/Vault-Format.md) page describes each step.
 - **Another version is never overwritten**: a vault changed elsewhere since it was
   read is left as it is, and this device's version goes next to it. The same goes
-  for a folder that loses, during a session, what that session saved there. When the
-  other version was made from this device's, it stays alone, and the user is told
-  as long as the session lasts (see "Known Limitations").
+  for a folder that loses, during a session, what that session saved there. The user
+  is told the name of the file that holds the version set aside, even when the app
+  was stopped right then, or when this device's version now goes to another folder.
+  When the other version was made from this device's, it stays alone, and the user
+  is told as long as the session lasts (see "Known Limitations").
 - **Forged files**: before Core opens a file of the folder, the app checks its list
   of entries, then their lengths and checksums, within Core's own size limits.
 
@@ -639,11 +649,13 @@ These are conscious trade-offs, documented for transparency:
 - **Import/Export files**: CSV and JSON files produced by the Export feature (and
   consumed by Import) are **unencrypted plaintext** by design, for
   interoperability with other tools — **not** a substitute for backing up the
-  encrypted `.pku`. The WPF client warns before writing an export. The `.csv`
-  path uses JSON-encoded cells and covers services/accounts only; import accepts
-  comma- or tab-delimited rows, while export writes tab-separated rows. `.json`
-  also carries user settings. Users are responsible for protecting or deleting
-  these files. JSON import **refuses** settings that would set
+  encrypted `.pku`. The WPF client warns before writing an export. When one fails,
+  it deletes the file written in part, or says that it could not; stopped in the
+  middle of an export, it leaves that file there without a word. The `.csv` path
+  uses JSON-encoded cells and covers services/accounts only; import accepts comma-
+  or tab-delimited rows, while export writes tab-separated rows. `.json` also
+  carries user settings. Users are responsible for protecting or deleting these
+  files. JSON import **refuses** settings that would set
   `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0`
   (`ImportExportError.SecurityTimeoutsDisabled`); those controls may still be
   disabled deliberately in the UI, where security alerts surface the risk.

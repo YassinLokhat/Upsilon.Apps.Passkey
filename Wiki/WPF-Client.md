@@ -44,6 +44,8 @@ Account identifiers are typed in Interfaces (`IdentifierType` + `IIdentifier.Val
 | `Label_` | Labels, checkboxes, column headers | `Label_Username` |
 | `Title_` | Window / dialog titles | `Title_UserSettings` → `{0} - User settings` |
 | `Msg_` | MessageBox / busy / status text | `Msg_OpeningDatabase` |
+| `Login_` | Text of the login screen, what a session left to tell included | `Login_CloseFailed` |
+| `Error_` | Why something failed, put in the middle of another message: lower case, no final dot | `Error_VaultFull` |
 | `Filter_` | File dialog filters (Win32 form: label, then `*.ext` patterns; translate the label only) and “All” | `Filter_Pku` |
 | `IdentifierType_` | Identifier type labels (insert dialog, services filter tooltip / All) | `IdentifierType_Email`, `IdentifierType_All` |
 | `FieldName_` | Field names inside activity sentences | `FieldName_ServiceName` → `service name` |
@@ -107,7 +109,7 @@ This is **intentionality / anti-mistype**, not cryptographic re-auth of an unloc
 
 ## User settings — import and export
 
-While logged in, **User settings** offers **Import** (`.json` or `.csv`) and **Export → JSON / CSV**. Opening User settings already required credentials. Unsaved edits are saved first after confirmation (`Msg_SaveBeforeContinue`). **Export** then shows a **plaintext warning** (interop is cleartext; backup = `.pku`) before the save-file picker — no second credentials prompt. Success and failure dialogs are generic (`Msg_ImportSuccess` / `Msg_ImportFailed`, etc.); the localized reason appears in the Activities grid (`ImportingDataFailed` / `ExportingDataFailed`). JSON export/import includes settings; CSV is services/accounts only (import accepts comma- or tab-delimited rows; export is tab-separated — see [[Import Export]]).
+While logged in, **User settings** offers **Import** (`.json` or `.csv`) and **Export → JSON / CSV**. Opening User settings already required credentials. Unsaved edits are saved first after confirmation (`Msg_SaveBeforeContinue`). **Export** then shows a **plaintext warning** (interop is cleartext; backup = `.pku`) before the save-file picker — no second credentials prompt. A failure dialog gives the localized reason (`Msg_ImportFailed` / `Msg_ExportFailed`), which the Activities grid keeps (`ImportingDataFailed` / `ExportingDataFailed`). A chosen file that cannot be opened is told too (`Msg_PickedFileFailed`). The file of an export that fails is in clear: the client deletes it, and says so when it cannot (`Msg_ExportLeftInClear`). The same goes when the session ends first (`Msg_SessionEndedBeforeExport`). When the save that follows an import fails, the imported data stays in the vault as unsaved changes. JSON export/import includes settings; CSV is services/accounts only (import accepts comma- or tab-delimited rows; export is tab-separated — see [[Import Export]]).
 
 ## Dialogs
 
@@ -124,6 +126,22 @@ Windows shown through `ShowAsync` follow the host-neutral dialog contract of Pre
 * Opening by username alone (no path set yet) resolves `{DefaultDatabaseDirectory}/{GetHash(username)}.pku` — the same configured folder. Use `Ctrl+O` or a command-line path for vaults stored elsewhere.
 * `Ctrl+O` opens an existing `.pku`. A path can also be passed as the **first command-line argument**.
 * Rolling daily logs under `%LocalAppData%\Passkey\logs`.
+
+## When a write fails
+
+What the user asked for, or the last write of a vault: the shared ViewModels tell the failure, and log it. A deferred write of unsaved changes that fails is only logged by Core: the next change, a save or the close writes them again, and the last two tell a failure.
+
+| What fails | What the user gets |
+| ---------- | ------------------ |
+| **Save** in the services window | The reason (`Msg_SaveFailed`). The vault stays open with its unsaved changes, and saving again works once the cause is gone. When another program replaced the file, it never does: the message says what to do (`Msg_VaultReplacedExternally`). |
+| **Save** in User settings | The reason, and the previous settings back (`Msg_UserSaveFailed`). |
+| Any save of a **full vault** | The setting that makes room: **Limit activity history to the previous … months**, in User settings (`Error_VaultFull`). Activities still to review are kept. |
+| **Save** or **Reset** in App settings | The reason (`Msg_AppSettingsSaveFailed`). The window stays open; the values are used until the app exits. |
+| **Import**, **Export** | See [User settings — import and export](#user-settings--import-and-export). |
+| **Delete** | The vault stays open (`Msg_VaultDeleteFailed`). Core refuses to delete a file that another program put in the vault's place (`Login_VaultDeleteRefused`). After an auto-logout that came first, nothing is deleted (`Msg_SessionEndedBeforeDelete`). When only the temporary file of an interrupted save resists, the vault is gone, and the message says that this file stays (`Msg_VaultLeftoverKept`). |
+| The **last write**, when the vault closes | The vault is closed, and its last changes may not be in the file. The login says so, with the reason, once (`Login_CloseFailed`): after a logout or an auto-logout, and after a window that was closed too. The app then does not exit; closing the login does. |
+
+Closing the services window is ignored while the vault saves, as **Log out** is: the user would not learn that the save failed. Core tells the failure of the last write in `LogoutEventArgs.Failure`, since nobody calls `Close` at an auto-logout. `LoginViewModel` keeps it, and `ShellCoordinator` has it told once the login is back on screen (`TellCloseProblems`): a message over a vault window on its way out would go with it.
 
 ## App Settings — offline leak database
 
@@ -235,5 +253,8 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 16. In a service with many accounts, add one: it is last in the list, selected and in sight. Delete one in the middle, then undo: it comes back at its place, selected. Undo and redo a few edits with the mouse: the number of changes comes and goes on the **Save** button, and no button moves.
 17. With the keyboard only, in the services window: hold `Enter` down on **+ Add**, then on **Delete**. The window that opens stays there, unanswered, until `Enter` is pressed again. Log out with `Enter` and type at once: the text goes to the username field. Press `Enter` on a username without a vault, then again on the message: it closes for good, and the username stays.
 18. In **App settings**, start the build of the offline leak database, then press **Cancel**: it stops, and the button reads **Build / Update** again. **Delete offline database** then asks for a confirmation, and removes `pwned-ntlm.pkbf.building` and its sidecar.
+19. With a vault open, make its `.pku` read-only in Explorer (**Properties**), change an entry and save: a message gives the reason, and the change stays unsaved. Clear the attribute and save again: it works.
+20. Copy the `.pku` of a vault, open the vault, change an entry and save. In Explorer, rename its file and give its name to the copy, as a sync client that puts back an older version does. **Delete** the vault: the client refuses, and the copy stays. Close the services window: the login comes back instead of the app exiting, and says that the last changes may not be saved. Closing the login exits. Do it again with a logout, then with an auto-logout.
+21. Fill a USB stick (`fsutil file createnew E:\fill.bin <free bytes>`, as an administrator), then **Export** to it: a message says that the export failed, and nothing is left of it on the stick. Delete `fill.bin` and export again: it works.
 
 There is no UI automation (FlaUI / WinAppDriver). Login `PasswordBox`, keyboard shortcuts, themed confirmation dialogs (`ThemedMessageBoxView`), and `CredentialsConfirmationView` stay out of the automated suite — [[Testing and CI]]. ViewModel coverage for the confirmation sequence lives in `CredentialsConfirmationViewModelTests`.

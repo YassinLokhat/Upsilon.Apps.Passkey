@@ -72,7 +72,7 @@ In scope for the open action. A crafted import could set `file:`, UNC, or a cust
 
 ## Scenario: user exports JSON "for backup" to a cloud folder
 
-Out of scope by design. Export is plaintext for interoperability. The user is responsible for protecting or deleting those files. Prefer copying the encrypted `.pku` if the goal is backup — and never let two machines write it at once (`FileShare.Read | FileShare.Delete` plus `.pku.lock` during a session is not multi-master sync).
+Out of scope by design. Export is plaintext for interoperability. The user is responsible for protecting or deleting those files; the client only deletes the one of an export that failed, or says that it could not. Prefer copying the encrypted `.pku` if the goal is backup — and never let two machines write it at once (`FileShare.Read | FileShare.Delete` plus `.pku.lock` during a session is not multi-master sync).
 
 ## Scenario: the vault's folder is synced, and changed on two devices (MAUI client, in progress)
 

@@ -23,5 +23,28 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          VaultWriteBackResult.Failed => Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), ErrorText.Describe(failure)),
          _ => string.Empty,
       };
+
+      /// <summary>The message about someone else's version, which became a conflict copy.</summary>
+      /// <param name="label">End of that copy's name (<see cref="IVaultSource.TakeOtherLabel"/>).</param>
+      /// <param name="folderName">The folder it is in, when the user turned to another one.</param>
+      /// <returns>Empty when <paramref name="label"/> is <c>null</c>.</returns>
+      public static string DescribeOther(string? label, string? folderName = null) => (label, folderName) switch
+      {
+         (null, _) => string.Empty,
+         (_, null) => Strings.Format(nameof(Strings.Login_OtherVersionKept), label),
+         _ => Strings.Format(nameof(Strings.Login_OtherVersionKeptIn), label, folderName),
+      };
+
+      /// <summary>
+      /// One text out of several messages: the empty ones are left out, and none comes twice.
+      /// One that ends with a reason has no full stop of its own: it gets one before the next.
+      /// </summary>
+      public static string Join(params IEnumerable<string> messages)
+         => messages
+            .Where(static message => message.Length != 0)
+            .Distinct(StringComparer.Ordinal)
+            .Aggregate(string.Empty, static (text, message) => text.Length == 0
+               ? message
+               : $"{text}{(text[^1] is '.' or '!' or '?' or '…' ? string.Empty : ".")} {message}");
    }
 }

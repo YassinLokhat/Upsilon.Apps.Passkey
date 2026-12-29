@@ -92,8 +92,9 @@ Both return `ImportExportError.None` on success. Any other value is the failure 
 ### Persistence side effects
 
 * If the vault has unsaved edits, **import and export both call `Save` first** so dirty state is not left only in `autosave`.
-* A **successful import also saves** again (imported services/settings are persisted into `database` and the activity trail is flushed). You do not need a separate `Save()` after a successful import.
+* A **successful import also saves** again (imported services/settings are persisted into `database` and the activity trail is flushed). You do not need a separate `Save()` after a successful import. When that save fails, the call throws what `Save` throws, and the imported data stays in the open vault as unsaved changes.
 * **Export refuses to overwrite**: if the destination path already exists, export fails with `ImportExportError.ExportFileAlreadyExists` (localized as “export file already exists” inside the activity sentence). Choose a new path or delete the file first.
+* **An export that fails can leave a file written in part**, in clear. The WPF client deletes it, and tells the user when it cannot; stopped in the middle of an export, it can do neither. Any other host has to do the same, for `ExportToFile`, which throws what the disk refused (`IOException`, `UnauthorizedAccessException`), and for `ExportToStream`, which returns `ImportFileNotAccessible`.
 
 ## Concrete migration from another password manager
 

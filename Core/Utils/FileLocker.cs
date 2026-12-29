@@ -94,6 +94,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
                $"Vault file '{FilePath}' is missing; it was likely replaced or deleted externally.");
          }
 
+         _ensureStillOurs(info);
+      }
+
+      private void _ensureStillOurs(FileInfo info)
+      {
          if (info.Length != _lastKnownLength
              || info.LastWriteTimeUtc != _lastKnownWriteTimeUtc)
          {
@@ -176,16 +181,25 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// Deletes the vault file and ends this session on it. When the file cannot
       /// be deleted (held by another program, or in a folder that refuses it),
       /// throws and keeps the session lock: the session goes on, and the next use
-      /// reopens the file.
+      /// reopens the file. Same when another program has put its own file there: that
+      /// one is not ours to delete. A file that is already gone needs nothing more.
       /// </summary>
+      /// <exception cref="ExternalVaultReplacedException">Another file has the name of the vault.</exception>
       internal void Delete()
       {
          lock (_gate)
          {
             string path = FilePath;
+            FileInfo info = new(path);
+            bool isThere = info.Exists;
+            if (isThere)
+            {
+               _ensureStillOurs(info);
+            }
+
             _releaseStream();
 
-            if (File.Exists(path))
+            if (isThere)
             {
                File.Delete(path);
             }

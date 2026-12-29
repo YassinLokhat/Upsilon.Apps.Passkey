@@ -619,6 +619,12 @@ Continue?</value>
     <value>Export data failed.
 More details in the activities.</value>
   </data>
+  <data name="Msg_PickedFileFailed" xml:space="preserve">
+    <value>The chosen file could not be used: {0}</value>
+  </data>
+  <data name="Msg_ExportLeftInClear" xml:space="preserve">
+    <value>The export did not finish and the incomplete file could not be removed. It may hold passwords in clear: delete it.</value>
+  </data>
   <data name="Msg_ImportData" xml:space="preserve">
     <value>Import data</value>
   </data>
@@ -1222,7 +1228,7 @@ This downloads the whole HIBP corpus again (tens of GiB) and can take several ho
     <value>{0:0.00}% · prefixes {1}/{2} · hashes ≈ {3}</value>
   </data>
   <data name="Msg_OfflineLeakUpdateProgress" xml:space="preserve">
-    <value>{0:0.00}% · ranges {1}/{2} · unchanged {3} · refreshed {4} · {5:0.0} MiB</value>
+    <value>{0:0.00}% · refreshed {1} · {2:0.0} MiB</value>
   </data>
   <data name="Msg_OfflineLeakAlreadyUpToDate" xml:space="preserve">
     <value>Already up to date.</value>
@@ -1363,6 +1369,9 @@ Another copy of Passkey may be using it.</value>
   <data name="Login_EnterVaultUsername" xml:space="preserve">
     <value>Enter the username of this vault.</value>
   </data>
+  <data name="Login_ChooseFolder" xml:space="preserve">
+    <value>Choose the folder where your vaults are kept.</value>
+  </data>
   <data name="Login_HostNotConfigured" xml:space="preserve">
     <value>Host paths are not configured.</value>
   </data>
@@ -1414,14 +1423,17 @@ Another copy of Passkey may be using it.</value>
   <data name="Login_LocalSaveFailed" xml:space="preserve">
     <value>Your last changes are not saved yet, not even on this device: {0}</value>
   </data>
-  <data name="Login_LockFailed" xml:space="preserve">
-    <value>Your vault was locked, but its last changes may not be saved: {0}</value>
+  <data name="Login_ClipboardNotCleared" xml:space="preserve">
+    <value>Your vault was locked, but a password you copied may still be in the clipboard: another program is using it. The app keeps trying to clear it.</value>
+  </data>
+  <data name="Login_CloseFailed" xml:space="preserve">
+    <value>Your vault was closed, but its last changes may not be saved: {0}</value>
   </data>
   <data name="Login_Unsent" xml:space="preserve">
     <value>The last changes to a vault are not in the folder "{0}" yet: {1}. They are kept on this device; do not uninstall the app before they are there.</value>
   </data>
   <data name="Login_VaultDeleteRefused" xml:space="preserve">
-    <value>The vault source changed elsewhere, so it was not deleted.</value>
+    <value>The vault was changed elsewhere, so it was not deleted. Open it again to check it, then delete it if you still want to.</value>
   </data>
   <data name="Login_RecoveredLocalChanges" xml:space="preserve">
     <value>Unsaved changes from an interrupted session were recovered.</value>
@@ -1434,6 +1446,21 @@ Another copy of Passkey may be using it.</value>
   </data>
   <data name="Login_WriteBackFailedWithReason" xml:space="preserve">
     <value>Your changes are saved on this device but not in your folder yet: {0}</value>
+  </data>
+  <data name="Login_WritingToFolder" xml:space="preserve">
+    <value>Updating your folder…</value>
+  </data>
+  <data name="Login_OtherVersionKept" xml:space="preserve">
+    <value>Another version of your vault, changed elsewhere, was put in the same folder, in the file whose name ends with {0}.</value>
+  </data>
+  <data name="Login_OtherVersionKeptIn" xml:space="preserve">
+    <value>Another version of your vault, changed elsewhere, was put in the folder "{1}", in the file whose name ends with {0}.</value>
+  </data>
+  <data name="Login_OpenVersionKept" xml:space="preserve">
+    <value>The version you had open is in the same folder, in the file whose name ends with {0}.</value>
+  </data>
+  <data name="Login_VaultMoved" xml:space="preserve">
+    <value>The vault is now in the folder "{0}".</value>
   </data>
   <data name="Title_SessionClosed" xml:space="preserve">
     <value>Session closed</value>
@@ -1449,6 +1476,12 @@ Another copy of Passkey may be using it.</value>
   </data>
   <data name="Error_FileAccess" xml:space="preserve">
     <value>the file could not be read or written</value>
+  </data>
+  <data name="Error_VaultFull" xml:space="preserve">
+    <value>the vault is full; in its settings, limit its activity history to a few months, then save (activities still to review are kept)</value>
+  </data>
+  <data name="Error_VaultReplaced" xml:space="preserve">
+    <value>another program changed or replaced the vault file while it was open</value>
   </data>
   <data name="Error_AccessDenied" xml:space="preserve">
     <value>access was denied</value>
@@ -1513,14 +1546,77 @@ Another copy of Passkey may be using it.</value>
   <data name="Msg_VaultRenameKept" xml:space="preserve">
     <value>Your vault was saved, but its file could not be renamed and keeps its previous name:{0}{1}{0}Use Open vault to select it.</value>
   </data>
+  <data name="Msg_VaultRenameConflict" xml:space="preserve">
+    <value>Your vault was saved in another file, because the one in your folder was changed elsewhere or damaged meanwhile:{0}{1}{0}Use Open vault to select it.</value>
+  </data>
   <data name="Msg_VaultDeleteFailed" xml:space="preserve">
     <value>The vault file could not be deleted. It is still in its folder.</value>
+  </data>
+  <data name="Msg_VaultLeftoverKept" xml:space="preserve">
+    <value>The vault was deleted, but not a temporary file that an interrupted save had left next to it. It is encrypted, and its name ends with .tmp: delete it yourself.</value>
+  </data>
+  <data name="Msg_SessionEndedBeforeDelete" xml:space="preserve">
+    <value>The session ended before the vault was deleted. It is still there: open it again to delete it.</value>
   </data>
   <data name="Msg_VaultTargetExists" xml:space="preserve">
     <value>A vault file named {0} already exists in this folder. Nothing was changed.</value>
   </data>
+  <data name="Msg_FolderRefused" xml:space="preserve">
+    <value>This folder cannot hold a vault: {0}</value>
+  </data>
+  <data name="Msg_FolderNotKept" xml:space="preserve">
+    <value>This folder is used for now, but the app will not remember it: {0}</value>
+  </data>
+  <data name="Msg_UseFolderFromNow" xml:space="preserve">
+    <value>The vault is now in the folder "{0}". Use this folder for your vaults from now on?</value>
+  </data>
+  <data name="Msg_NoVaultInFolder" xml:space="preserve">
+    <value>There is no vault in this folder.</value>
+  </data>
+  <data name="Msg_FolderNotListed" xml:space="preserve">
+    <value>The vaults of this folder could not be listed: {0}</value>
+  </data>
+  <data name="Msg_VaultAdded" xml:space="preserve">
+    <value>The vault was copied into your folder. From now on you use this copy; the original file is not updated.</value>
+  </data>
+  <data name="Msg_NotAVault" xml:space="preserve">
+    <value>This file is not a complete vault.</value>
+  </data>
+  <data name="Msg_NotAVaultName" xml:space="preserve">
+    <value>A vault cannot have this file name: it must end with .pku and not be too long.</value>
+  </data>
+  <data name="Folder_StillWriting" xml:space="preserve">
+    <value>Your changes are saved on this device. Your folder is slow to answer: they are not in it yet.</value>
+  </data>
+  <data name="Label_VaultFolder" xml:space="preserve">
+    <value>Vault folder: {0}</value>
+  </data>
+  <data name="Button_ChooseFolder" xml:space="preserve">
+    <value>Choose a folder…</value>
+  </data>
+  <data name="Button_OtherFolder" xml:space="preserve">
+    <value>Another folder…</value>
+  </data>
+  <data name="Button_AddVaultFile" xml:space="preserve">
+    <value>Add a vault file…</value>
+  </data>
+  <data name="Button_Retry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
   <data name="Msg_UserSaveFailed" xml:space="preserve">
     <value>The vault could not be saved; your previous settings were restored.{0}{1}</value>
+  </data>
+  <data name="Msg_SaveFailed" xml:space="preserve">
+    <value>The vault could not be saved: {0}</value>
+  </data>
+  <data name="Msg_SessionEndedBeforeSave" xml:space="preserve">
+    <value>The session ended before the save. Open the vault again and check your changes.</value>
+  </data>
+  <data name="Msg_SessionEndedBeforeExport" xml:space="preserve">
+    <value>The session ended before the export was over. Open the vault again to export your data.</value>
+  </data>
+  <data name="Msg_AppSettingsSaveFailed" xml:space="preserve">
+    <value>The app settings could not be saved: {0}</value>
   </data>
   <data name="Msg_VaultCreateFailed" xml:space="preserve">
     <value>The vault could not be created.{0}{1}</value>

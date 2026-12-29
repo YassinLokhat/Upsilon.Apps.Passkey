@@ -91,21 +91,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       public event EventHandler? CloseRequested;
 
       /// <summary>
-      /// Whether the view may close. <see langword="false"/> while an offline leak
-      /// filter update needs an answer first. Never closes nor shows anything: a
-      /// view cannot be closed again, nor own a modal, from its closing event.
-      /// Changes nothing either: the view may still stay open for its own reasons.
+      /// Whether the view may close. <see langword="false"/> while the vault saves, and
+      /// while an offline leak filter update needs an answer first. Never closes nor
+      /// shows anything: a view cannot be closed again, nor own a modal, from its
+      /// closing event. Changes nothing either: the view may still stay open for its
+      /// own reasons.
       /// </summary>
-      public bool OnClosing() => !_exitPromptRunning && (IsCloseRequested || !_isUpdateBusy());
+      public bool OnClosing()
+         => !_exitPromptRunning && (IsCloseRequested || (!ViewModel.IsSaving && !_isUpdateBusy()));
 
       /// <summary>
       /// Asks whether to exit (<see cref="VaultExitPrompt"/>) and raises
       /// <see cref="CloseRequested"/> unless the user stays. A session that ends
-      /// while the user is asked wins over the answer.
+      /// while the user is asked wins over the answer. Ignored while the vault saves, as
+      /// <see cref="RequestLogout"/> is: the user would not learn that the save failed.
       /// </summary>
       public async Task RequestCloseAsync()
       {
-         if (IsCloseRequested || _exitPromptRunning)
+         if (_isHeld)
          {
             return;
          }
@@ -157,12 +160,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// </summary>
       public void RequestLogout()
       {
-         if (IsCloseRequested || _exitPromptRunning || ViewModel.IsSaving)
+         if (!_isHeld)
          {
-            return;
+            _requestClose(VaultEnd.Logout);
          }
-
-         _requestClose(VaultEnd.Logout);
       }
 
       /// <summary>
@@ -209,6 +210,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          _exitPromptRunning = false;
          _requestClose(End);
       }
+
+      // The view cannot be asked to close now.
+      private bool _isHeld => IsCloseRequested || _exitPromptRunning || ViewModel.IsSaving;
 
       private void _endSession()
       {

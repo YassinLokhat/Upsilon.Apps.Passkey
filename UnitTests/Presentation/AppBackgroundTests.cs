@@ -306,23 +306,35 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The vault is locked even when its end fails, and the login says that changes may be
-       * lost: after the reset that follows the end of a session too, until the next username.
+       * The vault is locked even when the clipboard cannot be cleared. Once the app has the
+       * focus and that still fails, the login says, once, that a copied password may be in it:
+       * after the reset that follows the end of a session too, until the next username.
        */
-      public async Task Case13_LockThatFails_IsToldUntilTheNextUsername()
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case13_ClipboardThatCannotBeCleared_IsToldUntilTheNextUsername(bool isFailing)
       {
          using LoginViewModel viewModel = new();
+         List<string> errors = [];
+         viewModel.ErrorReported += (_, e) => errors.Add(e.Message);
          _ = _startSession();
-         ViewModelTestServices.Clipboard.Clearing = static () => throw new IOException("held");
+         FakeClipboardPlatform platform = _copyPassword();
+         platform.IsHeld = true;
+         platform.Clearing = isFailing ? static () => throw new IOException("held") : null;
 
          _leaveFor(_delay);
-         ViewModelTestServices.Clipboard.Clearing = null;
-
          _ = _isLocked.Should().BeTrue();
-         string told = viewModel.StatusMessage;
-         _ = told.Should().StartWith(Strings.Login_LockFailed.Split('{')[0]);
+         _ = viewModel.StatusMessage.Should().BeEmpty("the app does not have the focus yet");
+         _ = errors.Should().BeEmpty();
+
+         string told = Strings.Login_ClipboardNotCleared;
+         _lifecycle.Focus();
+         _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().Equal(told);
+         _lifecycle.Focus();
          viewModel.Reset();
          _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().ContainSingle();
 
          await viewModel.SubmitUsernameAsync("nobody");
          viewModel.Reset();
@@ -374,8 +386,91 @@ namespace UnitTests.Presentation
          viewModel.Reset();
       }
 
+      [TestMethod]
+      /*
+       * The vault is locked on the way back, but its last changes cannot be written: here,
+       * another program replaced its file meanwhile. The login says that they may be lost. A
+       * clipboard that cannot be cleared either is told next to it, in the same dialog, once
+       * the view of the vault is gone.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case16_LockWhoseLastWriteFails_IsToldByTheLogin(bool isClipboardHeld)
+      {
+         _startSession().Close();
+         AppServices.Session.EndSession();
+         using LoginViewModel viewModel = new();
+         await viewModel.SubmitUsernameAsync(USERNAME);
+         foreach (string passkey in _passkeys)
+         {
+            _ = await viewModel.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey });
+         }
+
+         _ = viewModel.User!.AddService("Pending");
+         _copyPassword().IsHeld = isClipboardHeld;
+         List<string> errors = [];
+         viewModel.ErrorReported += (_, e) => errors.Add(e.Message);
+         string file = viewModel.Database!.DatabaseFile;
+         _lifecycle.Background();
+         File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-5));
+         _time.Advance(_delay);
+         _lifecycle.Resume();
+         _lifecycle.Focus();
+
+         _ = _isLocked.Should().BeTrue();
+         _ = viewModel.IsLoggedIn.Should().BeFalse();
+         _ = viewModel.HasCloseFailure.Should().BeTrue();
+         string lost = Strings.Format(nameof(Strings.Login_CloseFailed), Strings.Error_VaultReplaced);
+         string told = isClipboardHeld ? $"{Strings.Login_ClipboardNotCleared} {lost}" : lost;
+         _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().BeEmpty("the view of the vault is still there");
+
+         viewModel.TellCloseProblems();
+         _ = errors.Should().Equal(told);
+         _ = viewModel.HasCloseFailure.Should().BeFalse();
+         viewModel.Reset();
+         _ = viewModel.StatusMessage.Should().Be(told);
+         viewModel.TellCloseProblems();
+         _ = errors.Should().ContainSingle();
+      }
+
+      [TestMethod]
+      /*
+       * Android refuses to clear the clipboard before the app has the focus: the copy goes a
+       * moment after the vault is locked, and the login has nothing to say about it.
+       */
+      public void Case17_ClipboardClearedOnceTheAppHasTheFocus_IsNotTold()
+      {
+         using LoginViewModel viewModel = new();
+         int errors = 0;
+         viewModel.ErrorReported += (_, _) => errors++;
+         _ = _startSession();
+         FakeClipboardPlatform platform = _copyPassword();
+         platform.IsHeld = true;
+
+         _leaveFor(_delay);
+         _ = _isLocked.Should().BeTrue();
+         _ = platform.Content.Should().NotBeNull();
+         platform.IsHeld = false;
+         _lifecycle.Focus();
+
+         _ = platform.Content.Should().BeNull();
+         _ = viewModel.StatusMessage.Should().BeEmpty();
+         _ = errors.Should().Be(0);
+      }
+
       private static InMemorySettingsStore _settings(int backgroundLockSeconds)
          => new(new AppSettings { BackgroundLockSeconds = backgroundLockSeconds });
+
+      /// <summary>A password copied for longer than any absence here, with the app's own clipboard.</summary>
+      private FakeClipboardPlatform _copyPassword()
+      {
+         FakeClipboardPlatform platform = new();
+         ClipboardService clipboard = new(platform, _time);
+         AppServices.Clipboard = clipboard;
+         clipboard.SetText("password", TimeSpan.FromHours(1));
+         return platform;
+      }
 
       private void _leaveFor(TimeSpan absence)
       {

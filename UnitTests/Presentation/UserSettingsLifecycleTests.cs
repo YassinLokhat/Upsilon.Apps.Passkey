@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
@@ -11,6 +12,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
 {
@@ -304,8 +306,16 @@ namespace UnitTests.Presentation
          }
 
          _dialogs.OpenFileAnswer = path;
-         using ExchangeFile read = (await files.OpenReadAsync("t", [".json"]))!;
-         _ = read.Stream.ReadByte().Should().Be(42);
+         using (ExchangeFile read = (await files.OpenReadAsync("t", [".json"]))!)
+         {
+            _ = read.Stream.ReadByte().Should().Be(42);
+            _ = read.TryDiscard().Should().BeFalse("a file to import is never deleted");
+         }
+
+         _ = File.Exists(path).Should().BeTrue();
+         _ = written.TryDiscard().Should().BeTrue();
+         _ = File.Exists(path).Should().BeFalse();
+         _ = written.TryDiscard().Should().BeTrue("nothing is left of it");
 
          _dialogs.OpenFileAnswer = Path.Join(_exchangeDirectory, "missing", "nope.json");
          Func<Task> missing = () => files.OpenReadAsync("t", [".json"]);
@@ -543,7 +553,8 @@ namespace UnitTests.Presentation
        * Prompts can outlive the session, and auto-logout closes the vault on
        * the session timer's thread, before the editor's close request reaches
        * the UI thread: once a prompt is answered, the action checks the vault
-       * itself, and nothing is deleted, renamed, saved, imported or exported.
+       * itself, and nothing is deleted, renamed, saved, imported or exported. Only
+       * an export says so: its user has just named a file, which is not there.
       */
       public async Task Case15_PromptsOutlivingTheSession_ChangeNothing(string action)
       {
@@ -611,9 +622,9 @@ namespace UnitTests.Presentation
 
          _ = File.Exists(vaultFile).Should().BeTrue("the vault is neither deleted nor renamed");
          _ = File.Exists(renamedFile).Should().BeFalse();
-         _ = (File.Exists(export) ? File.ReadAllText(export) : string.Empty).Should().BeEmpty("nothing is exported");
+         _ = File.Exists(export).Should().BeFalse("nothing is exported, and no empty file stays");
          _ = _dialogs.Infos.Should().BeEmpty("nothing is saved, imported or exported");
-         _ = _dialogs.LastError.Should().BeNull();
+         _ = _dialogs.LastError.Should().Be(action == "ExportPicker" ? Strings.Msg_SessionEndedBeforeExport : null);
          _ = vm.IsCloseRequested.Should().BeFalse("the close request still waits for the UI thread");
 
          ui.RunPending();
@@ -696,6 +707,171 @@ namespace UnitTests.Presentation
          _ = File.Exists(oldFile).Should().BeTrue();
          _ = _dialogs.Warnings.Should().ContainSingle().Which.Should()
             .Be(Strings.Format(nameof(Strings.Msg_VaultRenameKept), Environment.NewLine, oldFile));
+      }
+
+      [TestMethod]
+      /*
+       * Another program put its own file in place of the vault. Deleting the vault would
+       * delete that file: it is refused, told, and the session goes on.
+      */
+      public async Task Case19_Delete_ReplacedVault_IsRefused()
+      {
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+         DateTime ours = File.GetLastWriteTimeUtc(file);
+         File.SetLastWriteTimeUtc(file, ours.AddMinutes(-5));
+
+         await vm.DeleteAsync();
+
+         _ = _dialogs.LastError.Should().Be(Strings.Login_VaultDeleteRefused);
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = File.Exists(file).Should().BeTrue();
+         _ = AppServices.Session.User.Should().NotBeNull();
+
+         File.SetLastWriteTimeUtc(file, ours);
+      }
+
+      [TestMethod]
+      /*
+       * The vault is locked right before its deletion, once every question is answered:
+       * told as such, and the vault stays.
+      */
+      public async Task Case20_Delete_OnceTheSessionIsOver_SaysSo()
+      {
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+         vm.CloseRequested += (_, _) => AppServices.Session.EndSession();
+
+         await vm.DeleteAsync();
+
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_SessionEndedBeforeDelete);
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = File.Exists(file).Should().BeTrue();
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The picked file cannot be opened: a folder that is gone, for instance. Told with
+       * the reason, for an import as for an export, instead of nothing at all.
+      */
+      public async Task Case21_PickedFileThatCannotBeOpened_IsTold(bool isExport)
+      {
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.OpenFileAnswer = _dialogs.SaveFileAnswer = Path.Join(_exchangeDirectory, "missing", "file.json");
+         using UserSettingsViewModel vm = new();
+
+         await (isExport ? vm.ExportAsync(json: true) : vm.ImportAsync());
+
+         _ = _dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_PickedFileFailed), Strings.Error_FileAccess));
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = vm.IsBusy.Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * An import is saved at once. When the disk refuses that save, what was imported is in
+       * the open vault, unsaved: the user is told that the vault could not be saved, and
+       * the settings show the imported ones.
+      */
+      public async Task Case22_Import_VaultThatCannotBeSaved_IsTold()
+      {
+         AppServices.Session.EndSession();
+         UnitTestsHelper.ClearTestEnvironment(TestUsername);
+         HookSerializationCenter serialization = new();
+         _database = Database.Create(
+            UnitTestsHelper.CryptographyCenter,
+            serialization,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(TestUsername),
+            TestUsername,
+            UnitTestsHelper.GetRandomStringArray(1));
+         AppServices.Session.StartSession(_database);
+         IUser user = _database.User!;
+         _ = user.AddService("Exported");
+         (user.Settings.LogoutTimeout, user.Settings.CleaningClipboardTimeout, user.Settings.ShowPasswordDelay) = (7, 10, 500);
+         _database.Save();
+         _ = Directory.CreateDirectory(_exchangeDirectory);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.OpenFileAnswer = _dialogs.SaveFileAnswer = Path.Join(_exchangeDirectory, "export.json");
+         using (UserSettingsViewModel exporting = new())
+         {
+            await exporting.ExportAsync(json: true);
+         }
+
+         user.DeleteService(user.Services.Single());
+         user.Settings.LogoutTimeout = 3;
+         _database.Save();
+         using UserSettingsViewModel vm = new();
+         serialization.Serializing = static value => _ = value is User ? throw new IOException("full") : false;
+
+         await vm.ImportAsync();
+
+         serialization.Serializing = null;
+         _ = _dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_SaveFailed), Strings.Error_FileAccess));
+         _ = vm.LogoutTimeout.Should().Be(7);
+         _ = user.Services.Should().ContainSingle();
+         _ = user.HasChanged().Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Core deleted the vault, but another program holds the temporary file that an
+       * interrupted save had left next to it: the user is told to delete that file, not
+       * that the vault is still there.
+      */
+      public async Task Case23_Delete_LeftoverThatStays_IsTold()
+      {
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         AppServices.Session.TrackVaultSource(_database, new HeldLeftoverSource(file));
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+
+         await vm.DeleteAsync();
+
+         _ = File.Exists(file).Should().BeFalse();
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_VaultLeftoverKept);
+         _ = _dialogs.Infos.Should().BeEmpty();
+      }
+
+      /// <summary>A vault at a path, whose leftovers of an interrupted save cannot be deleted.</summary>
+      private sealed class HeldLeftoverSource(string path) : IVaultSource
+      {
+         private readonly PathVaultSource _inner = new(path);
+
+         public string WorkingPath => _inner.WorkingPath;
+
+         public string DisplayName => _inner.DisplayName;
+
+         public string Location => _inner.Location;
+
+         public bool IsWorkingCopy => _inner.IsWorkingCopy;
+
+         public string? ConflictLabel => _inner.ConflictLabel;
+
+         public string? TakeOtherLabel() => _inner.TakeOtherLabel();
+
+         public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
+            => _inner.CheckoutAsync(cancellationToken);
+
+         public Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default)
+            => _inner.WriteBackAsync(cancellationToken);
+
+         public Task<bool> DeleteAsync(CancellationToken cancellationToken = default)
+            => throw new IOException("held");
+
+         public Task<bool> RenameAsync(string newFileName, CancellationToken cancellationToken = default)
+            => _inner.RenameAsync(newFileName, cancellationToken);
+
+         public ValueTask DisposeAsync() => _inner.DisposeAsync();
       }
    }
 }

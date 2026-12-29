@@ -25,11 +25,12 @@ namespace UnitTests.Presentation.Fakes
 
       public string ConfigFilePath => "config.json";
 
+      /// <summary>Runs inside each <see cref="Save"/>, which the disk can refuse.</summary>
+      public Action? Saving { get; set; }
+
       public bool Load() => true;
 
-      public void Save()
-      {
-      }
+      public void Save() => Saving?.Invoke();
 
       public AppSettings CreateDefault() => new();
    }

@@ -51,6 +51,8 @@ namespace UnitTests.Presentation
             new CorruptedSourceException(_secretPath),
             new InvalidOperationException(_secretPath),
             new VaultFolderException(_secretPath, new IOException(_secretPath)),
+            new VaultFullException(_secretPath),
+            new ExternalVaultReplacedException(_secretPath),
          ];
 
          foreach (Exception error in errors)
@@ -63,6 +65,8 @@ namespace UnitTests.Presentation
          _ = ErrorText.Describe(new IOException()).Should().Be(Strings.Error_FileAccess);
          _ = ErrorText.Describe(new CorruptedSourceException("x")).Should().Be(Strings.Error_InvalidVault);
          _ = ErrorText.Describe(new InvalidOperationException()).Should().Be(Strings.Error_Unexpected);
+         _ = ErrorText.Describe(new VaultFullException()).Should().Be(Strings.Error_VaultFull, "the user can make room");
+         _ = ErrorText.Describe(new ExternalVaultReplacedException()).Should().Be(Strings.Error_VaultReplaced);
       }
 
       [TestMethod]
@@ -989,7 +993,7 @@ namespace UnitTests.Presentation
          _ = (await flush!).Should().BeNull();
          _ = source.WriteCount.Should().Be(0);
          _ = source.DeleteCount.Should().Be(1);
-         _ = reports.Should().BeEmpty();
+         _ = reports.Should().Equal(VaultWriteBackResult.Skipped);
       }
 
       [TestMethod]
@@ -1065,6 +1069,272 @@ namespace UnitTests.Presentation
          _ = (await host.Vaults.GetUnsentAsync(send: true)).News.Should().Equal(Strings.Login_WriteBackRestored);
          _ = _servicesIn(host, passkeys).Should().Equal("New");
          _ = host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The session ends by itself while the user confirms the deletion of their vault. Core
+       * is the first to know, then the session. Nothing is deleted, and the answer is not
+       * that the vault changed elsewhere.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case18_Delete_OnceTheSessionIsOver_SaysSo(bool isKnown)
+      {
+         using SessionService session = new();
+         List<VaultWriteBackStage> stages = [];
+         session.WriteBackCompleted += (_, e) => stages.Add(e.Stage);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         database.Close();
+         if (isKnown)
+         {
+            session.EndSession();
+         }
+
+         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.SessionEnded);
+
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.DeleteCount.Should().Be(0);
+         _ = source.WriteCount.Should().Be(1, "the end of the session writes the vault");
+         _ = stages.Should().Equal(VaultWriteBackStage.Last);
+         _ = File.Exists(database.DatabaseFile).Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * A write that ends or is finished later can put somebody else's version aside. The
+       * next write that succeeds tells it, once: a failure has its own message, and must not
+       * use it up.
+       */
+      public async Task Case19_OtherVersionPutAside_IsToldByTheNextSuccess()
+      {
+         using SessionService session = new();
+         List<string> messages = [];
+         session.WriteBackCompleted += (_, e) => messages.Add(e.Message);
+         bool isOffline = true;
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = true,
+            OtherLabel = CONFLICT_LABEL,
+            OnWrite = () => _ = isOffline ? throw new IOException() : false,
+         };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Failed);
+         isOffline = false;
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Written);
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Written);
+
+         _ = messages.Should().Equal(
+            Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess),
+            Strings.Format(nameof(Strings.Login_OtherVersionKept), CONFLICT_LABEL),
+            string.Empty);
+         session.EndSession();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * Each write says when it happened: an open vault tells its own, the login tells the
+       * last one and a deletion.
+       */
+      public async Task Case20_WriteBack_SaysItsStage(bool isDeleted)
+      {
+         using SessionService session = new();
+         List<VaultWriteBackStage> stages = [];
+         session.WriteBackCompleted += (_, e) => stages.Add(e.Stage);
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         database.Save();
+         if (isDeleted)
+         {
+            _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.Deleted);
+         }
+         else
+         {
+            session.EndSession();
+         }
+
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = stages.Should().Equal(VaultWriteBackStage.Open, isDeleted ? VaultWriteBackStage.Deletion : VaultWriteBackStage.Last);
+      }
+
+      [TestMethod]
+      [DataRow(false, false)]
+      [DataRow(true, false)]
+      [DataRow(false, true)]
+      [DataRow(true, true)]
+      /*
+       * A refused deletion says where the version that was open is now, when it became a
+       * conflict copy, and tells somebody else's version put aside meanwhile.
+       */
+      public async Task Case21_RefusedDelete_TellsTheConflictCopies(bool isOursAside, bool isOtherAside)
+      {
+         const string OTHER_LABEL = "(conflict 2026-12-23 12-00-01).pku";
+         using SessionService session = new();
+         List<string> messages = [];
+         session.WriteBackCompleted += (_, e) => messages.Add(e.Message);
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = true,
+            DeleteResult = false,
+            ConflictLabel = isOursAside ? CONFLICT_LABEL : null,
+            OtherLabel = isOtherAside ? OTHER_LABEL : null,
+         };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.ChangedElsewhere);
+
+         _ = messages.Should().Equal(WriteBackText.Join(
+            Strings.Login_VaultDeleteRefused,
+            isOursAside ? Strings.Format(nameof(Strings.Login_OpenVersionKept), CONFLICT_LABEL) : string.Empty,
+            isOtherAside ? Strings.Format(nameof(Strings.Login_OtherVersionKept), OTHER_LABEL) : string.Empty));
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The last write of a session fails: the session ends all the same without a failure of
+       * its own, which would end an Android app, and the event of the vault tells it. What is
+       * left in the file then goes to the folder.
+       */
+      public async Task Case22_LastWriteThatFails_EndsTheSession_AndIsLogged(bool isFull)
+      {
+         using SessionService session = new();
+         RecordingLog log = new();
+         AppServices.Log = log;
+         HookSerializationCenter serialization = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written) { IsWorkingCopy = true };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         Exception failure = isFull ? new VaultFullException(_secretPath) : new IOException(_secretPath);
+         serialization.Serializing = _ => throw failure;
+         Exception? told = null;
+         database.DatabaseClosed += (_, e) => told = e.Failure;
+
+         session.EndSession();
+
+         _ = told.Should().BeSameAs(failure);
+         _ = session.Database.Should().BeNull();
+         _ = log.Messages.Should().ContainSingle(static message => message.StartsWith("ERROR", StringComparison.Ordinal))
+            .Which.Should().NotContain("secret");
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = source.WriteCount.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * A host with paths deletes its vault before it answers, also on a UI thread, where an
+       * await never goes on inline: it tells the user before its windows change.
+       */
+      public async Task Case23_Delete_OnAHostWithPaths_IsOverAtOnce()
+      {
+         using SessionService session = new();
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, new FakeVaultSource(VaultWriteBackResult.Skipped));
+         session.StartSession(database);
+         SynchronizationContext? context = SynchronizationContext.Current;
+         Task<VaultDeleteResult> deletion;
+         try
+         {
+            SynchronizationContext.SetSynchronizationContext(new UiContext());
+            deletion = session.DeleteVaultAsync();
+         }
+         finally
+         {
+            SynchronizationContext.SetSynchronizationContext(context);
+         }
+
+         _ = deletion.IsCompleted.Should().BeTrue();
+         _ = (await deletion).Should().Be(VaultDeleteResult.Deleted);
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The source fails once Core did its part of the deletion. At a path, that part was the
+       * vault itself: only a leftover of an interrupted save stays. In a folder, it was the
+       * private copy: the vault is still there.
+       */
+      public async Task Case24_DeleteThatFailsAfterCore_TellsWhatStays(bool isWorkingCopy)
+      {
+         using SessionService session = new();
+         List<VaultWriteBackEventArgs> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e);
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = isWorkingCopy,
+            OnDelete = static () => throw new IOException(_secretPath),
+         };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.DeleteVaultAsync()).Should().Be(isWorkingCopy ? VaultDeleteResult.Failed : VaultDeleteResult.LeftoverKept);
+
+         VaultWriteBackEventArgs report = reports.Should().ContainSingle().Subject;
+         _ = report.Stage.Should().Be(VaultWriteBackStage.Deletion);
+         _ = report.Result.Should().Be(VaultWriteBackResult.Failed);
+         _ = report.Message.Should().Be(isWorkingCopy ? Strings.Msg_VaultDeleteFailed : Strings.Msg_VaultLeftoverKept);
+         _ = File.Exists(database.DatabaseFile).Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * Whoever shows an open vault after its last write failed can still learn it, in the
+       * language of the moment: the folder that refused, or this device. A write that
+       * succeeds clears it, and so does the end of the session.
+       */
+      public async Task Case25_SourceProblem_IsThatOfTheLastWrite()
+      {
+         using SessionService session = new();
+         HookSerializationCenter serialization = new();
+         bool isOffline = true;
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = true,
+            OnWrite = () => _ = isOffline ? throw new IOException(_secretPath) : false,
+         };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         _ = session.SourceProblem.Should().BeEmpty();
+
+         _ = await session.FlushToSourceAsync();
+         string told = Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess);
+         _ = session.SourceProblem.Should().Be(told);
+         _ = LocalizationService.Apply("fr");
+         _ = session.SourceProblem.Should().NotBe(told)
+            .And.Be(Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess));
+
+         isOffline = false;
+         _ = await session.FlushToSourceAsync();
+         _ = session.SourceProblem.Should().BeEmpty();
+
+         _ = database.User!.AddService("New");
+         serialization.Serializing = static _ => throw new IOException(_secretPath);
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Failed);
+         _ = session.SourceProblem.Should().Be(Strings.Format(nameof(Strings.Login_LocalSaveFailed), Strings.Error_FileAccess));
+
+         serialization.Serializing = null;
+         session.EndSession();
+         _ = session.SourceProblem.Should().BeEmpty();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
       }
 
       /// <summary>A session that saved a new username: its vault gets another name once it ends.</summary>
@@ -1165,6 +1435,16 @@ namespace UnitTests.Presentation
 
          public string? ConflictLabel { get; init; }
 
+         /// <summary>Given once, by the next <see cref="TakeOtherLabel"/>.</summary>
+         public string? OtherLabel { get; set; }
+
+         public string? TakeOtherLabel()
+         {
+            string? label = OtherLabel;
+            OtherLabel = null;
+            return label;
+         }
+
          public bool DeleteResult { get; init; } = true;
 
          public int DeleteCount { get; private set; }
@@ -1206,5 +1486,8 @@ namespace UnitTests.Presentation
             return ValueTask.CompletedTask;
          }
       }
+
+      /// <summary>What a UI thread has: no continuation of an await goes on inline there.</summary>
+      private sealed class UiContext : SynchronizationContext;
    }
 }

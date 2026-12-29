@@ -1,6 +1,7 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation.Fakes
 {
@@ -85,6 +86,22 @@ namespace UnitTests.Presentation.Fakes
                .ToDictionary(file => Path.GetRelativePath(_privateDirectory, file), File.ReadAllBytes)
             : [],
          new HashSet<string>(_expected));
+
+      /// <summary>File name of the vault that the login looks for with this username.</summary>
+      public static string NameOf(string username) => $"{UnitTestsHelper.CryptographyCenter.GetHash(username)}.pku";
+
+      /// <summary>The folder has a vault of this user, a real one, that a login can open.</summary>
+      /// <param name="fileName">Defaults to <see cref="NameOf"/>.</param>
+      /// <returns>Its only passkey.</returns>
+      public string PutVaultOf(string username, string? fileName = null)
+      {
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.ClearTestEnvironment(username);
+         UnitTestsHelper.CreateTestDatabase(passkeys, username).Close();
+         Folders.Put(fileName ?? NameOf(username), UnitTestsHelper.ReadVault(username));
+         UnitTestsHelper.ClearTestEnvironment(username);
+         return passkeys[0];
+      }
 
       /// <summary>What the user typed, in this file of the folder.</summary>
       public string? EditsIn(string fileName = Vault) => TestVault.EditsOf(Folders.Peek(fileName));

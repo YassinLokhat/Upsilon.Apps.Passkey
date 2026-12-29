@@ -123,5 +123,18 @@ namespace Upsilon.Apps.Passkey.Interfaces.Utils
       {
       }
    }
+
+   /// <summary>
+   /// Thrown when a write would take the vault over its size limit, and the next read
+   /// would refuse it: nothing is written. Keeping fewer months of activity
+   /// (<see cref="ISettings.NumberOfMonthActivitiesToKeep"/>), then saving, makes room.
+   /// Derives from <see cref="IOException"/> so existing I/O failure handling still applies.
+   /// </summary>
+   public sealed class VaultFullException : IOException
+   {
+      public VaultFullException() : base() { }
+      public VaultFullException(string message) : base(message) { }
+      public VaultFullException(string message, Exception innerException) : base(message, innerException) { }
+   }
 }
 

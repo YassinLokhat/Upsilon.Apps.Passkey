@@ -32,11 +32,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             return null;
          }
 
-         return _open(path, FileMode.Create, FileAccess.Write, FileShare.None);
+         return _open(path, FileMode.Create, FileAccess.Write, FileShare.None, () => _tryDelete(path));
       }
 
-      private static ExchangeFile _open(string path, FileMode mode, FileAccess access, FileShare share)
-         => new(path, mode, access, share);
+      private static ExchangeFile _open(string path, FileMode mode, FileAccess access, FileShare share, Func<bool>? discard = null)
+         => new(path, mode, access, share, discard);
+
+      private static bool _tryDelete(string path)
+      {
+         try
+         {
+            File.Delete(path);
+            return true;
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         {
+            AppServices.Log.Warn($"An unfinished export could not be deleted: {ErrorText.ForLog(ex)}");
+            return false;
+         }
+      }
 
       private static string _filterFor(string extension, bool export)
          => extension.ToUpperInvariant() switch

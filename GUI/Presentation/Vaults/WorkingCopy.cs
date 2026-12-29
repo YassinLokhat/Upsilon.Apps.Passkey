@@ -212,6 +212,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             && FolderNames.IsUsable(record.FileName)
             && FolderNames.IsUsable(record.LocalName)
             && (record.NewName is null || FolderNames.IsUsable(record.NewName))
+            && (record.SetAside is null || FolderNames.IsUsable(record.SetAside))
             && record.Base is null or { Content: not null, Edits: not null, LastLine: not null }
             && record.Sending is null or { New: { Content: not null, Edits: not null, LastLine: not null }, Target: not null, Part: not null, Proof: not null };
 

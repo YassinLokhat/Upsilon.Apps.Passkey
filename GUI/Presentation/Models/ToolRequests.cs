@@ -20,4 +20,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
    {
       public override string ToString() => nameof(ConfirmCredentialsRequest);
    }
+
+   /// <summary>Picks a vault in a folder, on hosts that keep them in one (<see cref="Services.AppServices.FolderVaults"/>).</summary>
+   internal sealed record PickVaultRequest : IViewRequest<PickedVault>;
+
+   /// <summary>The vault to open.</summary>
+   /// <param name="Location">Address given by <see cref="Ports.IVaultSourceFactory.Locate"/>: never shown nor logged.</param>
+   /// <param name="DisplayName">Its file name.</param>
+   internal sealed record PickedVault(string Location, string DisplayName)
+   {
+      public override string ToString() => nameof(PickedVault);
+   }
 }

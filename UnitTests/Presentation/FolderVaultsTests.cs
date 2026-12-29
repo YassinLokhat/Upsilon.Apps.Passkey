@@ -18,10 +18,13 @@ namespace UnitTests.Presentation
    {
       private const string FOLDER = InMemoryVaultFolders.Folder;
       private const string OTHER_FOLDER = "content://other/tree";
+      private const string OTHER_NAME = "Other";
       private const string VAULT = FolderHost.Vault;
       private const string CONFLICT_LABEL = "(conflict 2026-12-23 12-00-00).pku";
       private const string CONFLICT = $"vault {CONFLICT_LABEL}";
       private const string PART = "vault (new 2026-12-23 09-00-00).part";
+
+      private static readonly MoveReport _nothingMoved = new(NewFolderName: null, string.Empty);
 
       private FolderHost _host = null!;
 
@@ -235,17 +238,21 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The session ended by itself just before the deletion, and Core did not delete its
-       * file: the vault stays, with its last changes.
+       * Core did not delete its own file: it may hold what the folder lacks. Nothing is
+       * deleted in the folder, and the last changes stay on the device until they are there.
        */
-      public async Task Case10_Delete_AfterTheSessionEnded_KeepsTheVault()
+      public async Task Case10_Delete_WhileCoreStillHasItsFile_DeletesNothing()
       {
          IVaultSource source = await _host.OpenAsync();
          _ = _host.Save(source, "new");
 
-         _ = (await AppServices.Session.RunSourceOperationAsync(() => source.DeleteAsync())).Should().BeFalse();
+         Func<Task> deletion = () => AppServices.Session.RunSourceOperationAsync(() => source.DeleteAsync());
+         _ = await deletion.Should().ThrowAsync<InvalidOperationException>();
          await FolderHost.DisposeAsync(source);
 
+         _ = _host.EditsIn().Should().Be("old");
+         _ = _host.State.PrivateEdits.Should().Equal("new");
+         _ = (await _host.Vaults.GetUnsentAsync(send: true)).Left.Should().BeEmpty();
          _ = _host.EditsIn().Should().Be("new");
          _ = _host.PrivateCopies.Should().BeEmpty();
       }
@@ -288,7 +295,7 @@ namespace UnitTests.Presentation
          Func<Task> damaged = () => _host.Vaults.AddAsync(FOLDER, "added.pku", vault[..40]);
          _ = await damaged.Should().ThrowAsync<CorruptedSourceException>();
          Func<Task> unusable = () => _host.Vaults.AddAsync(FOLDER, "added.zip", vault);
-         _ = await unusable.Should().ThrowAsync<VaultFolderException>();
+         _ = await unusable.Should().ThrowAsync<ArgumentException>("the folder is not what refuses it");
          _ = (await _host.Vaults.AddAsync(FOLDER, "VAULT.pku", vault)).Should().BeFalse("the folder has that name");
          _ = _folders.Calls.Should().NotContain(static call => call.StartsWith("Create", StringComparison.Ordinal));
 
@@ -330,11 +337,11 @@ namespace UnitTests.Presentation
          _ = _host.State.PrivateEdits.Should().Equal("new");
 
          _folders.CorruptCreate = false;
-         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().BeEmpty();
+         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().Be(_moved());
          _ = TestVault.EditsOf(_folders.Peek(VAULT, OTHER_FOLDER)).Should().Be("new");
          _ = _host.PrivateCopies.Should().BeEmpty();
          _ = (await _host.Vaults.GetUnsentAsync(send: false)).Left.Should().BeEmpty();
-         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().BeEmpty("there is nothing left to move");
+         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().Be(_nothingMoved, "there is nothing left to move");
       }
 
       [TestMethod]
@@ -392,7 +399,7 @@ namespace UnitTests.Presentation
          _ = unsent.FolderName.Should().Be("?");
 
          _folders.Grant(OTHER_FOLDER);
-         _ = await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER);
+         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().Be(_moved());
          _ = TestVault.EditsOf(_folders.Peek(VAULT, OTHER_FOLDER)).Should().Be("new");
          _ = _host.PrivateCopies.Should().BeEmpty();
 
@@ -573,7 +580,7 @@ namespace UnitTests.Presentation
          UnsentReport report = await _host.Vaults.GetUnsentAsync(send: true);
          _ = report.Left.Should().BeEmpty();
          _ = report.News.Should().BeEmpty();
-         _ = (await _host.Vaults.MoveUnsentAsync(id, FOLDER)).Should().BeEmpty();
+         _ = (await _host.Vaults.MoveUnsentAsync(id, FOLDER)).Should().Be(_nothingMoved);
 
          _ = FolderHost.EditsOpen(source).Should().Be("new");
          _ = _host.EditsIn().Should().Be("old", "sending it is up to the session");
@@ -601,7 +608,7 @@ namespace UnitTests.Presentation
 
          _folders.Grant(OTHER_FOLDER);
          UnsentVault unsent = (await _host.Vaults.GetUnsentAsync(send: false)).Left.Should().ContainSingle().Subject;
-         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().BeEmpty();
+         _ = (await _host.Vaults.MoveUnsentAsync(unsent.Id, OTHER_FOLDER)).Should().Be(_moved());
 
          _ = _folders.NamesIn(OTHER_FOLDER).Should().Equal(VAULT);
          _ = TestVault.EditsOf(_folders.Peek(VAULT, OTHER_FOLDER)).Should().Be("mine, later");
@@ -618,7 +625,7 @@ namespace UnitTests.Presentation
          string id = await _saveThenLoseTheFolderAsync("new");
          _folders.Grant(FOLDER);
 
-         _ = (await _host.Vaults.MoveUnsentAsync(id, FOLDER)).Should().BeEmpty();
+         _ = (await _host.Vaults.MoveUnsentAsync(id, FOLDER)).Should().Be(_nothingMoved, "it is where it was");
 
          _ = _folders.NamesIn().Should().Equal(VAULT);
          _ = _host.EditsIn().Should().Be("new");
@@ -635,7 +642,8 @@ namespace UnitTests.Presentation
          string id = await _saveThenLoseTheFolderAsync("new");
          _folders.Put(VAULT, TestVault.Build("other"), OTHER_FOLDER);
 
-         _ = (await _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER)).Should().Be(Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL));
+         _ = (await _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER)).Should().Be(
+            _moved(Strings.Format(nameof(Strings.Login_WriteBackConflict), CONFLICT_LABEL)));
 
          _ = _folders.NamesIn(OTHER_FOLDER).Should().Equal(CONFLICT, VAULT);
          _ = TestVault.EditsOf(_folders.Peek(CONFLICT, OTHER_FOLDER)).Should().Be("new");
@@ -1109,7 +1117,7 @@ namespace UnitTests.Presentation
          else
          {
             string news = found == "when moved"
-               ? await _host.Vaults.MoveUnsentAsync(copy.Id, OTHER_FOLDER)
+               ? (await _host.Vaults.MoveUnsentAsync(copy.Id, OTHER_FOLDER)).News
                : (await _host.Vaults.GetUnsentAsync(send: true)).News.Should().ContainSingle().Subject;
             _ = news.Should().Be(Strings.Login_WorkingCopyDamaged);
          }
@@ -1177,7 +1185,7 @@ namespace UnitTests.Presentation
          _ = await moving.Should().ThrowAsync<VaultFolderException>();
          _ = _host.PrivateCopies.Should().ContainSingle().Which.Record!.Folder.Should().Be(FOLDER);
 
-         _ = (await _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER)).Should().BeEmpty();
+         _ = (await _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER)).Should().Be(_moved());
 
          _ = _folders.NamesIn(OTHER_FOLDER).Should().Equal(VAULT);
          _ = TestVault.EditsOf(_folders.Peek(VAULT, OTHER_FOLDER)).Should().Be("new");
@@ -1211,7 +1219,8 @@ namespace UnitTests.Presentation
       /*
        * The folder stops answering as it receives new lines of the activity log, and another
        * vault takes the name of ours. The user then deletes their vault: the file that has its
-       * name is not the one they mean, so they are told that it was not deleted.
+       * name is not the one they mean, so they are told that it was not deleted, and which file
+       * theirs is now.
        */
       public async Task Case47_Delete_OnceAnotherVaultTookTheName_IsRefused()
       {
@@ -1224,6 +1233,8 @@ namespace UnitTests.Presentation
 
          _ = (await _host.DeleteAsync(source)).Should().BeFalse();
 
+         _ = source.ConflictLabel.Should().Be(CONFLICT_LABEL);
+         _ = source.TakeOtherLabel().Should().BeNull("the copy is ours");
          await FolderHost.DisposeAsync(source);
          _ = _folders.NamesIn().Should().Equal(CONFLICT, VAULT);
          _ = _host.EditsIn(CONFLICT).Should().Be("old");
@@ -1292,6 +1303,237 @@ namespace UnitTests.Presentation
          _ = _folders.Calls.Should().NotContain("KeepOnly");
          _ = _folders.Kept.Should().BeNull();
       }
+
+      [TestMethod]
+      /*
+       * While our version takes its name, a device changes the version it replaces, and
+       * another one, which already has ours, saves over it. The version put aside becomes a
+       * conflict copy: it is told once, as somebody else's, since the session goes on in the
+       * vault itself.
+       */
+      public async Task Case51_OtherVersionPutAside_IsToldOnce()
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "new");
+         _changeBothVersionsDuringTheSwap();
+
+         _ = (await FolderHost.WriteBackAsync(source)).Should().Be(VaultWriteBackResult.SourceChanged, "the vault holds ours, then a change from elsewhere");
+
+         _ = _folders.NamesIn().Should().Equal(CONFLICT, VAULT);
+         _ = _host.EditsIn(CONFLICT).Should().Be("theirs");
+         _ = _host.EditsIn().Should().Be("ours, then theirs");
+         _ = source.ConflictLabel.Should().BeNull();
+         _ = source.TakeOtherLabel().Should().Be(CONFLICT_LABEL);
+         _ = source.TakeOtherLabel().Should().BeNull();
+
+         _ = await FolderHost.WriteBackAsync(source);
+         _ = source.TakeOtherLabel().Should().BeNull();
+         await FolderHost.DisposeAsync(source);
+         _ = _host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The same, and the app is stopped right after the other version got its name: nobody
+       * was told. The next opening tells it, or the next start when the vault is not opened.
+       */
+      [DataRow(true)]
+      [DataRow(false)]
+      public async Task Case52_OtherVersionPutAsideThenKilled_IsStillTold(bool isOpened)
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "new");
+         _changeBothVersionsDuringTheSwap(
+            next: () => _folders.Once("Rename vault (previous", () => _folders.KillAt = (_folders.Calls.Count, KillMoment.After)));
+         Func<Task> writing = () => FolderHost.WriteBackAsync(source);
+         _ = await writing.Should().ThrowAsync<ProcessKilledException>();
+         _host.Restart();
+         _ = _host.EditsIn(CONFLICT).Should().Be("theirs");
+
+         if (isOpened)
+         {
+            source = await _host.OpenAsync();
+            _ = source.TakeOtherLabel().Should().Be(CONFLICT_LABEL);
+            _ = source.ConflictLabel.Should().BeNull();
+            await FolderHost.DisposeAsync(source);
+         }
+         else
+         {
+            UnsentReport report = await _host.Vaults.GetUnsentAsync(send: true);
+            _ = report.News.Should().Equal(Strings.Format(nameof(Strings.Login_OtherVersionKept), CONFLICT_LABEL));
+            _ = report.Left.Should().BeEmpty();
+         }
+
+         _ = _host.EditsIn(CONFLICT).Should().Be("theirs");
+         _ = _host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The private copy is damaged, and the user sends it to another folder, which cannot take
+       * it. Its own folder is tried once more, since a stopped write may have left the changes
+       * there; then the copy is given up, instead of being listed for good. Nothing damaged is
+       * ever sent.
+       */
+      [DataRow("answers")]
+      [DataRow("lost the vault")]
+      [DataRow("does not answer")]
+      public async Task Case53_DamagedPrivateCopy_SentElsewhere_IsGivenUp(string folder)
+      {
+         await _saveThenGetKilledBeforeTheSwapAsync("new");
+         WorkingCopy copy = _host.PrivateCopies.Should().ContainSingle().Subject;
+         File.WriteAllBytes(copy.VaultPath, TestVault.Damage(copy.ReadVault()!));
+         _folders.Grant(OTHER_FOLDER);
+         switch (folder)
+         {
+            case "lost the vault":
+               _folders.Remove(VAULT);
+               break;
+            case "does not answer":
+               _folders.Withdraw(FOLDER);
+               break;
+            default:
+               break;
+         }
+
+         MoveReport report = await _host.Vaults.MoveUnsentAsync(copy.Id, OTHER_FOLDER);
+
+         _ = report.NewFolderName.Should().BeNull();
+         _ = report.News.Should().Be(folder == "answers"
+            ? Strings.Format(nameof(Strings.Login_WorkingCopyDamagedWithConflict), CONFLICT_LABEL)
+            : Strings.Login_WorkingCopyDamaged);
+         _ = _host.PrivateCopies.Should().BeEmpty();
+         _ = _folders.NamesIn(OTHER_FOLDER).Should().BeEmpty();
+         _folders.Grant(FOLDER);
+         string[] versions = folder switch
+         {
+            "answers" => ["new", "old"],
+            "lost the vault" => ["new"],
+            _ => ["new", "old"],
+         };
+         _ = _folders.NamesIn().Select(name => _host.EditsIn(name)).Should().BeEquivalentTo(versions);
+      }
+
+      [TestMethod]
+      /*
+       * The app is stopped once it has put aside the version of another device, and nobody was
+       * told. The folder is then lost, and the vault goes to another one: the other version did
+       * not go with it, so the message names the folder that has it.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case54_Move_TellsTheVersionLeftInTheFormerFolder(bool isDamaged)
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "new");
+         _changeBothVersionsDuringTheSwap(
+            next: () => _folders.Once("Rename vault (previous", () => _folders.KillAt = (_folders.Calls.Count, KillMoment.After)));
+         Func<Task> writing = () => FolderHost.WriteBackAsync(source);
+         _ = await writing.Should().ThrowAsync<ProcessKilledException>();
+         _host.Restart();
+         _folders.Withdraw(FOLDER);
+         _folders.Grant(OTHER_FOLDER);
+         WorkingCopy copy = _host.PrivateCopies.Should().ContainSingle().Subject;
+         if (isDamaged)
+         {
+            File.WriteAllBytes(copy.VaultPath, TestVault.Damage(copy.ReadVault()!));
+         }
+
+         MoveReport report = await _host.Vaults.MoveUnsentAsync(copy.Id, OTHER_FOLDER);
+
+         string other = Strings.Format(nameof(Strings.Login_OtherVersionKeptIn), CONFLICT_LABEL, InMemoryVaultFolders.FolderName);
+         _ = report.Should().Be(isDamaged
+            ? new MoveReport(NewFolderName: null, WriteBackText.Join(Strings.Login_WorkingCopyDamaged, other))
+            : _moved(other));
+         string[] moved = isDamaged ? [] : [VAULT];
+         _ = _folders.NamesIn(OTHER_FOLDER).Should().Equal(moved);
+         _ = _host.EditsIn(CONFLICT).Should().Be("theirs");
+         _ = _host.PrivateCopies.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * The version of another device was put aside, then the app was stopped, and the folder
+       * still refuses the new lines of the activity log. The vault opens all the same, from the
+       * private copy, whose record goes with it: the other version is told, since nothing else
+       * will.
+       */
+      public async Task Case55_OpeningFromACopyThatWaits_TellsTheOtherVersion()
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "new");
+         _changeBothVersionsDuringTheSwap();
+         _ = await FolderHost.WriteBackAsync(source);
+
+         // They undo their change: only the log has something to send from now on.
+         _host.EditElsewhere("new");
+         _ = await FolderHost.WriteBackAsync(source);
+         _ = _host.Save(source, "new", auditRows: 5);
+         _folders.ReadOnly = true;
+         _ = await FolderHost.CloseAsync(source);
+         _host.Restart();
+         _ = _host.PrivateCopies.Should().ContainSingle().Which.Record!.SetAside.Should().Be(CONFLICT);
+
+         source = await _host.OpenAsync();
+
+         _ = source.TakeOtherLabel().Should().Be(CONFLICT_LABEL);
+         _folders.ReadOnly = false;
+         _ = await FolderHost.CloseAsync(source);
+      }
+
+      [TestMethod]
+      /*
+       * The private copy is still there when the folder is asked to delete the vault: Core
+       * could not delete it. It may hold what the folder lacks, so both stay, even when the
+       * copy cannot be read.
+       */
+      [DataRow(false)]
+      [DataRow(true)]
+      public async Task Case56_Delete_WhileTheCopyIsThere_KeepsBoth(bool isUnreadable)
+      {
+         IVaultSource source = await _host.OpenAsync();
+         _ = _host.Save(source, "new");
+         string path = source.WorkingPath;
+         if (isUnreadable)
+         {
+            File.Delete(path);
+            _ = Directory.CreateDirectory(path);
+         }
+
+         Func<Task> deleting = () => AppServices.Session.RunSourceOperationAsync(() => source.DeleteAsync());
+         _ = await deleting.Should().ThrowAsync<Exception>();
+         await FolderHost.DisposeAsync(source);
+
+         _ = _folders.NamesIn().Should().Equal(VAULT);
+         _ = _host.EditsIn().Should().Be("old");
+         _ = _host.PrivateCopies.Should().ContainSingle();
+         if (isUnreadable)
+         {
+            Directory.Delete(path);
+         }
+         else
+         {
+            _ = _host.State.PrivateEdits.Should().Equal("new");
+            _ = (await _host.Vaults.GetUnsentAsync(send: false)).Left.Should().ContainSingle();
+         }
+      }
+
+      /// <summary>What is told of a vault that is now in <see cref="OTHER_FOLDER"/>.</summary>
+      private static MoveReport _moved(string news = "")
+         => new(OTHER_NAME, WriteBackText.Join(Strings.Format(nameof(Strings.Login_VaultMoved), OTHER_NAME), news));
+
+      /// <summary>
+      /// Once our version has its name, one device changes the version it replaces, and another
+      /// one saves over ours; then <paramref name="next"/> runs.
+      /// </summary>
+      private void _changeBothVersionsDuringTheSwap(Action? next = null)
+         => _folders.Once($"Sync {VAULT}", () =>
+         {
+            string previous = _folders.NamesIn().Single(static name => name.Contains("previous", StringComparison.Ordinal));
+            _host.OverwriteElsewhere("theirs", _folders.Peek(previous), previous);
+            _host.EditElsewhere("ours, then theirs");
+            next?.Invoke();
+         });
 
       /// <summary>
       /// A session saves these <paramref name="edits"/>, and the app is stopped as it starts to

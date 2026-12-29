@@ -237,10 +237,10 @@ namespace UnitTests.Presentation
       [DataRow(true, true)]
       /*
        * During the first save of a new vault, the settings close, or that save fails
-       * (here, the file was changed from outside, and putting the first values back
-       * writes to it too). Its session ends either way. Once the settings closed, a
-       * success is not announced any more: the vault would stay open meanwhile. A
-       * failure always is.
+       * (here, the file was changed from outside: putting the first values back and
+       * closing the vault fail too, but only the first failure is told). Its session
+       * ends either way. Once the settings closed, a success is not announced any more:
+       * the vault would stay open meanwhile. A failure always is.
       */
       public async Task NewUser_FirstSave_ShowsAFailure_ButNoSuccessOnceTheSettingsClosed(bool closed, bool fails)
       {
@@ -269,16 +269,7 @@ namespace UnitTests.Presentation
             }
          };
 
-         Func<Task> save = vm.SaveAsync;
-         if (fails)
-         {
-            // Closing the vault cannot write to that file either, and says so.
-            await save.Should().ThrowAsync<ExternalVaultReplacedException>();
-         }
-         else
-         {
-            await save();
-         }
+         await vm.SaveAsync();
 
          dialogs.Warnings.Should().ContainSingle();
          dialogs.Infos.Should().BeEmpty();
@@ -295,7 +286,7 @@ namespace UnitTests.Presentation
       /*
        * The settings of a new user close while the vault is being created, and its file
        * is then changed from outside: the values chosen cannot be saved, and closing the
-       * vault fails too. It is closed all the same, and the user is still told.
+       * vault cannot write to it either. It is closed all the same, and the user is told.
       */
       public async Task NewUser_SettingsClosedMeanwhile_AFailedSaveIsStillShown()
       {
@@ -316,8 +307,7 @@ namespace UnitTests.Presentation
             // The creation serializes no number: the first one is the first setting to save.
             _changeFileOnce(serialization, UnitTestsHelper.ComputeDatabaseFilePath(), static value => value is int);
 
-            Func<Task> save = vm.SaveAsync;
-            await save.Should().ThrowAsync<ExternalVaultReplacedException>("closing the vault writes to that file too");
+            await vm.SaveAsync();
          }
 
          dialogs.LastError.Should().Be(Strings.Format(nameof(Strings.Msg_UserSaveFailed), Environment.NewLine, Strings.Msg_VaultReplacedExternally));
@@ -376,119 +366,6 @@ namespace UnitTests.Presentation
          UnitTestsHelper.ClearTestEnvironment(otherUser);
          UnitTestsHelper.ClearTestEnvironment();
       }
-
-      [TestMethod]
-      /*
-       * On a host without paths, the new vault goes to the user's folder, named after the
-       * username: nothing is asked, and nothing stays in the app.
-       */
-      public async Task NewUser_OnAFolderHost_IsCreatedInTheFolder()
-      {
-         using FolderHost host = _installFolderHost();
-
-         await _createUserAsync();
-         _ = (await AppServices.Session.FlushWriteBacksAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
-
-         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
-         dialogs.LastError.Should().BeNull();
-         dialogs.ConfirmCount.Should().Be(0);
-         dialogs.Infos.Should().ContainSingle();
-         host.Folders.NamesIn().Should().Equal(_vaultNameOf(nameof(SettingsViewModelsTests)));
-         host.PrivateCopies.Should().BeEmpty();
-         AppServices.Session.Database.Should().BeNull();
-      }
-
-      [TestMethod]
-      /*
-       * The folder already has a file with that name, or does not answer, right away or once
-       * the creation has started: the user is told, and no vault is created.
-       */
-      [DataRow("taken")]
-      [DataRow("access lost")]
-      [DataRow("access lost during the creation")]
-      public async Task NewUser_OnAFolderHost_RefusedFolder_IsTold(string refusal)
-      {
-         using FolderHost host = _installFolderHost();
-         string fileName = _vaultNameOf(nameof(SettingsViewModelsTests));
-         switch (refusal)
-         {
-            case "taken":
-               host.Folders.Put(fileName, [1]);
-               break;
-            case "access lost":
-               host.Folders.Revoked = true;
-               break;
-            default:
-               host.Folders.BeforeCall = call => host.Folders.Revoked = host.Folders.Calls[call - 1] == "GetDisplayName";
-               break;
-         }
-
-         await _createUserAsync();
-
-         ViewModelTestServices.Dialogs.LastError.Should().Be(refusal == "taken"
-            ? Strings.Format(nameof(Strings.Msg_VaultTargetExists), fileName)
-            : Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, Strings.Error_FolderAccessLost));
-         host.Folders.NamesIn().Should().HaveCount(refusal == "taken" ? 1 : 0);
-         host.PrivateCopies.Should().BeEmpty();
-         AppServices.Session.Database.Should().BeNull();
-      }
-
-      [TestMethod]
-      /*
-       * Core cannot write the new vault, on a full device for instance: the user is told, and
-       * nothing of it stays, in the folder or in the app.
-       */
-      public async Task NewUser_OnAFolderHost_RefusedByCore_LeavesNothing()
-      {
-         using FolderHost host = _installFolderHost();
-         AppServices.Serialization = new HookSerializationCenter { Serializing = static _ => throw new IOException("full") };
-
-         await _createUserAsync();
-
-         ViewModelTestServices.Dialogs.LastError.Should()
-            .Be(Strings.Format(nameof(Strings.Msg_VaultCreateFailed), Environment.NewLine, Strings.Error_FileAccess));
-         host.Folders.NamesIn().Should().BeEmpty();
-         host.PrivateCopies.Should().BeEmpty();
-         AppServices.Session.Database.Should().BeNull();
-      }
-
-      [TestMethod]
-      /*
-       * A folder can take seconds to answer: the settings closed meanwhile, and nothing is
-       * created behind them.
-       */
-      public async Task NewUser_OnAFolderHost_SettingsClosedMeanwhile_CreatesNothing()
-      {
-         using FolderHost host = _installFolderHost();
-
-         await _createUserAsync(vm => host.Folders.BeforeCall = _ => vm.OnClosed());
-
-         host.Folders.Calls.Should().Equal("List");
-         host.Folders.NamesIn().Should().BeEmpty();
-         host.PrivateCopies.Should().BeEmpty();
-         ViewModelTestServices.Dialogs.LastError.Should().BeNull();
-      }
-
-      /// <summary>A phone: no path to pick, vaults in the folder the user chose.</summary>
-      private static FolderHost _installFolderHost()
-      {
-         ViewModelTestServices.InstallLogin(InMemoryVaultFolders.Folder);
-         ViewModelTestServices.Dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         AppServices.Capabilities = HostCapabilities.Mobile;
-         FolderHost host = new();
-         AppServices.VaultSources = host.Vaults;
-         return host;
-      }
-
-      private static async Task _createUserAsync(Action<UserSettingsViewModel>? opened = null)
-      {
-         using UserSettingsViewModel vm = new() { Username = nameof(SettingsViewModelsTests) };
-         opened?.Invoke(vm);
-         vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
-         await vm.SaveAsync();
-      }
-
-      private static string _vaultNameOf(string username) => $"{UnitTestsHelper.CryptographyCenter.GetHash(username)}.pku";
 
       // The session of a vault that tells what it serializes, to act during a save.
       private static IDatabase _startSession(HookSerializationCenter serialization, [CallerMemberName] string username = "")
@@ -849,8 +726,11 @@ namespace UnitTests.Presentation
          settings.Theme.Should().Be(ThemePreferences.DarkCode);
          settings.AlertsToNotify.Count.Should().Be(alertsToNotify);
 
-         Action end = () => AppServices.Session.EndSession();
-         end.Should().Throw<ExternalVaultReplacedException>("the end of the session writes to that file too");
+         // It writes to that file too: the login tells that failure.
+         Exception? failure = null;
+         database.DatabaseClosed += (_, e) => failure = e.Failure;
+         AppServices.Session.EndSession();
+         failure.Should().BeOfType<ExternalVaultReplacedException>();
 
          UnitTestsHelper.ClearTestEnvironment();
       }

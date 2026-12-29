@@ -110,11 +110,15 @@ namespace UnitTests.Presentation.Fakes
 
       public string? BrowseFolderAnswer { get; set; }
 
-      public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default) => Task.FromResult(BrowseFolderAnswer);
+      public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default)
+      {
+         Picking?.Invoke();
+         return Task.FromResult(BrowseFolderAnswer);
+      }
 
       /// <summary>
-      /// Runs inside <see cref="PickOpenFileAsync"/> and <see cref="PickSaveFileAsync"/>,
-      /// while the picker would be open.
+      /// Runs inside <see cref="PickBrowseFolderAsync"/>, <see cref="PickOpenFileAsync"/> and
+      /// <see cref="PickSaveFileAsync"/>, while the picker would be open.
       /// </summary>
       public Action? Picking { get; set; }
 

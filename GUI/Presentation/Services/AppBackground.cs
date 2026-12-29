@@ -35,6 +35,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private Instant? _pickerExpectedAt;
       private Departure? _departure;
 
+      // From a lock until the app has the focus: before, Android refuses to clear the
+      // clipboard, and nobody can know what it holds.
+      private bool _isClipboardInDoubt;
+
       /// <summary>Follows the app from now on, until <see cref="Dispose"/>.</summary>
       /// <param name="lifecycle">The host's signals.</param>
       /// <param name="time">Both clocks; defaults to <see cref="AppServices.Time"/>.</param>
@@ -56,9 +60,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public event EventHandler? Leaving;
 
       /// <summary>
-      /// The vault closed on the way back, but not cleanly: its last changes may be lost.
+      /// The vault was locked on the way back, but the clipboard may still hold what was copied
+      /// from it: once the app has the focus, the system refuses to clear it all the same. Raised
+      /// while the vault's view may still be closing. The login learns by itself that the last
+      /// changes could not be saved.
       /// </summary>
-      public event EventHandler<LockFailedEventArgs>? LockFailed;
+      public event EventHandler? ClipboardNotCleared;
 
       /// <summary>
       /// The host calls it right before it opens a system picker, which hides the app: the
@@ -73,7 +80,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          _lifecycle.Resumed -= _onResumed;
          _lifecycle.FocusGained -= _onFocusGained;
          Leaving = null;
-         LockFailed = null;
+         ClipboardNotCleared = null;
       }
 
       private void _onEnteredBackground(object? sender, EventArgs e)
@@ -104,7 +111,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       {
          // In case the system did not announce the return.
          _lockIfAwayTooLong();
-         _run(static () => AppServices.Clipboard?.ClearIfDue(), "Clearing the clipboard");
+
+         // It also tries again what was refused as the vault closed.
+         Exception? failure = _run(static () => AppServices.Clipboard?.ClearIfDue(), "Clearing the clipboard");
+         if (_isClipboardInDoubt && (failure is not null || AppServices.Clipboard?.PendingClear is { IsBlocked: true }))
+         {
+            _ = _run(() => ClipboardNotCleared?.Invoke(this, EventArgs.Empty), "Reporting a clipboard that was not cleared");
+         }
+
+         _isClipboardInDoubt = false;
       }
 
       private void _lockIfAwayTooLong()
@@ -121,13 +136,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          AppServices.Log.Info("Session locked after staying in the background.");
-         if (_run(static () => AppServices.Session.EndSession(), "Locking the session") is { } failure)
-         {
-            _ = _run(
-               () => LockFailed?.Invoke(this, new LockFailedEventArgs(
-                  Strings.Format(nameof(Strings.Login_LockFailed), ErrorText.Describe(failure)))),
-               "Reporting a lock that failed");
-         }
+         _isClipboardInDoubt = true;
+         _ = _run(static () => AppServices.Session.EndSession(), "Locking the session");
       }
 
       private static TimeSpan _limitOf(Departure departure)
@@ -172,11 +182,5 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private readonly record struct Instant(long Timestamp, DateTimeOffset Utc);
 
       private readonly record struct Departure(Instant At, bool IsForPicker);
-   }
-
-   internal sealed class LockFailedEventArgs(string message) : EventArgs
-   {
-      /// <summary>Localized, path-free text for the user.</summary>
-      public string Message { get; } = message;
    }
 }

@@ -68,7 +68,7 @@ Duplicate and password-update reminder alerts are local. Account password leak c
 
 There is no persisted `Message` string. Core stores structured fields in a pipe-delimited wire format (`Activity.ToString()`). The **WPF** Activities grid builds localized text at display time from `EventType` + these fields via `ActivityViewModel` (`Activity_*` / `EnumValue_*` keys — see [[WPF Client]] Localization).
 
-Retention is `ISettings.NumberOfMonthActivitiesToKeep`.
+Retention is `ISettings.NumberOfMonthActivitiesToKeep`: `0`, the default, keeps everything, and entries that still need a review are always kept.
 
 ### Event kinds
 

@@ -286,14 +286,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       public static string BuildExportCsv(this Database database)
       {
-         if (database.User is null)
-         {
-            throw new NullValueException(nameof(database.User));
-         }
-
+         // Read once: an auto-logout can come at any time.
+         User user = database.User ?? throw new NullValueException(nameof(database.User));
          StringBuilder sb = new(string.Join("\t", Enum.GetNames<Headers>()) + "\n");
 
-         foreach (Service service in database.User.Services)
+         foreach (Service service in user.Services)
          {
             string serviceLine = $"{_jsonSerialize(service.ServiceName.Trim())}\t" +
                $"{_jsonSerialize(service.Url.Trim())}\t" +
@@ -320,15 +317,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
       public static string BuildExportJson(this Database database)
       {
-         if (database.User is null)
-         {
-            throw new NullValueException(nameof(database.User));
-         }
-
+         User user = database.User ?? throw new NullValueException(nameof(database.User));
          ImportExportData data = new()
          {
-            Settings = database.User.Settings.CloneWith(database.SerializationCenter),
-            Services = [.. database.User.Services],
+            Settings = user.Settings.CloneWith(database.SerializationCenter),
+            Services = [.. user.Services],
          };
 
          return database.SerializationCenter.Serialize(data);

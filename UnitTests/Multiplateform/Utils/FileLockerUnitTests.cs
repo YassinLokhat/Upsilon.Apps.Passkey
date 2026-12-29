@@ -686,6 +686,38 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Utils
          }
       }
 
+      [TestMethod]
+      /*
+       * Another program put its own file under the name of the vault: it is not
+       * ours to delete, and stays as it is. A vault that is already gone needs
+       * nothing more: the deletion only releases the session lock.
+      */
+      public void Case24_Delete_LeavesAFileOfAnotherProgram()
+      {
+         string path = _preparePath();
+
+         try
+         {
+            using FileLocker locker = _createLocker(path, FileMode.CreateNew);
+            locker.Save(new Payload { Value = "ours" }, "header");
+            byte[] theirs = [1, 2, 3];
+            _loseHandle(locker);
+            File.WriteAllBytes(path, theirs);
+
+            Action delete = locker.Delete;
+            _ = delete.Should().Throw<ExternalVaultReplacedException>();
+            _ = File.ReadAllBytes(path).Should().Equal(theirs);
+
+            File.Delete(path);
+            _ = delete.Should().NotThrow();
+            _ = Directory.GetFiles(Path.GetDirectoryName(path)!).Should().BeEmpty();
+         }
+         finally
+         {
+            _cleanup(path);
+         }
+      }
+
       private static string _randomText(long byteCount)
          => Convert.ToBase64String(RandomNumberGenerator.GetBytes((int)byteCount));
 
