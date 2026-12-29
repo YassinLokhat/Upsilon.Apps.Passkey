@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
@@ -35,7 +36,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       /// <summary>
       /// Cancelled once it ended, on the thread that closes the vault: Core's timer thread for an
-      /// auto-logout. What it calls only posts to the UI thread, and never throws.
+      /// auto-logout. What it calls only posts to the UI thread. A failure there is logged: the
+      /// vault closes all the same.
       /// </summary>
       public CancellationToken Token { get; }
 
@@ -61,6 +63,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          {
             // Raised on another thread, an event already under way outlives the subscription:
             // whoever used the scope is done with it.
+         }
+         catch (AggregateException ex)
+         {
+            // From what a host hooked to the token. Thrown from here, it would keep all who listen
+            // after it from learning that the vault closed.
+            AppServices.Log.Error($"Ending what is shown over a vault failed: {ErrorText.TraceForLog(ex)}");
          }
       }
    }

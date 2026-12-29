@@ -123,5 +123,27 @@ namespace UnitTests.Presentation
          _ = close.Should().NotThrow();
          _ = token.IsCancellationRequested.Should().BeFalse();
       }
+
+      [TestMethod]
+      /*
+       * What a host hooked to the token fails: it is logged, without its message, and all who
+       * listen after it still learn that the vault closed.
+       */
+      public void Case07_HostThatFails_StopsNothing()
+      {
+         RecordingLog log = new();
+         AppServices.Log = log;
+         using SessionScope scope = SessionScope.For(_database);
+         _ = scope.Token.Register(static () => throw new InvalidOperationException("secret"));
+         int told = 0;
+         _database.DatabaseClosed += (_, _) => told++;
+
+         _database.Close();
+
+         _ = told.Should().Be(1);
+         _ = scope.HasEnded.Should().BeTrue();
+         _ = log.Messages.Where(static line => line.StartsWith("ERROR", StringComparison.Ordinal)).Should().ContainSingle().Which
+            .Should().Contain(nameof(InvalidOperationException)).And.NotContain("secret");
+      }
    }
 }
