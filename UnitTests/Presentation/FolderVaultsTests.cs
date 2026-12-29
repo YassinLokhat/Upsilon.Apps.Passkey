@@ -198,7 +198,7 @@ namespace UnitTests.Presentation
          _ = _folders.Peek("Taken.pku").Should().Equal(other);
 
          _ = (await FolderHost.RenameAsync(source, "free.pku")).Should().BeTrue();
-         _ = source.Location.Should().Be($"{InMemoryVaultFolders.FolderName} / free.pku");
+         _ = source.Location.Should().Be($"{InMemoryVaultFolders.FolderName} /\u200E free.pku");
          _ = _folders.Calls.Should().Contain("Sync free.pku");
 
          // The session can still save: it follows the vault.
@@ -1537,7 +1537,7 @@ namespace UnitTests.Presentation
          IVaultSource source = await _host.OpenAsync(FILE);
 
          _ = source.DisplayName.Should().Be("a[U+202E]cilbup.pku");
-         _ = source.Location.Should().Be($"{SHOWN_FOLDER} / a[U+202E]cilbup.pku");
+         _ = source.Location.Should().Be($"{SHOWN_FOLDER} /\u200E a[U+202E]cilbup.pku");
          await FolderHost.DisposeAsync(source);
 
          string id = await _saveThenLoseTheFolderAsync("new", FILE);
