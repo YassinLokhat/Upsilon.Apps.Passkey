@@ -174,13 +174,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Activities
       {
          ActivitySortOrder.OldestFirst => activities.OrderBy(x => x.Activity.DateTime),
          ActivitySortOrder.EventType => activities
-            .OrderBy(x => x.EventType, StringComparer.CurrentCulture)
+            .OrderBy(x => x.EventType, LocalizationService.TextComparer)
             .ThenByDescending(x => x.Activity.DateTime),
          ActivitySortOrder.NeedsReviewFirst => activities
             .OrderByDescending(x => x.NeedsReview)
             .ThenByDescending(x => x.Activity.DateTime),
          ActivitySortOrder.Message => activities
-            .OrderBy(x => x.Message, StringComparer.CurrentCulture)
+            .OrderBy(x => x.Message, LocalizationService.TextComparer)
             .ThenByDescending(x => x.Activity.DateTime),
          _ => activities.OrderByDescending(x => x.Activity.DateTime),
       };

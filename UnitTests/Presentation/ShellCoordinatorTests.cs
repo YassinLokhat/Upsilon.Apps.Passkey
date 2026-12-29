@@ -780,6 +780,30 @@ namespace UnitTests.Presentation
          _ = (await shown).Should().Be(VaultEnd.Exit);
       }
 
+      [TestMethod]
+      /*
+       * A host whose display returns at once: .NET gives the thread its former culture back as
+       * soon as the vault is shown. The vault stays in its own language all the same, and the
+       * login comes back in the system's.
+      */
+      public async Task Case27_DisplayThatReturnsAtOnce_KeepsTheVaultsLanguage()
+      {
+         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(LocalizationService.DefaultLanguageCode);
+         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode);
+         string english = Strings.Login_EnterPasskeys;
+
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode, "the thread went back to it");
+         _ = LocalizationService.Culture.TwoLetterISOLanguageName.Should().Be("fr");
+         _ = Strings.Login_EnterPasskeys.Should().NotBe(english);
+
+         await _navigator.CloseVaultByUserAsync();
+         _ = await shown;
+
+         _ = Strings.Login_EnterPasskeys.Should().Be(english);
+      }
+
       /// <summary>Interrupts the first timer creation, inside the view model's constructor.</summary>
       private sealed class InterruptingTimerFactory(Action interrupt) : IUiTimerFactory
       {

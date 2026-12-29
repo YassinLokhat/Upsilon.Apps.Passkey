@@ -409,7 +409,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          .SelectMany(x => x.Accounts)
          .SelectMany(x => x.Identifiers)
          .Where(x => !string.IsNullOrEmpty(x.Value))
-         .OrderBy(x => x.Value)
+         .OrderBy(x => x.Value, LocalizationService.TextComparer)
          .ToArray() ?? [];
 
       public void Dispose()

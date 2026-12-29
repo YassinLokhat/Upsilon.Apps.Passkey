@@ -242,7 +242,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             .. _serviceViewModelsById.Values
                .Where(service => accounts.Any(service.Holds))
                .Select(static service => service.KnownName)
-               .Distinct(StringComparer.CurrentCulture),
+               .Distinct(LocalizationService.TextComparer),
          ];
 
          return names.Length switch
@@ -905,7 +905,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             // shown only while it is being fixed (see ApplyAlerts), never just
             // because it is selected.
             .Where(x => !AttentionOnly || x.NeedsAttention || x.Service.ItemId == _keptServiceId)
-            .OrderBy(x => x.Service.ServiceName)];
+            .OrderBy(x => x.Service.ServiceName, LocalizationService.TextComparer)];
 
          foreach (ServiceViewModel serviceViewModel in visible)
          {
@@ -1137,7 +1137,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
 
       private void _refreshWindowTitle()
       {
-         // Rebuild the base from CurrentUICulture every tick so a culture change
+         // Rebuild the base in the app's culture every tick so a language change
          // that missed OnLanguageChanged cannot leave a stale-language title for
          // up to one timer interval (500 ms).
          _defaultTitle = Strings.Format(
