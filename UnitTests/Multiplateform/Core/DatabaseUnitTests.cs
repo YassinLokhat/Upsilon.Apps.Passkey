@@ -856,11 +856,13 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       */
       public void Case20_CloseReleasesVaultWhenFlushFails(bool isAutoLogout)
       {
-         UnitTestsHelper.ClearTestEnvironment();
+         // Both rows run at the same time: each needs its own vault.
+         string username = $"{UnitTestsHelper.GetUsername()}_{isAutoLogout}";
+         UnitTestsHelper.ClearTestEnvironment(username);
          string[] passkeys = UnitTestsHelper.GetRandomStringArray();
-         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath(username);
 
-         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys);
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(passkeys, username);
          LogoutEventArgs? told = null;
          database.DatabaseClosed += (_, e) => told = e;
 
@@ -873,11 +875,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _ = told.LoginTimeoutReached.Should().Be(isAutoLogout);
          _ = database.User.Should().BeNull();
 
-         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _);
+         IDatabase reopened = UnitTestsHelper.OpenTestDatabase(passkeys, out _, username: username);
          _ = reopened.User.Should().NotBeNull();
 
          reopened.Close();
-         UnitTestsHelper.ClearTestEnvironment();
+         UnitTestsHelper.ClearTestEnvironment(username);
       }
 
       [TestMethod]

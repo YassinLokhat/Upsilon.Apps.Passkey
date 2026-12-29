@@ -1100,7 +1100,7 @@ namespace UnitTests.Presentation
          _ = source.DeleteCount.Should().Be(0);
          _ = source.WriteCount.Should().Be(1, "the end of the session writes the vault");
          _ = stages.Should().Equal(VaultWriteBackStage.Last);
-         _ = File.Exists(UnitTestsHelper.ComputeDatabaseFilePath()).Should().BeTrue();
+         _ = File.Exists(database.DatabaseFile).Should().BeTrue();
       }
 
       [TestMethod]
@@ -1291,7 +1291,7 @@ namespace UnitTests.Presentation
          _ = report.Stage.Should().Be(VaultWriteBackStage.Deletion);
          _ = report.Result.Should().Be(VaultWriteBackResult.Failed);
          _ = report.Message.Should().Be(isWorkingCopy ? Strings.Msg_VaultDeleteFailed : Strings.Msg_VaultLeftoverKept);
-         _ = File.Exists(UnitTestsHelper.ComputeDatabaseFilePath()).Should().BeFalse();
+         _ = File.Exists(database.DatabaseFile).Should().BeFalse();
       }
 
       [TestMethod]

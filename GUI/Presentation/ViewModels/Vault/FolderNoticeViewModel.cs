@@ -25,6 +25,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       // The write that a save no longer waits for.
       private Task? _slowWrite;
 
+      /// <summary>Follows the writes of the session until it is disposed.</summary>
       /// <param name="patience">Defaults to <see cref="Patience"/>.</param>
       public FolderNoticeViewModel(TimeSpan? patience = null)
       {

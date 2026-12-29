@@ -23,6 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       // A vault was picked, or the view is gone: nothing more can be picked.
       private bool _isOver;
 
+      /// <summary>Reads nothing yet: <see cref="LoadAsync"/> lists the vaults.</summary>
       /// <param name="folder">The folder to show first; <c>null</c> when the user has none yet.</param>
       public VaultPickerViewModel(FolderVaults vaults, string? folder)
       {

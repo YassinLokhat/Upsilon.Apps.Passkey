@@ -1317,7 +1317,7 @@ namespace UnitTests.Presentation
          _ = _host.Save(source, "new");
          _changeBothVersionsDuringTheSwap();
 
-         _ = (await FolderHost.WriteBackAsync(source)).Should().Be(VaultWriteBackResult.Written);
+         _ = (await FolderHost.WriteBackAsync(source)).Should().Be(VaultWriteBackResult.SourceChanged, "the vault holds ours, then a change from elsewhere");
 
          _ = _folders.NamesIn().Should().Equal(CONFLICT, VAULT);
          _ = _host.EditsIn(CONFLICT).Should().Be("theirs");
