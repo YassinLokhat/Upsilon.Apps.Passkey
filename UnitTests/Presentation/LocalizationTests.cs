@@ -402,7 +402,7 @@ namespace UnitTests.Presentation
          _ = LocalizationService.Culture.Should().Be(french);
          _ = Strings.Login_EnterPasskeys.Should().NotBe(english);
          _ = Strings.Format(nameof(Strings.Login_SelectedVault), date).Should().Contain(date.ToString(french));
-         _ = LocalizationService.TextComparer.Compare("é", "f").Should().BeNegative();
+         _ = LocalizationService.TextComparer.Compare("é", "f").Should().BeNegative("lists are sorted as text, not by code");
       }
 
       [TestMethod]

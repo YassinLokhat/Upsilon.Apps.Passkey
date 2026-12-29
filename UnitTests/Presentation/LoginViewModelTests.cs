@@ -1274,7 +1274,8 @@ namespace UnitTests.Presentation
       /*
        * Core closes the vault from its timer, and the clipboard fails as the session ends:
        * the login is ready for the next vault all the same, and its host hears that the
-       * session ended. The failure still comes out.
+       * session ended. The failure is logged by its type: thrown from there, it would keep the
+       * vault's view open.
        */
       public async Task Case35_ClipboardFailsAtAnAutoLogout_TheLoginIsStillReset()
       {
@@ -1286,6 +1287,8 @@ namespace UnitTests.Presentation
          FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
          QueuedUiDispatcher ui = new();
          AppServices.Ui = ui;
+         RecordingLog log = new();
+         AppServices.Log = log;
          using LoginViewModel viewModel = new();
          int ends = 0;
          viewModel.SessionEnded += (_, _) => ends++;
@@ -1299,11 +1302,13 @@ namespace UnitTests.Presentation
          _ = viewModel.IsLoggedIn.Should().BeTrue("the UI thread was busy");
          Action goOn = ui.RunPending;
 
-         _ = goOn.Should().Throw<InvalidOperationException>().WithMessage("clipboard");
+         _ = goOn.Should().NotThrow();
          _ = viewModel.IsLoggedIn.Should().BeFalse();
          _ = viewModel.DatabaseOpened.Should().BeFalse();
          _ = AppServices.Session.Database.Should().BeNull();
          _ = ends.Should().Be(1);
+         _ = log.Messages.Where(static m => m.StartsWith("ERROR ", StringComparison.Ordinal))
+            .Should().Equal("ERROR Ending the session of a closed vault failed: InvalidOperationException (0x80131509)");
 
          clipboard.Clearing = null;
          ui.RunPending();
