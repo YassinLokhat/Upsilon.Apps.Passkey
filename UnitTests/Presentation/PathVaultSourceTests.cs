@@ -122,6 +122,21 @@ namespace UnitTests.Presentation
          }
       }
 
+      [TestMethod]
+      /*
+       * Its name can come from somebody else: it shows with the code of a character that turns
+       * the text around. The path stays the one that opens the file.
+       */
+      public void DisplayName_ShowsTheCodeOfAHiddenCharacter()
+      {
+         string path = Path.Join(Path.GetTempPath(), "a\u202Ecilbup.pku");
+
+         PathVaultSource source = new(path);
+
+         _ = source.DisplayName.Should().Be("a[U+202E]cilbup.pku");
+         _ = source.WorkingPath.Should().Be(Path.GetFullPath(path));
+      }
+
       private static T _now<T>(Task<T> task)
       {
          _ = task.IsCompletedSuccessfully.Should().BeTrue("its callers never wait");

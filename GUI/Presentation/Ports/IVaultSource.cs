@@ -14,7 +14,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </summary>
       string WorkingPath { get; }
 
-      /// <summary>The vault's file name for UI (may differ from <see cref="WorkingPath"/>).</summary>
+      /// <summary>The vault's file name, as it can be shown (may differ from <see cref="WorkingPath"/>'s).</summary>
       string DisplayName { get; }
 
       /// <summary>
@@ -139,7 +139,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// </summary>
       string Locate(string folder, string fileName);
 
-      /// <summary>The folder as the user knows it.</summary>
+      /// <summary>The folder as the user knows it, as it can be shown.</summary>
       Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default);
 
       Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default);

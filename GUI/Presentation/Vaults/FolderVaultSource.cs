@@ -52,9 +52,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
       public string WorkingPath => _checkedOut.VaultPath;
 
-      public string DisplayName => _copy?.Record?.FileName ?? _fileName;
+      public string DisplayName => NameText.Show(_copy?.Record?.FileName ?? _fileName);
 
-      public string Location => _copy?.Record is { } record ? $"{record.FolderName} / {record.FileName}" : _fileName;
+      public string Location => _copy?.Record is { } record ? $"{NameText.Show(record.FolderName)} / {DisplayName}" : DisplayName;
 
       public bool IsWorkingCopy => true;
 

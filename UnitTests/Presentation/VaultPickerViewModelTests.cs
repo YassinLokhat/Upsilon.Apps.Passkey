@@ -45,7 +45,7 @@ namespace UnitTests.Presentation
          await viewModel.LoadAsync();
 
          _ = viewModel.FolderName.Should().Be(InMemoryVaultFolders.FolderName);
-         _ = viewModel.Vaults.Should().Equal("A (conflict 2026-12-23 12-00-00).pku", "A.pku", "b.pku");
+         _ = _namesIn(viewModel).Should().Equal("A (conflict 2026-12-23 12-00-00).pku", "A.pku", "b.pku");
          _ = viewModel.HasMessage.Should().BeFalse();
          _ = viewModel.IsIdle.Should().BeTrue();
 
@@ -78,7 +78,7 @@ namespace UnitTests.Presentation
          string refused = Strings.Format(nameof(Strings.Msg_FolderRefused), Strings.Error_FolderUnreachable);
          _ = viewModel.Message.Should().Be(refused);
          _ = viewModel.FolderName.Should().Be(InMemoryVaultFolders.FolderName);
-         _ = viewModel.Vaults.Should().Equal(FolderHost.Vault);
+         _ = _namesIn(viewModel).Should().Equal(FolderHost.Vault);
 
          _dialogs.BrowseFolderAnswer = null;
          await viewModel.OtherFolderCommand.ExecuteAsync(null);
@@ -91,7 +91,7 @@ namespace UnitTests.Presentation
 
          _ = viewModel.HasMessage.Should().BeFalse();
          _ = viewModel.FolderName.Should().Be("Other");
-         _ = viewModel.Vaults.Should().Equal("other.pku");
+         _ = _namesIn(viewModel).Should().Equal("other.pku");
          _ = settings.DefaultDatabaseDirectory.Should().Be(FOLDER);
 
          viewModel.PickCommand.Execute("other.pku");
@@ -116,7 +116,7 @@ namespace UnitTests.Presentation
          await viewModel.AddFileCommand.ExecuteAsync(null);
 
          _ = viewModel.Message.Should().Be(Strings.Msg_VaultAdded);
-         _ = viewModel.Vaults.Should().Equal("added.pku");
+         _ = _namesIn(viewModel).Should().Equal("added.pku");
          _ = host.Folders.NamesIn().Should().Equal("added.pku");
          _ = host.Folders.Peek("added.pku").Should().Equal(vault);
          _ = document.IsClosed.Should().BeTrue();
@@ -166,7 +166,7 @@ namespace UnitTests.Presentation
             "other extension" or "long name" => Strings.Msg_NotAVaultName,
             _ => Strings.Msg_NotAVault,
          });
-         _ = viewModel.Vaults.Should().Equal(FolderHost.Vault);
+         _ = _namesIn(viewModel).Should().Equal(FolderHost.Vault);
          _ = host.Folders.NamesIn().Should().Equal(FolderHost.Vault);
          _ = host.Folders.Peek(FolderHost.Vault).Should().Equal(ours);
          _ = document.IsClosed.Should().BeTrue();
@@ -249,7 +249,7 @@ namespace UnitTests.Presentation
          host.Folders.Put(FolderHost.Vault, TestVault.Build("old"));
          VaultPickerViewModel viewModel = new(host.Vaults, FOLDER);
          await viewModel.LoadAsync();
-         _ = viewModel.Vaults.Should().Equal(FolderHost.Vault);
+         _ = _namesIn(viewModel).Should().Equal(FolderHost.Vault);
          host.Folders.Revoked = true;
 
          await viewModel.LoadAsync();
@@ -257,6 +257,36 @@ namespace UnitTests.Presentation
          _ = viewModel.Message.Should().Be(Strings.Format(nameof(Strings.Msg_FolderNotListed), Strings.Error_FolderAccessLost));
          _ = viewModel.Vaults.Should().BeEmpty();
       }
+
+      [TestMethod]
+      /*
+       * Somebody else can have put a file there whose name turns the text around: the list and
+       * the messages show the code of that character, and the vault is still found by its name.
+      */
+      public async Task Case08_NameThatTurnsTheTextAround_ShowsItsCode()
+      {
+         const string FILE = "a\u202Ecilbup.pku";
+         const string SHOWN = "a[U+202E]cilbup.pku";
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         host.Folders.DisplayNames[FOLDER] = "b\u202Ea";
+         host.Folders.Put(FILE, TestVault.Build("ours"));
+         AppServices.Files = new FakePickedFiles { Reading = static () => new ExchangeFile(new FakeDocument(TestVault.Build("picked")), ".pku", FILE) };
+         VaultPickerViewModel viewModel = new(host.Vaults, FOLDER);
+
+         await viewModel.LoadAsync();
+         await viewModel.AddFileCommand.ExecuteAsync(null);
+
+         _ = viewModel.FolderName.Should().Be("b[U+202E]a");
+         _ = viewModel.Message.Should().Be(Strings.Format(nameof(Strings.Msg_VaultTargetExists), SHOWN));
+         VaultChoice vault = viewModel.Vaults.Should().ContainSingle().Subject;
+         _ = vault.Text.Should().Be(SHOWN);
+
+         viewModel.PickCommand.Execute(vault.Name);
+
+         _ = viewModel.Result.Should().Be(new PickedVault(host.Vaults.Locate(FOLDER, FILE), FILE));
+      }
+
+      private static IEnumerable<string> _namesIn(VaultPickerViewModel viewModel) => viewModel.Vaults.Select(static vault => vault.Name);
 
       private static AppSettings _useSettings(string folder)
       {

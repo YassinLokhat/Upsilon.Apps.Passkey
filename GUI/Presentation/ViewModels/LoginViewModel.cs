@@ -304,6 +304,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       /// <see cref="IVaultSourceFactory.Locate"/>.
       /// The next username is opened against it instead of the default directory.
       /// </summary>
+      /// <param name="displayName">Its file name, as it is.</param>
       public void SelectVault(string location, string displayName)
       {
          ArgumentException.ThrowIfNullOrWhiteSpace(location);
@@ -314,8 +315,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
          Reset();
          _pickedVault = location;
-         SelectedVaultName = displayName;
-         VaultFileName = displayName;
+         SelectedVaultName = NameText.Show(displayName);
+         VaultFileName = SelectedVaultName;
 
          // The list of the vaults may have covered the login when the notice came.
          StatusMessage = WriteBackText.Join(_notice, Strings.Login_EnterVaultUsername);

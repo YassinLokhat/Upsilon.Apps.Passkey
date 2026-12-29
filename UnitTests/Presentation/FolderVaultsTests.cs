@@ -1518,6 +1518,39 @@ namespace UnitTests.Presentation
          }
       }
 
+      [TestMethod]
+      /*
+       * Somebody else can have named the folders and the vault. A character that turns the text
+       * around shows as its code in all that the user reads: where the vault is, the folder that
+       * lacks it, the one that has it now and the one that keeps another version. The files keep
+       * their names.
+       */
+      public async Task Case57_NamesThatTurnTheTextAround_ShowTheirCodes()
+      {
+         const string FILE = "a\u202Ecilbup.pku";
+         const string SHOWN_FOLDER = "b[U+202E]a";
+         const string SHOWN_OTHER = "d[U+202E]c";
+         _folders.DisplayNames[FOLDER] = "b\u202Ea";
+         _folders.DisplayNames[OTHER_FOLDER] = "d\u202Ec";
+         _folders.Put(FILE, TestVault.Build("old"));
+         _ = (await _host.Vaults.GetFolderLabelAsync(FOLDER)).Should().Be(SHOWN_FOLDER);
+         IVaultSource source = await _host.OpenAsync(FILE);
+
+         _ = source.DisplayName.Should().Be("a[U+202E]cilbup.pku");
+         _ = source.Location.Should().Be($"{SHOWN_FOLDER} / a[U+202E]cilbup.pku");
+         await FolderHost.DisposeAsync(source);
+
+         string id = await _saveThenLoseTheFolderAsync("new", FILE);
+         _folders.Grant(OTHER_FOLDER);
+
+         _ = (await _host.Vaults.GetUnsentAsync(send: false)).Left.Should().ContainSingle().Which.FolderName.Should().Be(SHOWN_FOLDER);
+         _ = (await _host.Vaults.MoveUnsentAsync(id, OTHER_FOLDER)).Should().Be(
+            new MoveReport(SHOWN_OTHER, Strings.Format(nameof(Strings.Login_VaultMoved), SHOWN_OTHER)));
+         _ = _folders.NamesIn(OTHER_FOLDER).Should().Equal(FILE);
+         _ = WriteBackText.DescribeOther(CONFLICT_LABEL, "b\u202Ea").Should().Be(
+            Strings.Format(nameof(Strings.Login_OtherVersionKeptIn), CONFLICT_LABEL, SHOWN_FOLDER));
+      }
+
       /// <summary>What is told of a vault that is now in <see cref="OTHER_FOLDER"/>.</summary>
       private static MoveReport _moved(string news = "")
          => new(OTHER_NAME, WriteBackText.Join(Strings.Format(nameof(Strings.Login_VaultMoved), OTHER_NAME), news));
@@ -1565,9 +1598,9 @@ namespace UnitTests.Presentation
       /// reached when it ends.
       /// </summary>
       /// <returns>The address of its private copy, for <see cref="FolderVaults.MoveUnsentAsync"/>.</returns>
-      private async Task<string> _saveThenLoseTheFolderAsync(string edits)
+      private async Task<string> _saveThenLoseTheFolderAsync(string edits, string fileName = VAULT)
       {
-         IVaultSource source = await _host.OpenAsync();
+         IVaultSource source = await _host.OpenAsync(fileName);
          _ = _host.Save(source, edits);
          _folders.Withdraw(FOLDER);
          Func<Task> closing = () => FolderHost.CloseAsync(source);

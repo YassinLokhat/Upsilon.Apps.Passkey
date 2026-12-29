@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
@@ -14,7 +15,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public string WorkingPath { get; private set; }
 
-      public string DisplayName => Path.GetFileName(WorkingPath);
+      public string DisplayName => NameText.Show(Path.GetFileName(WorkingPath));
 
       public string Location => WorkingPath;
 

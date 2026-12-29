@@ -1018,7 +1018,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          if (await factory.ExistsAsync(location).ConfigureAwait(true))
          {
-            await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), name), Strings.Title_Error).ConfigureAwait(true);
+            await _dialogs.ErrorAsync(Strings.Format(nameof(Strings.Msg_VaultTargetExists), NameText.Show(name)), Strings.Title_Error).ConfigureAwait(true);
             return null;
          }
 
