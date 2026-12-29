@@ -25,7 +25,7 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
 
       public IdentifierType Type { get; set; }
 
-      public string Value { get; set; } = string.Empty;
+      public string Value { get; set => field = value ?? string.Empty; } = string.Empty;
 
       public bool Equals(Identifier? other)
          => other is not null

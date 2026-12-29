@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+﻿using System.Security.Cryptography;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
@@ -261,9 +261,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
          }
          catch (Exception ex) when (ex is WrongPasswordException
             or IncompleteOnionException
-            or CorruptedSourceException
-            or JsonException
-            or NullValueException)
+            or CorruptedSourceException)
          {
             return null;
          }
@@ -335,6 +333,11 @@ namespace Upsilon.Apps.Passkey.Core.Models
             _slowHashParameters = fileMode == FileMode.Create
                ? CryptographyCenter.DefaultSlowHashParameters
                : FileLocker.Open<KdfParameters>(HeaderFileEntry);
+
+            if (_slowHashParameters.Salt is null)
+            {
+               throw new CorruptedSourceException("The header of the vault has no salt.");
+            }
 
             CryptographyCenter.EnsureSufficientSlowHashParameters(_slowHashParameters);
 
@@ -489,6 +492,12 @@ namespace Upsilon.Apps.Passkey.Core.Models
                parentName: null,
                eventType: ActivityEventType.DatabaseOpened,
                needsReview: false);
+         }
+         catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+         {
+            // The key that encrypts the entry comes from the file.
+            database.Close(logCloseEvent: false, loginTimeoutReached: false);
+            throw new CorruptedSourceException("The public key of the activity log cannot be used.", ex);
          }
          catch
          {

@@ -145,7 +145,7 @@ Hosts wire the filter through `LeakFilterConfig` (`Enabled` / `AutoUpdateFrequen
 | `VaultFullException` (an `IOException`) | A write that would take the vault over its size limit: nothing is written. Keeping fewer months of activities (`ISettings.NumberOfMonthActivitiesToKeep`; `0`, the default, keeps them all), then `Save`, makes room. Activities still to review are always kept |
 | `ExternalVaultReplacedException` (an `IOException`) | `Save`, `FlushPendingChanges`, `Delete` or `Close` when another program has changed or replaced the vault file: theirs is left alone. Also a write to a file that is gone; `Delete` then has nothing left to do |
 | `WrongPasswordException` | Wrong onion (often swallowed by `Login`, which returns `null`) |
-| `CorruptedSourceException` | Payload is not a Passkey vault, or AEAD failed as corruption |
+| `CorruptedSourceException` | Payload is not a Passkey vault, its archive or an entry is damaged or missing, or AEAD failed as corruption |
 | `InsufficientKdfParametersException` | Header below the KDF floor |
 | `NullValueException` | `Save` / `Delete` / import without a logged-in user (and some deserialize paths) |
 | `FileNotFoundException` | `HibpBloomBuildMode.Update` when the `.pkbf` is missing (use Build / Rebuild) |

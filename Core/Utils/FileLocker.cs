@@ -1,6 +1,7 @@
 ﻿using System.IO.Compression;
 using System.Security;
 using System.Text;
+using System.Text.Json;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace Upsilon.Apps.Passkey.Core.Utils
@@ -132,11 +133,21 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          }
       }
 
+      /// <exception cref="CorruptedSourceException">The archive or the entry is damaged, or the entry is missing.</exception>
       internal T Open<T>(string fileEntry, string[] passkeys) where T : notnull
       {
          lock (_gate)
          {
-            return _readContent(fileEntry, passkeys).DeserializeTo<T>(_serializationCenter);
+            string content = _readContent(fileEntry, passkeys);
+
+            try
+            {
+               return content.DeserializeTo<T>(_serializationCenter);
+            }
+            catch (Exception ex) when (ex is JsonException or NullValueException)
+            {
+               throw new CorruptedSourceException($"Vault entry '{fileEntry}' could not be read.", ex);
+            }
          }
       }
 
@@ -299,6 +310,12 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          try
          {
             archive = new(_stream2, mode, leaveOpen: true, Encoding.UTF8);
+
+            // The list of the entries is only read here.
+            if (mode == ZipArchiveMode.Read)
+            {
+               _ = archive.Entries;
+            }
          }
          catch (InvalidDataException ex)
          {
@@ -445,10 +462,18 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          using ZipArchive archive = _openArchive(ZipArchiveMode.Read);
 
          ZipArchiveEntry zipEntry = archive.GetEntry(fileEntry)
-            ?? throw new FileNotFoundException($"The file entry '{fileEntry}' not found in the archive {FilePath}.", $"{FilePath}/{fileEntry}");
+            ?? throw new CorruptedSourceException($"Vault archive has no '{fileEntry}' entry.");
 
-         using Stream stream = zipEntry.Open();
-         string content = ResourceBudgets.ReadUtf8Bounded(stream, ResourceBudgets.MaxEntryStoredBytes);
+         string content;
+         try
+         {
+            using Stream stream = zipEntry.Open();
+            content = ResourceBudgets.ReadUtf8Bounded(stream, ResourceBudgets.MaxEntryStoredBytes);
+         }
+         catch (InvalidDataException ex)
+         {
+            throw new CorruptedSourceException($"Vault entry '{fileEntry}' is damaged.", ex);
+         }
 
          // Inverse of write: decrypt (when keyed) then decompress. Compression
          // runs on plaintext so GZip actually shrinks JSON; ciphertext would not.
@@ -527,7 +552,16 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          // atomically. In-place ZipArchiveMode.Update on a live FileStream can
          // leave trailing garbage when the archive shrinks, and a crash mid-
          // rewrite can leave a half-updated .pku with no intact predecessor.
-         byte[] updated = _buildArchive(payloads);
+         byte[] updated;
+         try
+         {
+            updated = _buildArchive(payloads);
+         }
+         catch (InvalidDataException ex)
+         {
+            throw new CorruptedSourceException("A vault entry is damaged and cannot be copied.", ex);
+         }
+
          long maxBytes = payloads.Any(static x => x.Key == DATABASE_ENTRY)
             ? ResourceBudgets.MaxSavedArchiveBytes
             : ResourceBudgets.MaxArchiveBytes;

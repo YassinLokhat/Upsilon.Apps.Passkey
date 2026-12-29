@@ -116,7 +116,7 @@ Core records failures as `ImportingDataFailed` / `ExportingDataFailed` activitie
 | Service name already in the vault | `ServiceAlreadyExists` | a service already exists |
 | Blank service name | `BlankService` | a service is blank |
 | Missing CSV header | `CSVHeadersDontMatch` | the CSV header does not match |
-| Broken JSON | `ImportFileDeserializationFailed` | import file deserialization failed |
+| Broken JSON, or a `null` in the settings or the services | `ImportFileDeserializationFailed` | import file deserialization failed |
 | Broken CSV cells | `IncorrectCSVFormat` | the CSV format is incorrect |
 | Settings would set `LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` to `0` | `SecurityTimeoutsDisabled` | imported settings would disable session security timeouts |
 | A numeric setting, or an account's `PasswordUpdateReminderDelay`, is negative or above its maximum | `ValueOutOfRange` | an imported value is out of range |
@@ -125,6 +125,8 @@ Core records failures as `ImportingDataFailed` / `ExportingDataFailed` activitie
 JSON import **refuses** settings that disable session exposure controls (`LogoutTimeout`, `CleaningClipboardTimeout`, or `ShowPasswordDelay` equal to `0`). Those values may still be set manually in the UI (with security alerts); crafted import files cannot apply them.
 
 Import also **refuses** a value out of its bounds (`ValueOutOfRange`): each numeric setting and `PasswordUpdateReminderDelay` accept `0` up to the `Max*` constant on `ISettings` / `IAccount` (`LogoutTimeout` 1 440 minutes, `CleaningClipboardTimeout` 3 600 seconds, `ShowPasswordDelay` 3 600 000 ms, `NumberOfOldPasswordToKeep` 1 000, `NumberOfMonthActivitiesToKeep` and `PasswordUpdateReminderDelay` 1 200 months).
+
+JSON import **refuses** a file with a `null` anywhere below its top level, so inside `Settings` or `Services` (`ImportFileDeserializationFailed`). An export never writes one: leave the property out, or use `""`. `Settings` or `Services` itself may be `null` or missing. Earlier versions imported some of these files, and the vault could not be shown any more. Such a vault opens again: at login, a `null` text reads as empty, a `null` old password is left out (the latest one takes the current password), and `null` alerts are the default ones. The next `Save` writes the repaired values.
 
 Import checks the whole file before changing the vault: whatever the error, no setting is applied and no service is imported.
 
