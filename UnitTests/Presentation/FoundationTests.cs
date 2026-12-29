@@ -196,5 +196,31 @@ namespace UnitTests.Presentation
 
          static void open() => throw new FileNotFoundException("secret file");
       }
+
+      [TestMethod]
+      /*
+       * The stack of a Java exception holds its message: only the calls are logged, none here.
+       * An error with several causes logs each of them.
+      */
+      public void Case08_TraceForLog_KeepsNoStackText_AndEveryCause()
+      {
+         AggregateException several = new(
+            "secret",
+            new TalkativeException(),
+            new FileNotFoundException("secret file", new TimeoutException("secret")));
+
+         string trace = ErrorText.TraceForLog(several);
+
+         _ = trace.Split(Environment.NewLine).Should().Equal(
+            "AggregateException (0x80131500)",
+            "TalkativeException (0x80131500)",
+            "FileNotFoundException (0x80070002)",
+            "TimeoutException (0x80131505)");
+      }
+
+      private sealed class TalkativeException : Exception
+      {
+         public override string? StackTrace => "secret";
+      }
    }
 }

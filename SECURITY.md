@@ -563,8 +563,8 @@ login:
   shown as its code: `invoice[U+202E]ukp.pku`. The name itself is what still opens the
   file. Letters that look alike are not told apart.
 - **Application log** (the daily files): an error is logged with its type and code,
-  plus the stack when nobody expected it, never with its message, which can hold a
-  path or a name.
+  plus the calls that led to it when nobody expected it, never with its message, which
+  can hold a path or a name.
 
 ### Android host (MAUI, in progress)
 

@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Diagnostics;
 using System.Text;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
@@ -37,21 +37,40 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       }
 
       /// <summary>
-      /// Log-safe description of an error nobody expected: <see cref="ForLog"/> and the stack, for
-      /// the exception and for its causes. Never a message.
+      /// Log-safe description of an error nobody expected: <see cref="ForLog"/> and the calls that
+      /// led to it, for the exception and for each of its causes. Never a message, so
+      /// <see cref="Exception.StackTrace"/> is not read: that of a Java exception holds one.
       /// </summary>
       public static string TraceForLog(Exception exception)
       {
          ArgumentNullException.ThrowIfNull(exception);
 
          StringBuilder trace = new();
-         for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+         _appendTrace(trace, exception);
+         return trace.ToString().TrimEnd();
+      }
+
+      private static void _appendTrace(StringBuilder trace, Exception exception)
+      {
+         _ = trace.AppendLine(ForLog(exception));
+         string calls = new StackTrace(exception, fNeedFileInfo: false).ToString().TrimEnd();
+         if (calls.Length != 0)
          {
-            _ = trace.Append(trace.Length == 0 ? string.Empty : Environment.NewLine)
-               .Append(CultureInfo.InvariantCulture, $"{ForLog(cause)}{Environment.NewLine}{cause.StackTrace}");
+            _ = trace.AppendLine(calls);
          }
 
-         return trace.ToString();
+         if (exception is AggregateException several)
+         {
+            // InnerException is only the first of them.
+            foreach (Exception cause in several.InnerExceptions)
+            {
+               _appendTrace(trace, cause);
+            }
+         }
+         else if (exception.InnerException is { } cause)
+         {
+            _appendTrace(trace, cause);
+         }
       }
    }
 }
