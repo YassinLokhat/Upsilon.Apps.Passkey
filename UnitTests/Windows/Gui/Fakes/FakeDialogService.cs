@@ -13,11 +13,14 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
       public List<string> Confirms { get; } = [];
 
       public Task<DialogResult> ConfirmAsync(string text, string title, DialogButtons buttons = DialogButtons.YesNo, DialogIcon icon = DialogIcon.Question, CancellationToken cancellationToken = default)
-         => Task.FromResult(DialogService.ToDialogResult(Confirm(text, title)));
+      {
+         Confirms.Add(text);
+         return Task.FromResult(DialogService.ToDialogResult(ConfirmResult));
+      }
 
       public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default)
       {
-         Info(text, title);
+         Infos.Add(text);
          return Task.CompletedTask;
       }
 
@@ -73,22 +76,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
       {
       }
 
-      public MessageBoxResult Confirm(string text, string title, MessageBoxButton button = MessageBoxButton.YesNo, MessageBoxImage image = MessageBoxImage.Question)
-      {
-         Confirms.Add(text);
-         return ConfirmResult;
-      }
-
-      public void Info(string text, string title) => Infos.Add(text);
-
       public void Warn(string text, string title) => Warnings.Add(text);
 
       public void Error(string text, string title) => Errors.Add(text);
-
-      public string? PickBrowseFolder(string title, string defaultPath) => BrowseFolderResult;
-
-      public string? PickOpenFile(string filter, string title) => OpenFileResult;
-
-      public string? PickSaveFile(string filter, string title, string? defaultFileName = null, string? initialDirectory = null) => SaveFileResult;
    }
 }
