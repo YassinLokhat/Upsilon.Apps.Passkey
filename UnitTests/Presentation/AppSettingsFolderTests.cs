@@ -155,7 +155,8 @@ namespace UnitTests.Presentation
          _ = viewModel.DefaultDatabaseDirectory.Should().Be(directory);
          _ = viewModel.DefaultFolderLabel.Should().Be(directory);
 
-         string parent = Directory.CreateTempSubdirectory("pku-").FullName;
+         // Windows can give the temporary folder by its short name: the full path has the long one.
+         string parent = Path.GetFullPath(Directory.CreateTempSubdirectory("pku-").FullName);
          try
          {
             directory = Directory.CreateDirectory(Path.Join(parent, "a\u202Ereihc")).FullName;
