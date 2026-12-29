@@ -20,7 +20,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       /// <summary>
       /// <paramref name="name"/> as it can be shown. Letters of every script stay, right-to-left
       /// ones too; an emoji made of several shows in parts. Two things are not told apart: letters
-      /// that look alike, and digits or signs that right-to-left letters moved.
+      /// that look alike, and what right-to-left letters move (the digits and signs next to them,
+      /// two names of a path).
       /// </summary>
       public static string Show(string name)
       {

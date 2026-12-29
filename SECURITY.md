@@ -474,7 +474,7 @@ login:
   until Escape resets it (later correct
   factors cannot recover it — not a UX defect). Closing the dialog cancels the
   action. So does the end of the session (auto-logout), even if the host leaves
-  the prompt on the screen: what is typed there afterwards matches nothing. User
+  the prompt on the screen: what is typed there afterwards confirms nothing. User
   settings act only on the vault they opened on, so an answer given after the
   session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
   (BSTR wiped) like login. Typed factors are not
@@ -564,7 +564,8 @@ login:
   (a shared folder, a file received). In a name or a path, what does not show, turns
   the text around or piles up accents is shown as its code: `invoice[U+202E]ukp.pku`.
   The name itself is what still opens the file. Letters that look alike are not told
-  apart, and right-to-left letters can still move the digits and signs next to them.
+  apart, and right-to-left letters can still move the digits and signs next to them, or
+  swap two names of a path.
 - **Application log** (the daily files): an error is logged with its type and code,
   plus the calls that led to it when nobody expected it, never with its message, which
   can hold a path or a name.

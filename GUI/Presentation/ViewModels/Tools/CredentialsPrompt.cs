@@ -31,7 +31,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          CancellationToken ended = session?.Token ?? CancellationToken.None;
          try
          {
-            // Not waited for once the vault closed, even if the host leaves the question up.
+            // Not waited for once the vault closed, even if the host leaves the question up. A host
+            // that blocks (a modal window) only returns once it closed it, and is refused then.
             _ = await dialogs.ShowAsync(new ConfirmCredentialsRequest(question), ended).WaitAsync(ended).ConfigureAwait(true);
             return question.Result && session is not { HasEnded: true };
          }
