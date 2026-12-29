@@ -39,7 +39,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
    /// </summary>
    internal sealed class CredentialsConfirmationViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable
    {
-      private readonly bool _isNew;
       private byte[]? _key;
       private byte[][]? _expected;
       private int _acceptedCount;
@@ -52,11 +51,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       public CredentialsConfirmationViewModel(IEnumerable<string> credentials, bool isNew)
       {
          ArgumentNullException.ThrowIfNull(credentials);
-         _isNew = isNew;
+         IsNew = isNew;
          _key = RandomNumberGenerator.GetBytes(32);
          _expected = [.. credentials.Select(x => _digest(_key, x))];
          Title = _title();
       }
+
+      /// <summary>Whether the credentials were just chosen, or are those of the open vault.</summary>
+      public bool IsNew { get; }
 
       public string Title
       {
@@ -210,7 +212,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
       }
 
       private string _title()
-         => _isNew ? Strings.Title_NewCredentialsConfirmation : Strings.Title_ActualCredentialsConfirmation;
+         => IsNew ? Strings.Title_NewCredentialsConfirmation : Strings.Title_ActualCredentialsConfirmation;
 
       private static CredentialEntryStep _step(bool completed)
          => completed ? CredentialEntryStep.Completed : CredentialEntryStep.Next;

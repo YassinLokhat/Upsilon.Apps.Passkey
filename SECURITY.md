@@ -465,16 +465,18 @@ login:
   cannot be created without the access that the prompt gives
   (`UserSettingsAccess`), good for one opening and for that vault only. A deletion
   names the vault that was confirmed: another one, opened meanwhile, is never
-  deleted. Export itself does **not** re-prompt for credentials (they are already
-  visible in that view) but shows an explicit **plaintext warning** before
-  writing JSON/CSV. Entry is progressive
+  deleted. Only what the user typed answers a prompt (`CredentialsPrompt`), never
+  the host that shows it. Export itself does **not** re-prompt for credentials
+  (they are already visible in that view) but shows an explicit **plaintext
+  warning** before writing JSON/CSV. Entry is progressive
   (username, then each passkey) **without rollback**, deliberately matching
   progressive login: a mistype **intentionally poisons** the in-dialog sequence
   until Escape resets it (later correct
   factors cannot recover it — not a UX defect). Closing the dialog cancels the
-  action, and the prompt closes when the session ends (auto-logout), which
-  cancels it too; User settings act only on the vault they opened on, so an
-  answer given after the session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
+  action. So does the end of the session (auto-logout), even if the host leaves
+  the prompt on the screen: what is typed there afterwards matches nothing. User
+  settings act only on the vault they opened on, so an answer given after the
+  session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
   (BSTR wiped) like login. Typed factors are not
   retained in the ViewModel. This is a
   **host-side intentionality / anti-mistype control**, not a cryptographic

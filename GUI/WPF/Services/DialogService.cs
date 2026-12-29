@@ -63,8 +63,8 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
 
       /// <summary>
       /// A token already cancelled gives <c>default</c> without showing anything.
-      /// A modal window does not observe a later cancellation: no caller passes
-      /// a token yet.
+      /// A modal window does not observe a later cancellation: the token ends with
+      /// the vault, whose window closes those it owns.
       /// </summary>
       public Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default)
       {
@@ -80,7 +80,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             GeneratePasswordRequest => PasswordGenerator.ShowGeneratePasswordDialog(),
             InsertIdentifierRequest r => InsertIdentifierView.InsertIdentifierDialog(r.Identifiers, r.Current),
             ShowQrCodeRequest r => _done(() => QrCodeView.ShowQrCode(r.Content, r.DelayMilliseconds)),
-            ConfirmCredentialsRequest r => CredentialsConfirmationView.ShowConfirmationDialog(r.Credentials, r.IsNew),
+            ConfirmCredentialsRequest r => CredentialsConfirmationView.ShowConfirmationDialog(r.ViewModel),
             ActivitiesRequest r => _done(() => ShowSingleton(
                () => new UserActivitiesView(r.NeedsReview),
                view => view.ViewModel.Apply(r))),

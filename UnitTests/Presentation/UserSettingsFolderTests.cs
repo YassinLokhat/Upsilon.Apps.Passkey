@@ -618,7 +618,7 @@ namespace UnitTests.Presentation
 
       private static async Task _createUserAsync(Action<UserSettingsViewModel>? opened = null)
       {
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(TEST_USERNAME, "first passkey");
          using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = TEST_USERNAME };
          vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
          opened?.Invoke(vm);
@@ -631,12 +631,12 @@ namespace UnitTests.Presentation
       private static async Task<FolderHost> _openAsync()
       {
          FolderHost host = ViewModelTestServices.InstallFolderHost();
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          string passkey = host.PutVaultOf(TEST_USERNAME);
          LoginViewModel login = new();
          await login.SubmitUsernameAsync(TEST_USERNAME);
          _ = (await login.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey })).Should().BeTrue();
+         _dialogs.KnowCredentials(NEW_USERNAME);
 
          return host;
       }

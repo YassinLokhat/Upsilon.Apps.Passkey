@@ -63,7 +63,7 @@ namespace UnitTests.Presentation.Fakes
       {
          IDialogService? dialogs = AppServices.Dialogs;
          FakeDialogService confirming = new();
-         confirming.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         confirming.KnowCredentials();
          AppServices.Dialogs = confirming;
          try
          {

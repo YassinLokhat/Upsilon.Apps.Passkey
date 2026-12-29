@@ -16,12 +16,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private readonly CredentialsConfirmationViewModel _viewModel;
       private readonly PasswordBoxSecretInput _passwordInput;
 
-      private CredentialsConfirmationView(IEnumerable<string> credentials, bool isNew)
+      private CredentialsConfirmationView(CredentialsConfirmationViewModel viewModel)
       {
          InitializeComponent();
          _passwordInput = new PasswordBoxSecretInput(_password_PB);
 
-         DataContext = _viewModel = new CredentialsConfirmationViewModel(credentials, isNew);
+         DataContext = _viewModel = viewModel;
          _viewModel.CloseRequested += (s, e) => DialogResult = true;
 
          _ = _username_TB.Focus();
@@ -44,19 +44,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       /// Shows the prompt as a modal owned by the active window, so it closes with
       /// that window (the vault window on auto-logout) and the answer is then false.
       /// </summary>
-      public static bool ShowConfirmationDialog(IEnumerable<string> credentials, bool isNew)
+      public static bool ShowConfirmationDialog(CredentialsConfirmationViewModel viewModel)
       {
-         CredentialsConfirmationView view = new(credentials, isNew);
-         try
-         {
-            _ = AppServices.Dialogs.ShowDialog(view);
-            return view._viewModel.Result;
-         }
-         finally
-         {
-            // Also when showing fails: the expected credentials never outlive the prompt.
-            view._viewModel.OnClosed();
-         }
+         _ = AppServices.Dialogs.ShowDialog(new CredentialsConfirmationView(viewModel));
+         return viewModel.Result;
       }
 
       private void _username_TB_KeyUp(object sender, System.Windows.Input.KeyEventArgs e)

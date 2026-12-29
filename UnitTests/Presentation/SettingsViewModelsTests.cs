@@ -125,7 +125,7 @@ namespace UnitTests.Presentation
          string configured = Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory());
          string hostDefault = Path.GetFullPath(Path.Join(UnitTestsHelper.ComputeTestDirectory(), "host-default"));
          FakeDialogService dialogs = new() { ConfirmAnswer = DialogResult.Yes };
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
          AppServices.Ui = new InlineUiDispatcher();
          AppServices.Clipboard = new FakeClipboardService();
          AppServices.PasswordFactory = UnitTestsHelper.FastPasswordFactory;
@@ -165,7 +165,7 @@ namespace UnitTests.Presentation
          UnitTestsHelper.ClearTestEnvironment();
          string configured = Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory());
          FakeDialogService dialogs = new() { ConfirmAnswer = DialogResult.Yes };
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
          if (closedDuringWarning)
          {
             dialogs.Warning = () => AppServices.Session.Database!.Close();
@@ -216,7 +216,7 @@ namespace UnitTests.Presentation
          AppServices.Log = log;
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
          dialogs.ConfirmAnswer = DialogResult.Yes;
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
 
          string username = UnitTestsHelper.GetUsername();
          using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username, LogoutTimeout = 7, CleaningClipboardTimeout = 12 })
@@ -274,7 +274,7 @@ namespace UnitTests.Presentation
          AppServices.Log = log;
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
          dialogs.ConfirmAnswer = DialogResult.Yes;
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
 
          string file = UnitTestsHelper.ComputeDatabaseFilePath();
          using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = UnitTestsHelper.GetUsername() };
@@ -320,7 +320,7 @@ namespace UnitTests.Presentation
          AppServices.Serialization = serialization;
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
          dialogs.ConfirmAnswer = DialogResult.Yes;
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
 
          string username = UnitTestsHelper.GetUsername();
          using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username })
@@ -364,7 +364,7 @@ namespace UnitTests.Presentation
          AppServices.Theme = theme;
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
          dialogs.ConfirmAnswer = DialogResult.Yes;
-         dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         dialogs.KnowCredentials(UnitTestsHelper.GetUsername(), "first passkey");
          IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(), otherUser);
 
          using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = UnitTestsHelper.GetUsername() };

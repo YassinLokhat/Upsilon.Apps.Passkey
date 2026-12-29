@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
@@ -15,8 +16,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
       public override string ToString() => nameof(ShowQrCodeRequest);
    }
 
-   /// <summary>Progressive credential re-entry; <c>true</c> once every factor matched in order.</summary>
-   internal sealed record ConfirmCredentialsRequest(IReadOnlyList<string> Credentials, bool IsNew) : IViewRequest<bool>
+   /// <summary>
+   /// Shows <paramref name="ViewModel"/>, where credentials are typed again. The answer of the host
+   /// is not read: <see cref="CredentialsPrompt"/> only trusts what was typed there.
+   /// </summary>
+   internal sealed record ConfirmCredentialsRequest(CredentialsConfirmationViewModel ViewModel) : IViewRequest<bool>
    {
       public override string ToString() => nameof(ConfirmCredentialsRequest);
    }

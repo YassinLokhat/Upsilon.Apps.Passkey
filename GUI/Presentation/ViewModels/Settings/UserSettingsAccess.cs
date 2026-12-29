@@ -1,5 +1,5 @@
-using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
@@ -8,7 +8,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
    /// The right to open the user settings once. Only <see cref="RequestAsync"/> gives it, after
    /// the credentials of the open vault were typed again, and
    /// <see cref="UserSettingsViewModel"/> cannot be created without it: no host can skip the
-   /// question. It is worth nothing on another vault.
+   /// question, nor answer it (<see cref="CredentialsPrompt"/>). It is worth nothing on another
+   /// vault.
    /// </summary>
    internal sealed class UserSettingsAccess
    {
@@ -51,24 +52,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       /// </summary>
       /// <returns><see langword="true"/> when they match and that same vault is still open.</returns>
       public async Task<bool> ConfirmAsync()
-      {
-         if (Database?.User is not { } user)
-         {
-            return false;
-         }
-
-         IDialogService dialogs = AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
-         string[] credentials = [user.Username, .. user.Passkeys];
-         try
-         {
-            return await dialogs.ShowAsync(new ConfirmCredentialsRequest(credentials, IsNew: false)).ConfigureAwait(true)
-               && _isStillOpen();
-         }
-         finally
-         {
-            Array.Clear(credentials);
-         }
-      }
+         => Database?.User is { } user
+            && await CredentialsPrompt.ConfirmAsync(Database, [user.Username, .. user.Passkeys], isNew: false).ConfigureAwait(true)
+            && _isStillOpen();
 
       // Read once the question is answered: the vault can close meanwhile, and another one open.
       private bool _isStillOpen()

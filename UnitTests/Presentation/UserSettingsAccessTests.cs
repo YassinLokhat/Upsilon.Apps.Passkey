@@ -3,6 +3,7 @@ using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
@@ -22,6 +23,10 @@ namespace UnitTests.Presentation
       private IDatabase? _database;
 
       private static FakeDialogService _dialogs => ViewModelTestServices.Dialogs;
+
+      /// <summary>The only question asked.</summary>
+      private static CredentialsConfirmationViewModel _question
+         => _dialogs.ShownRequests.Should().ContainSingle().Which.Should().BeOfType<ConfirmCredentialsRequest>().Which.ViewModel;
 
       [TestInitialize]
       public void Initialize()
@@ -62,37 +67,38 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * With a vault open, its username and every passkey are asked again, then wiped from the
-       * request: the access is for that vault.
+       * With a vault open, its username and its passkeys are asked again: the access is for
+       * that vault.
        */
-      public async Task Case02_OpenVault_AsksItsCredentials_ThenWipesThem()
+      public async Task Case02_OpenVault_AsksItsCredentials()
       {
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         _dialogs.Showing = request =>
-         {
-            ConfirmCredentialsRequest confirm = (ConfirmCredentialsRequest)request;
-            _ = confirm.IsNew.Should().BeFalse();
-            _ = confirm.Credentials.Should().Equal([TEST_USERNAME, .. _database!.User!.Passkeys]).And.HaveCount(3);
-         };
+         _dialogs.KnowCredentials();
 
          UserSettingsAccess? access = await UserSettingsAccess.RequestAsync();
 
          _ = access.Should().NotBeNull();
          _ = access!.Database.Should().BeSameAs(_database);
-         _ = _dialogs.ShownRequests.Should().ContainSingle().Which.Should().BeOfType<ConfirmCredentialsRequest>()
-            .Which.Credentials.Should().OnlyContain(static c => c == null, "the stored credentials are wiped once answered");
+         _ = _question.IsNew.Should().BeFalse();
       }
 
       [TestMethod]
+      [DataRow(0)]
+      [DataRow(1)]
+      [DataRow(2)]
       /*
-       * Wrong credentials never complete the prompt: the user gives up, and gets no access.
+       * The user gives up before the last passkey, whatever they typed: no access. The question
+       * keeps nothing of the credentials: the right ones, typed afterwards, match nothing.
        */
-      public async Task Case03_GivenUp_GivesNothing()
+      public async Task Case03_GivenUp_GivesNothing(int typedCount)
       {
+         string[] credentials = [TEST_USERNAME, .. _database!.User!.Passkeys];
+         _ = credentials.Should().HaveCount(3);
+         _dialogs.Showing = request => _type(((ConfirmCredentialsRequest)request).ViewModel, credentials[..typedCount]);
+
          _ = (await UserSettingsAccess.RequestAsync()).Should().BeNull();
-         _ = _dialogs.ShownRequests.Should().ContainSingle()
-            .Which.Should().BeOfType<ConfirmCredentialsRequest>()
-            .Which.Credentials.Should().OnlyContain(static c => c == null);
+
+         _type(_question, credentials);
+         _ = _question.Result.Should().BeFalse();
       }
 
       [TestMethod]
@@ -104,7 +110,7 @@ namespace UnitTests.Presentation
        */
       public async Task Case04_VaultClosedOrMovedMeanwhile_GivesNothing(bool vaultStaysOpen)
       {
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials();
          _dialogs.Showing = _ =>
          {
             if (vaultStaysOpen)
@@ -118,7 +124,7 @@ namespace UnitTests.Presentation
          };
 
          _ = (await UserSettingsAccess.RequestAsync()).Should().BeNull();
-         _ = _dialogs.ShownRequests.Should().ContainSingle();
+         _ = _question.Result.Should().BeTrue();
       }
 
       [TestMethod]
@@ -128,7 +134,7 @@ namespace UnitTests.Presentation
        */
       public async Task Case05_VaultClosedBeforeTheSessionEnds_GivesNothing()
       {
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials();
          _database!.Close();
 
          _ = (await UserSettingsAccess.RequestAsync()).Should().BeNull();
@@ -160,7 +166,7 @@ namespace UnitTests.Presentation
       public async Task Case07_Confirm_OnceAnotherVaultIsOpen_IsRefused()
       {
          UserSettingsAccess access = ViewModelTestServices.GetSettingsAccess();
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials();
          _ = (await access.ConfirmAsync()).Should().BeTrue();
 
          IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), OTHER_USERNAME);
@@ -172,6 +178,46 @@ namespace UnitTests.Presentation
          _database!.Close();
          _ = (await access.ConfirmAsync()).Should().BeFalse();
          _ = _dialogs.ShownRequests.Should().HaveCount(2, "nothing is asked about a closed vault");
+      }
+
+      [TestMethod]
+      /*
+       * A host that has no view for the question, or that answers it by itself, gives no access:
+       * only what the user typed counts.
+       */
+      public async Task Case08_HostAnsweringByItself_GivesNothing()
+      {
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+
+         _ = (await UserSettingsAccess.RequestAsync()).Should().BeNull();
+         _ = _question.Result.Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * The host leaves the question up once the vault closed: nobody waits for it, and the
+       * right credentials, typed too late, match nothing.
+       */
+      public async Task Case09_QuestionLeftUp_IsGivenUpWithTheVault()
+      {
+         string[] credentials = [TEST_USERNAME, .. _database!.User!.Passkeys];
+         _dialogs.LeavesViewsOpen = true;
+         Task<UserSettingsAccess?> asking = UserSettingsAccess.RequestAsync();
+         _ = asking.IsCompleted.Should().BeFalse();
+
+         _database.Close();
+
+         _ = (await asking.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeNull();
+         _type(_question, credentials);
+         _ = _question.Result.Should().BeFalse();
+      }
+
+      private static void _type(CredentialsConfirmationViewModel question, IEnumerable<string> credentials)
+      {
+         foreach (string credential in credentials)
+         {
+            _ = question.ValidateCredentials(credential);
+         }
       }
    }
 }

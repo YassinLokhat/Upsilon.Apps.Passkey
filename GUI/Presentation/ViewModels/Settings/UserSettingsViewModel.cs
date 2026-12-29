@@ -7,6 +7,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Events;
@@ -888,7 +889,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             return;
          }
 
-         if (!await _dialogs.ShowAsync(new ConfirmCredentialsRequest([username, .. passkeys], IsNew: true)).ConfigureAwait(true))
+         if (!await CredentialsPrompt.ConfirmAsync(database: null, [username, .. passkeys], isNew: true).ConfigureAwait(true))
          {
             return;
          }
@@ -1104,7 +1105,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          // The prompts can outlive the session: once it ended, nothing changes.
          if (credentialsChanged
             && (!await _access.ConfirmAsync().ConfigureAwait(true)
-               || !await _dialogs.ShowAsync(new ConfirmCredentialsRequest([username, .. passkeys], IsNew: true)).ConfigureAwait(true)
+               || !await CredentialsPrompt.ConfirmAsync(database, [username, .. passkeys], isNew: true).ConfigureAwait(true)
                || !_canAct))
          {
             return;
