@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
+using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
@@ -435,6 +436,45 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          // The close reads that file too.
          _ = database.Invoking(x => x.Close()).Should().Throw<CorruptedSourceException>();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * The session times out while the user deletes the vault: the auto-logout comes
+       * once the file is gone, and closes the vault before the deletion does. It has
+       * no log to write any more: no write fails, and no file comes back.
+      */
+      public void Case12_SessionTimeoutDuringADeletion_WritesNothing()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         string file = UnitTestsHelper.ComputeDatabaseFilePath();
+         IDatabase database = _createDatabase(UnitTestsHelper.GetRandomStringArray());
+         Database core = (Database)database;
+         _ = database.User!.AddService("Pending");
+         List<LogoutEventArgs> told = [];
+         database.DatabaseClosed += (_, e) => told.Add(e);
+         FieldInfo closing = typeof(Database).GetField("_closed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+         // The deletion waits for a tick of the session timer once the file is gone.
+         Lock timerGate = (Lock)typeof(User)
+            .GetField("_timerGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(core.User)!;
+         Task delete;
+         Task autoLogout;
+         lock (timerGate)
+         {
+            delete = Task.Run(database.Delete);
+            _ = SpinWait.SpinUntil(() => !File.Exists(file), _timeout).Should().BeTrue();
+            autoLogout = Task.Run(() => core.Close(logCloseEvent: true, loginTimeoutReached: true));
+            _ = SpinWait.SpinUntil(() => (int)closing.GetValue(core)! == 1, _timeout).Should().BeTrue();
+         }
+
+         _ = Task.WaitAll([delete, autoLogout], _timeout).Should().BeTrue();
+         LogoutEventArgs end = told.Should().ContainSingle().Subject;
+         _ = end.LoginTimeoutReached.Should().BeTrue();
+         _ = end.Failure.Should().BeNull();
+         _ = Directory.GetFiles(UnitTestsHelper.ComputeDatabaseFileDirectory()).Should().BeEmpty();
          UnitTestsHelper.ClearTestEnvironment();
       }
 

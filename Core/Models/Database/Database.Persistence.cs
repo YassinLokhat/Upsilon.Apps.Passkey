@@ -24,6 +24,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       // login itself works on User, set as soon as the passkeys unlock the vault.
       private User? _loggedInUser;
       private bool _isTornDown;
+      private bool _isDeleted;
 
       // 1 while a login runs: another one is refused.
       private int _isLoggingIn;
@@ -214,7 +215,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
             _logOut_NoLock();
          }
 
-         if (logCloseEvent)
+         // An auto-logout can close the vault while it is being deleted: no file is left
+         // for its log.
+         if (logCloseEvent && !_isDeleted)
          {
             if (User is not null)
             {

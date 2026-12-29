@@ -5,6 +5,7 @@ using Upsilon.Apps.Passkey.Interfaces;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 {
@@ -748,6 +749,43 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          _ = blankFormat.Should().Throw<ArgumentException>();
 
          database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * An auto-logout closes the vault in the middle of an export: the export is
+       * refused as anything else on a closed vault, so that the host can tell why.
+      */
+      public void Case22_ExportToStream_VaultClosedMeanwhile_IsRefused()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+
+         HookSerializationCenter serializationCenter = new();
+         IDatabase database = Database.Create(UnitTestsHelper.CryptographyCenter,
+            serializationCenter,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            UnitTestsHelper.GetUsername(),
+            UnitTestsHelper.GetRandomStringArray());
+         _ = database.User!.AddService("Exported");
+         database.Save();
+
+         // The settings come before the services.
+         serializationCenter.Serializing = value =>
+         {
+            if (value is Settings)
+            {
+               Task.Run(database.Close).Wait();
+            }
+         };
+
+         using MemoryStream exported = new();
+         Action export = () => database.ExportToStream(exported, ".json");
+         _ = export.Should().Throw<ObjectDisposedException>();
+
          UnitTestsHelper.ClearTestEnvironment();
       }
 

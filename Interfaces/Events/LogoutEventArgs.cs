@@ -28,7 +28,8 @@ namespace Upsilon.Apps.Passkey.Interfaces.Events
       /// What made the last write fail: the vault is closed, but its unsaved changes or the
       /// last entries of its activity log may not be in the file. <see langword="null"/> when
       /// everything was written. <see cref="IDatabase.Close"/> throws it too; after an
-      /// auto-logout, only this tells it.
+      /// auto-logout, only this tells it. Its message can hold the path of the vault: do not
+      /// show or log it as it is.
       /// </summary>
       public Exception? Failure { get; } = failure;
    }

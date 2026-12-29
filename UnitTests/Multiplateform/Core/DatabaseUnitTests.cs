@@ -1469,6 +1469,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          LogoutEventArgs? told = null;
          database.DatabaseClosed += (_, e) => told = e;
          _ = database.User!.AddService("Pending");
+
+         // Or the timer writes it later, and the file changes its date again.
+         database.FlushPendingChanges();
          DateTime ours = File.GetLastWriteTimeUtc(databaseFile);
          File.SetLastWriteTimeUtc(databaseFile, ours.AddMinutes(-5));
 
