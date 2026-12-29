@@ -116,8 +116,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          // them, or each session would leave one more copy that waits.
          WorkingCopy? waiting = _vaults.GetClosedCopies().FirstOrDefault(copy => FolderVaults.IsOf(copy, _folder, _fileName) && _isLongerLog(copy, content));
          _copy = _vaults.CheckOut(record, waiting?.ReadVault() ?? bytes);
-         _isPostponed = waiting is not null;
-         waiting?.TryDrop();
+         if (waiting is not null)
+         {
+            _isPostponed = true;
+            _untoldOther = FolderVaults.OtherLabelOf(waiting) ?? _untoldOther;
+            waiting.TryDrop();
+         }
+
          return result;
       }
 
@@ -242,9 +247,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       private bool _delete()
       {
          WorkingCopy copy = _checkedOut;
+         InvalidOperationException refusal = new("The working copy goes first: it may hold what the folder lacks.");
+
+         // Until it is known to be gone: the release then leaves it where it is.
+         _failure ??= refusal;
          if (copy.ReadVault() is not null)
          {
-            throw new InvalidOperationException("The working copy goes first: it may hold what the folder lacks.");
+            throw refusal;
          }
 
          ConflictLabel = null;

@@ -1263,6 +1263,80 @@ namespace UnitTests.Presentation
          _ = (await deletion).Should().Be(VaultDeleteResult.Deleted);
       }
 
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The source fails once Core did its part of the deletion. At a path, that part was the
+       * vault itself: only a leftover of an interrupted save stays. In a folder, it was the
+       * private copy: the vault is still there.
+       */
+      public async Task Case24_DeleteThatFailsAfterCore_TellsWhatStays(bool isWorkingCopy)
+      {
+         using SessionService session = new();
+         List<VaultWriteBackEventArgs> reports = [];
+         session.WriteBackCompleted += (_, e) => reports.Add(e);
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = isWorkingCopy,
+            OnDelete = static () => throw new IOException(_secretPath),
+         };
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+
+         _ = (await session.DeleteVaultAsync()).Should().Be(isWorkingCopy ? VaultDeleteResult.Failed : VaultDeleteResult.LeftoverKept);
+
+         VaultWriteBackEventArgs report = reports.Should().ContainSingle().Subject;
+         _ = report.Stage.Should().Be(VaultWriteBackStage.Deletion);
+         _ = report.Result.Should().Be(VaultWriteBackResult.Failed);
+         _ = report.Message.Should().Be(isWorkingCopy ? Strings.Msg_VaultDeleteFailed : Strings.Msg_VaultLeftoverKept);
+         _ = File.Exists(UnitTestsHelper.ComputeDatabaseFilePath()).Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * Whoever shows an open vault after its last write failed can still learn it, in the
+       * language of the moment: the folder that refused, or this device. A write that
+       * succeeds clears it, and so does the end of the session.
+       */
+      public async Task Case25_SourceProblem_IsThatOfTheLastWrite()
+      {
+         using SessionService session = new();
+         HookSerializationCenter serialization = new();
+         bool isOffline = true;
+         FakeVaultSource source = new(VaultWriteBackResult.Written)
+         {
+            IsWorkingCopy = true,
+            OnWrite = () => _ = isOffline ? throw new IOException(_secretPath) : false,
+         };
+         IDatabase database = _createDatabase(serialization);
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         _ = session.SourceProblem.Should().BeEmpty();
+
+         _ = await session.FlushToSourceAsync();
+         string told = Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess);
+         _ = session.SourceProblem.Should().Be(told);
+         _ = LocalizationService.Apply("fr");
+         _ = session.SourceProblem.Should().NotBe(told)
+            .And.Be(Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), Strings.Error_FileAccess));
+
+         isOffline = false;
+         _ = await session.FlushToSourceAsync();
+         _ = session.SourceProblem.Should().BeEmpty();
+
+         _ = database.User!.AddService("New");
+         serialization.Serializing = static _ => throw new IOException(_secretPath);
+         _ = (await session.FlushToSourceAsync()).Should().Be(VaultWriteBackResult.Failed);
+         _ = session.SourceProblem.Should().Be(Strings.Format(nameof(Strings.Login_LocalSaveFailed), Strings.Error_FileAccess));
+
+         serialization.Serializing = null;
+         session.EndSession();
+         _ = session.SourceProblem.Should().BeEmpty();
+         _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+      }
+
       /// <summary>A session that saved a new username: its vault gets another name once it ends.</summary>
       private static async Task<(string[] Passkeys, VaultRename Rename)> _saveForRenameAsync(FolderHost host)
       {

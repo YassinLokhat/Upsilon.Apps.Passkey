@@ -91,6 +91,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// <summary>Copies a vault picked elsewhere into the folder. The picked file is only read.</summary>
       /// <returns><c>false</c> when the folder already has a file of that name.</returns>
       /// <exception cref="CorruptedSourceException"><paramref name="vault"/> is not a complete vault.</exception>
+      /// <exception cref="ArgumentException">No vault can have this name (<see cref="FolderNames.IsUsable"/>).</exception>
       public Task<bool> AddAsync(string folder, string fileName, byte[] vault)
          => _runAsync(() => _add(folder, fileName, vault));
 
@@ -131,8 +132,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       /// Sends to another folder a vault that <see cref="GetUnsentAsync"/> left. The private
       /// copy is deleted once the new folder holds it.
       /// </summary>
-      /// <returns>What to tell the user; empty when there is nothing to say.</returns>
-      public Task<string> MoveUnsentAsync(string id, string folder)
+      public Task<MoveReport> MoveUnsentAsync(string id, string folder)
          => _runAsync(() => _moveUnsent(id, folder));
 
       /// <summary>
@@ -336,7 +336,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
          if (!FolderNames.IsUsable(fileName))
          {
-            throw new VaultFolderException(VaultFolderIssue.Failed);
+            throw new ArgumentException("No vault can have this name.", nameof(fileName));
          }
 
          IReadOnlyList<string> names = Folders.List(folder);
@@ -402,7 +402,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          {
             if (copy.Record is not null)
             {
-               return _sendAndTell(copy);
+               return _sendAndTell(copy).News;
             }
 
             // Its folder is unknown: the user picks one. Without a vault, nothing is lost.
@@ -426,7 +426,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          return string.Empty;
       }
 
-      private string _sendAndTell(WorkingCopy copy)
+      private (VaultWriteBackResult Result, string News) _sendAndTell(WorkingCopy copy)
       {
          (VaultWriteBackResult result, string? conflict, string? other) = SendClosed(copy);
          if (result == VaultWriteBackResult.WorkingCopyDamaged)
@@ -434,14 +434,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             copy.Drop();
          }
 
-         return WriteBackText.Join(WriteBackText.Describe(result, conflict), WriteBackText.DescribeOther(other));
+         return (result, WriteBackText.Join(WriteBackText.Describe(result, conflict), WriteBackText.DescribeOther(other)));
       }
 
-      private string _moveUnsent(string id, string folder)
+      private MoveReport _moveUnsent(string id, string folder)
       {
          if (GetClosedCopies().FirstOrDefault(copy => copy.Id == id) is not { VaultPath.Length: > 0 } copy)
          {
-            return string.Empty;
+            return new MoveReport(NewFolderName: null, string.Empty);
          }
 
          // The same folder is picked again when its access was lost: the record still tells what
@@ -450,20 +450,29 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
          bool isMoving = former?.Folder != folder;
          if (isMoving && copy.IsDamaged())
          {
-            return _giveUp(copy);
+            return new MoveReport(NewFolderName: null, _giveUp(copy));
          }
 
+         string? newName = null;
+         string other = string.Empty;
          if (isMoving)
          {
+            // The new record does not name it: it is in the first folder.
+            other = WriteBackText.DescribeOther(OtherLabelOf(copy), former?.FolderName);
+
             // Its last name, unless a conflict in the other folder gave it: that means nothing here.
             string localName = Path.GetFileName(copy.VaultPath);
             string fileName = former is not null && FolderNames.ConflictLabel(former.FileName) is null ? former.FileName : localName;
-            copy.Save(new VaultRecord(folder, Folders.GetDisplayName(folder), fileName, localName));
+            newName = Folders.GetDisplayName(folder);
+            copy.Save(new VaultRecord(folder, newName, fileName, localName));
          }
 
          try
          {
-            return _sendAndTell(copy);
+            (VaultWriteBackResult result, string news) = _sendAndTell(copy);
+            return newName is null || result == VaultWriteBackResult.WorkingCopyDamaged
+               ? new MoveReport(NewFolderName: null, WriteBackText.Join(news, other))
+               : new MoveReport(newName, WriteBackText.Join(Strings.Format(nameof(Strings.Login_VaultMoved), newName), news, other));
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
@@ -492,12 +501,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       // answer, the user just turned away from it, and a complete part is found without the copy.
       private string _giveUp(WorkingCopy copy)
       {
-         (_, string? conflict, string? other) = SendClosed(copy);
+         (_, string? conflict, _) = SendClosed(copy);
          copy.Drop();
          _ = _failures.Remove(copy.Id);
          return WriteBackText.Join(
             WriteBackText.Describe(VaultWriteBackResult.WorkingCopyDamaged, conflict),
-            WriteBackText.DescribeOther(other));
+            WriteBackText.DescribeOther(OtherLabelOf(copy), copy.Record?.FolderName));
       }
 
       // A copy whose only news is a longer activity log is tried again at the next start,
@@ -570,4 +579,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    /// <param name="Left">What is still not in its folder.</param>
    /// <param name="News">Localized messages about what was sent: a vault put back, a conflict copy.</param>
    internal sealed record UnsentReport(IReadOnlyList<UnsentVault> Left, IReadOnlyList<string> News);
+
+   /// <summary>What became of a vault that the user wanted in another folder.</summary>
+   /// <param name="NewFolderName">Name of the folder that has it now; <c>null</c> when it did not move.</param>
+   /// <param name="News">Localized message for the user; empty when there is nothing to say.</param>
+   internal sealed record MoveReport(string? NewFolderName, string News);
 }

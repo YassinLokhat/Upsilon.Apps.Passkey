@@ -1,6 +1,7 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
@@ -89,7 +90,7 @@ namespace UnitTests.Presentation
          host.Folders.Offline = true;
          _ = AppServices.Session.User!.AddService("Saved");
 
-         await vault.SaveAsync();
+         await _saveAsync(vault);
 
          _ = notice.Text.Should().Be(_unreachable);
          _ = notice.IsBehind.Should().BeTrue();
@@ -123,7 +124,7 @@ namespace UnitTests.Presentation
          host.Folders.Put(_fileName, TestVault.Build("theirs"));
          _ = AppServices.Session.User!.AddService("First");
 
-         await vault.SaveAsync();
+         await _saveAsync(vault);
 
          string conflict = Strings.Format(nameof(Strings.Login_WriteBackConflict), "(conflict 2026-12-23 12-00-00).pku");
          _ = notice.Text.Should().Be(conflict);
@@ -131,7 +132,7 @@ namespace UnitTests.Presentation
 
          host.Folders.Offline = true;
          _ = AppServices.Session.User.AddService("Second");
-         await vault.SaveAsync();
+         await _saveAsync(vault);
          _ = notice.Text.Should().Be($"{conflict} {_unreachable}");
 
          notice.DismissCommand.Execute(null);
@@ -221,17 +222,74 @@ namespace UnitTests.Presentation
          _ = onThePc.FolderNotice.Should().BeNull();
       }
 
+      [TestMethod]
+      /*
+       * The login recovers changes that were not saved, and saves them itself, but the folder
+       * does not take them. The view of the vault, which opens after that, tells it from the
+       * start, in the language of the vault, and can try again.
+      */
+      public async Task Case08_FailureDuringTheLogin_IsToldByTheVault()
+      {
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         string passkey = host.PutVaultOf(TEST_USERNAME);
+         using LoginViewModel login = new();
+         await _logInAsync(login, passkey);
+         login.User!.Settings.Language = "fr";
+         login.Database!.Save();
+         _ = login.User.AddService("Recovered");
+         login.Reset();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode);
+         string inEnglish = _unreachable;
+         dialogs.ConfirmAnswer = DialogResult.Yes;
+         dialogs.Confirming = () => host.Folders.Offline = true;
+
+         await _logInAsync(login, passkey);
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+
+         // As the shell does before it shows the vault.
+         AppServices.Session.ApplySessionLanguage();
+         using UserServicesViewModel vault = new("Test");
+
+         _ = login.User!.Services.Should().ContainSingle();
+         FolderNoticeViewModel notice = vault.FolderNotice!;
+         _ = notice.Text.Should().Be(_unreachable).And.NotBe(inEnglish);
+         _ = notice.IsBehind.Should().BeTrue();
+
+         host.Folders.Offline = false;
+         await notice.RetryCommand.ExecuteAsync(null);
+         _ = notice.HasText.Should().BeFalse();
+         _ = notice.IsBehind.Should().BeFalse();
+
+         login.Reset();
+      }
+
       /// <summary>A session open on the user's vault, whose opening is over in the folder too.</summary>
       private static async Task<FolderHost> _openAsync()
       {
          FolderHost host = ViewModelTestServices.InstallFolderHost();
          string passkey = host.PutVaultOf(TEST_USERNAME);
-         LoginViewModel login = new();
-         await login.SubmitUsernameAsync(TEST_USERNAME);
-         _ = (await login.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey })).Should().BeTrue();
+         await _logInAsync(new LoginViewModel(), passkey);
          _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
 
          return host;
+      }
+
+      private static async Task _logInAsync(LoginViewModel login, string passkey)
+      {
+         await login.SubmitUsernameAsync(TEST_USERNAME);
+         _ = (await login.SubmitPasskeyAsync(new FakeSecretInput { Value = passkey })).Should().BeTrue();
+      }
+
+      /// <summary>Saves, then waits for the folder for as long as it takes: this machine can be slow too.</summary>
+      private static async Task _saveAsync(UserServicesViewModel vault)
+      {
+         await vault.SaveAsync();
+         _ = (await AppServices.Session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
+         _ = SpinWait.SpinUntil(
+            () => !vault.FolderNotice!.Text.Contains(Strings.Folder_StillWriting, StringComparison.Ordinal),
+            _patience).Should().BeTrue();
       }
 
       /// <summary>A write to the folder that lasts until <paramref name="ends"/> is set.</summary>

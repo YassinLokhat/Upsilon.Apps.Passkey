@@ -32,6 +32,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          RetryCommand = new AsyncRelayCommand(_session.FlushToSourceAsync, () => IsBehind);
          DismissCommand = new RelayCommand(_dismiss, () => _news.Length != 0);
          _session.WriteBackCompleted += _session_WriteBackCompleted;
+
+         // A write of the login can have failed before anyone here listened.
+         _failure = _session.SourceProblem;
+         _refresh();
       }
 
       /// <summary>Localized; empty when there is nothing to say.</summary>

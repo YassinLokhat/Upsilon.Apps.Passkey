@@ -18,6 +18,7 @@ namespace UnitTests.Presentation
    public sealed class UnsentVaultsViewModelTests
    {
       private const string OTHER_FOLDER = "content://vaults/other";
+      private const string OTHER_NAME = "Other";
 
       private static readonly TimeSpan _patience = TimeSpan.FromSeconds(30);
 
@@ -99,6 +100,7 @@ namespace UnitTests.Presentation
          _ = viewModel.Items.Should().ContainSingle().Which.FolderName.Should().Be(InMemoryVaultFolders.FolderName);
          _ = host.State.PrivateEdits.Should().Equal("unsent");
          _ = viewModel.IsBusy.Should().BeFalse();
+         _ = _dialogs.ConfirmCount.Should().Be(0, "no vault went there");
 
          host.Folders.Offline = false;
          await viewModel.RetryCommand.ExecuteAsync(null);
@@ -110,26 +112,37 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
       /*
-       * The folder will not come back: its vault goes to another one, and nothing is
-       * left on the device.
+       * The folder will not come back: its vault goes to another one, which is told, and
+       * nothing is left on the device. A username is still looked up in the first folder,
+       * which may have an older version of the vault: the user is asked whether to use the
+       * other one from now on.
       */
-      public async Task Case04_Move_SendsTheVaultToAnotherFolder()
+      public async Task Case04_Move_SendsTheVaultToAnotherFolder(bool isForAll)
       {
          using FolderHost host = await _hostWithUnsentAsync();
+         AppSettings settings = _useSettings(InMemoryVaultFolders.Folder);
          using UnsentVaultsViewModel viewModel = await _listAsync(host);
+         int changes = 0;
+         viewModel.VaultFolderChanged += (_, _) => changes++;
          host.Folders.Grant(OTHER_FOLDER);
          host.Folders.Withdraw(InMemoryVaultFolders.Folder);
          _dialogs.BrowseFolderAnswer = OTHER_FOLDER;
+         _dialogs.ConfirmAnswer = isForAll ? DialogResult.Yes : DialogResult.No;
 
          await viewModel.MoveCommand.ExecuteAsync(viewModel.Items.Single());
 
          _ = viewModel.HasItems.Should().BeFalse();
          _ = viewModel.HasProblem.Should().BeFalse();
-         _ = viewModel.HasNews.Should().BeFalse();
+         _ = viewModel.News.Should().Be(_moved);
          _ = host.Folders.NamesIn(OTHER_FOLDER).Should().Equal(FolderHost.Vault);
          _ = TestVault.EditsOf(host.Folders.Peek(FolderHost.Vault, OTHER_FOLDER)).Should().Be("unsent");
          _ = host.PrivateCopies.Should().BeEmpty();
+         _ = _dialogs.ConfirmCount.Should().Be(1);
+         _ = settings.DefaultDatabaseDirectory.Should().Be(isForAll ? OTHER_FOLDER : InMemoryVaultFolders.Folder);
+         _ = changes.Should().Be(isForAll ? 1 : 0);
       }
 
       [TestMethod]
@@ -180,6 +193,7 @@ namespace UnitTests.Presentation
          _ = viewModel.HasItems.Should().BeFalse();
          _ = viewModel.HasProblem.Should().BeFalse();
          _ = viewModel.News.Should().Be(Strings.Login_WorkingCopyDamaged);
+         _ = _dialogs.ConfirmCount.Should().Be(0, "nothing went to the other folder");
          _ = host.PrivateCopies.Should().BeEmpty();
          _ = host.Folders.NamesIn(OTHER_FOLDER).Should().BeEmpty();
          _ = host.EditsIn().Should().Be("old");
@@ -216,13 +230,15 @@ namespace UnitTests.Presentation
       /*
        * The settings were lost, and the usual folder with them: the folder chosen for
        * the unsent vault becomes the usual one, where its username is looked up next.
+       * Whoever shows that folder is told, and there is nothing to ask.
       */
       public async Task Case08_FirstFolderChosenByAMove_BecomesTheUsualOne()
       {
          using FolderHost host = await _hostWithUnsentAsync(folder: null);
-         AppSettings settings = new();
-         AppServices.Settings = new InMemorySettingsStore(settings);
+         AppSettings settings = _useSettings(string.Empty);
          using UnsentVaultsViewModel viewModel = await _listAsync(host);
+         int changes = 0;
+         viewModel.VaultFolderChanged += (_, _) => changes++;
          host.Folders.Grant(OTHER_FOLDER);
          _dialogs.BrowseFolderAnswer = OTHER_FOLDER;
 
@@ -230,6 +246,89 @@ namespace UnitTests.Presentation
 
          _ = settings.DefaultDatabaseDirectory.Should().Be(OTHER_FOLDER);
          _ = viewModel.HasItems.Should().BeFalse();
+         _ = viewModel.News.Should().Be(_moved);
+         _ = changes.Should().Be(1);
+         _ = _dialogs.ConfirmCount.Should().Be(0);
+      }
+
+      [TestMethod]
+      /*
+       * The vault waited for another folder than the usual one, and goes to the usual one:
+       * its username is looked up there already, so nothing is asked.
+      */
+      public async Task Case09_MoveToTheUsualFolder_AsksNothing()
+      {
+         using FolderHost host = await _hostWithUnsentAsync();
+         host.Folders.Grant(OTHER_FOLDER);
+         AppSettings settings = _useSettings(OTHER_FOLDER);
+         using UnsentVaultsViewModel viewModel = await _listAsync(host);
+         _dialogs.BrowseFolderAnswer = OTHER_FOLDER;
+
+         await viewModel.MoveCommand.ExecuteAsync(viewModel.Items.Single());
+
+         _ = viewModel.HasItems.Should().BeFalse();
+         _ = viewModel.News.Should().Be(_moved);
+         _ = _dialogs.ConfirmCount.Should().Be(0);
+         _ = settings.DefaultDatabaseDirectory.Should().Be(OTHER_FOLDER);
+      }
+
+      [TestMethod]
+      [DataRow(false)]
+      [DataRow(true)]
+      /*
+       * The new usual folder, the first one or not, cannot be written in the settings: the
+       * vault is there all the same, and the user learns that they will have to choose the
+       * folder again next time.
+      */
+      public async Task Case10_NewUsualFolderThatCannotBeNoted_IsTold(bool isFirst)
+      {
+         using FolderHost host = await _hostWithUnsentAsync(folder: null);
+         AppSettings settings = new() { DefaultDatabaseDirectory = isFirst ? string.Empty : InMemoryVaultFolders.Folder };
+         AppServices.Settings = new InMemorySettingsStore(settings) { Saving = static () => throw new UnauthorizedAccessException() };
+         using UnsentVaultsViewModel viewModel = await _listAsync(host);
+         host.Folders.Grant(OTHER_FOLDER);
+         _dialogs.BrowseFolderAnswer = OTHER_FOLDER;
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+
+         await viewModel.MoveCommand.ExecuteAsync(viewModel.Items.Single());
+
+         _ = viewModel.Problem.Should().Be(Strings.Format(nameof(Strings.Msg_FolderNotKept), Strings.Error_AccessDenied));
+         _ = viewModel.News.Should().Be(_moved);
+         _ = host.Folders.NamesIn(OTHER_FOLDER).Should().Equal(FolderHost.Vault);
+         _ = settings.DefaultDatabaseDirectory.Should().Be(OTHER_FOLDER, "it is used until the app stops");
+      }
+
+      [TestMethod]
+      /*
+       * The login goes away while the other folder receives the vault: the vault still gets
+       * there, and nobody is asked anything any more.
+      */
+      public async Task Case11_LoginGoneDuringTheMove_AsksNothing()
+      {
+         using FolderHost host = await _hostWithUnsentAsync();
+         AppSettings settings = _useSettings(InMemoryVaultFolders.Folder);
+         using UnsentVaultsViewModel viewModel = await _listAsync(host);
+         host.Folders.Grant(OTHER_FOLDER);
+         _dialogs.BrowseFolderAnswer = OTHER_FOLDER;
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         host.Folders.Once("Create vault (new ", viewModel.Dispose);
+
+         await viewModel.MoveCommand.ExecuteAsync(viewModel.Items.Single());
+
+         _ = host.Folders.NamesIn(OTHER_FOLDER).Should().Equal(FolderHost.Vault);
+         _ = _dialogs.ConfirmCount.Should().Be(0);
+         _ = settings.DefaultDatabaseDirectory.Should().Be(InMemoryVaultFolders.Folder);
+      }
+
+      /// <summary>What tells that the vault went to the other folder.</summary>
+      private static string _moved => Strings.Format(nameof(Strings.Login_VaultMoved), OTHER_NAME);
+
+      private static AppSettings _useSettings(string folder)
+      {
+         AppSettings settings = new() { DefaultDatabaseDirectory = folder };
+         AppServices.Settings = new InMemorySettingsStore(settings);
+
+         return settings;
       }
 
       private static async Task<FolderHost> _hostWithUnsentAsync(string? folder = InMemoryVaultFolders.Folder)

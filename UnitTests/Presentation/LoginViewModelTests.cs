@@ -1,6 +1,8 @@
 using FluentAssertions;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
@@ -10,6 +12,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
 {
@@ -1200,6 +1203,108 @@ namespace UnitTests.Presentation
          lifecycle.Background();
 
          _ = viewModel.StatusMessage.Should().Be(told);
+      }
+
+      [TestMethod]
+      /*
+       * A damaged vault can fail in more ways than the one Core names, and one can be too
+       * big for the memory of a phone. The login says that it cannot open it, instead of
+       * staying on "Opening" or ending the app, and the vault is released.
+       */
+      [DataRow(typeof(InvalidDataException), false)]
+      [DataRow(typeof(JsonException), false)]
+      [DataRow(typeof(OutOfMemoryException), false)]
+      [DataRow(typeof(InvalidDataException), true)]
+      [DataRow(typeof(JsonException), true)]
+      [DataRow(typeof(OutOfMemoryException), true)]
+      public async Task Case34_VaultThatCannotBeRead_IsTold(Type failure, bool isAtLogin)
+      {
+         string testName = $"{nameof(Case34_VaultThatCannotBeRead_IsTold)}_{failure.Name}_{isAtLogin}";
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         void fail() => throw (Exception)Activator.CreateInstance(failure)!;
+         HookSerializationCenter serialization = new();
+         AppServices.Serialization = serialization;
+         if (isAtLogin)
+         {
+            serialization.Deserializing = type =>
+            {
+               if (type == typeof(User))
+               {
+                  fail();
+               }
+            };
+         }
+         else
+         {
+            AppServices.VaultSources = new InterruptingVaultSourceFactory(fail);
+         }
+
+         using LoginViewModel viewModel = new();
+         List<string> errors = [];
+         viewModel.ErrorReported += (_, e) => errors.Add(e.Message);
+
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = viewModel.DatabaseOpened.Should().Be(isAtLogin);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeFalse();
+
+         string told = Strings.Format(
+            isAtLogin ? nameof(Strings.Login_LoginFailed) : nameof(Strings.Login_OpenFailed),
+            failure == typeof(OutOfMemoryException) ? Strings.Error_Unexpected : Strings.Error_InvalidVault);
+         _ = viewModel.StatusMessage.Should().Be(told);
+         _ = errors.Should().Equal(told);
+         _ = viewModel.IsBusy.Should().BeFalse();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+
+         serialization.Deserializing = null;
+         AppServices.VaultSources = new PathVaultSourceFactory();
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
+
+         viewModel.Reset();
+         UnitTestsHelper.ClearTestEnvironment(testName);
+      }
+
+      [TestMethod]
+      /*
+       * Core closes the vault from its timer, and the clipboard fails as the session ends:
+       * the login is ready for the next vault all the same, and its host hears that the
+       * session ended. The failure still comes out.
+       */
+      public async Task Case35_ClipboardFailsAtAnAutoLogout_TheLoginIsStillReset()
+      {
+         string testName = nameof(Case35_ClipboardFailsAtAnAutoLogout_TheLoginIsStillReset);
+         UnitTestsHelper.ClearTestEnvironment(testName);
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray(1);
+         UnitTestsHelper.CreateTestDatabase(passkeys, testName).Close();
+         _ = _configureHost(UnitTestsHelper.ComputeDatabaseFileDirectory(testName));
+         FakeClipboardService clipboard = (FakeClipboardService)AppServices.Clipboard!;
+         QueuedUiDispatcher ui = new();
+         AppServices.Ui = ui;
+         using LoginViewModel viewModel = new();
+         int ends = 0;
+         viewModel.SessionEnded += (_, _) => ends++;
+         await viewModel.SubmitUsernameAsync(testName);
+         _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeTrue();
+         ui.RunPending();
+         Database database = (Database)viewModel.Database!;
+         clipboard.Clearing = static () => throw new InvalidOperationException("clipboard");
+
+         await Task.Run(() => database.Close(logCloseEvent: true, loginTimeoutReached: true));
+         _ = viewModel.IsLoggedIn.Should().BeTrue("the UI thread was busy");
+         Action goOn = ui.RunPending;
+
+         _ = goOn.Should().Throw<InvalidOperationException>().WithMessage("clipboard");
+         _ = viewModel.IsLoggedIn.Should().BeFalse();
+         _ = viewModel.DatabaseOpened.Should().BeFalse();
+         _ = AppServices.Session.Database.Should().BeNull();
+         _ = ends.Should().Be(1);
+
+         clipboard.Clearing = null;
+         ui.RunPending();
+         UnitTestsHelper.ClearTestEnvironment(testName);
       }
 
       /// <summary>A host that keeps its vaults in a folder of the user, which holds one.</summary>

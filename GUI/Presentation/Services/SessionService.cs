@@ -44,6 +44,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public event EventHandler<VaultWriteBackEventArgs>? WriteBackCompleted;
 
+      public string SourceProblem
+      {
+         get
+         {
+            Func<string>? problem;
+            lock (_gate)
+            {
+               problem = _database is not null && _tracked.TryGetValue(_database, out TrackedVault? tracked)
+                  ? tracked.Problem
+                  : null;
+            }
+
+            return problem?.Invoke() ?? string.Empty;
+         }
+      }
+
       public void TrackVaultSource(IDatabase database, IVaultSource source)
       {
          ArgumentNullException.ThrowIfNull(database);
@@ -435,8 +451,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          VaultWriteBackResult result = VaultWriteBackResult.Failed;
-         Exception? failure = null;
-         string? message = null;
+         Exception? localFailure = null;
          try
          {
             // It writes to the disk, and waits for a write already running: never on the UI thread.
@@ -446,23 +461,43 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          {
             // Writing back the older file would claim the latest edits are saved.
             AppServices.Log.Warn($"Flushing pending changes failed: {ErrorText.ForLog(ex)}");
-            failure = ex;
-            message = Strings.Format(nameof(Strings.Login_LocalSaveFailed), SaveFailureText.DescribeReason(ex));
+            localFailure = ex;
          }
 
+         Exception? failure = localFailure;
          if (failure is null)
          {
             (result, failure) = await _tryWriteBackAsync(source).ConfigureAwait(false);
          }
 
+         string? conflict = source.ConflictLabel;
+         string describe() => localFailure is null
+            ? WriteBackText.Describe(result, conflict, failure)
+            : Strings.Format(nameof(Strings.Login_LocalSaveFailed), SaveFailureText.DescribeReason(localFailure));
+
          // Closed or deleted while it ran, which may be why it failed.
-         if (failure is not null && _getOpenSource(database) is null)
+         if (!_tryNoteProblem(database, failure is null ? null : describe) && failure is not null)
          {
             return null;
          }
 
-         _report(source, VaultWriteBackStage.Open, result, message ?? WriteBackText.Describe(result, source.ConflictLabel, failure));
+         _report(source, VaultWriteBackStage.Open, result, describe());
          return result;
+      }
+
+      /// <returns><c>false</c> when the vault is no longer open.</returns>
+      private bool _tryNoteProblem(IDatabase database, Func<string>? problem)
+      {
+         lock (_gate)
+         {
+            if (!_tracked.TryGetValue(database, out TrackedVault? tracked) || tracked.Deletion is not null)
+            {
+               return false;
+            }
+
+            tracked.Problem = problem;
+            return true;
+         }
       }
 
       private IVaultSource? _getOpenSource(IDatabase database)
@@ -536,6 +571,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          catch (Exception ex) when (_isSourceFailure(ex))
          {
             AppServices.Log.Error($"Vault delete failed: {ErrorText.ForLog(ex)}");
+
+            // At a path, Core's delete was that of the vault itself.
+            result = source.IsWorkingCopy ? VaultDeleteResult.Failed : VaultDeleteResult.LeftoverKept;
          }
          finally
          {
@@ -557,6 +595,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             Strings.Login_VaultDeleteRefused,
             Strings.Format(nameof(Strings.Login_OpenVersionKept), conflictLabel)),
          VaultDeleteResult.ChangedElsewhere => Strings.Login_VaultDeleteRefused,
+         VaultDeleteResult.LeftoverKept => Strings.Msg_VaultLeftoverKept,
          _ => Strings.Msg_VaultDeleteFailed,
       };
 
@@ -636,7 +675,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       /// <summary>
       /// An open vault and where it comes from. <see cref="_gate"/> guards what is asked of
-      /// it for the end of its session.
+      /// it for the end of its session, and how its last write ended.
       /// </summary>
       private sealed class TrackedVault(IVaultSource source)
       {
@@ -646,6 +685,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          public VaultDeletion? Deletion { get; set; }
 
          public VaultRename? Rename { get; set; }
+
+         /// <summary>
+         /// Describes why its last write failed; <c>null</c> once one succeeded. Not a text: the
+         /// language of the vault is applied after the login.
+         /// </summary>
+         public Func<string>? Problem { get; set; }
       }
 
       /// <summary>

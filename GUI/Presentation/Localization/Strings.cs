@@ -551,7 +551,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Login_WriteBackFailedWithReason => Get(nameof(Login_WriteBackFailedWithReason));
       public static string Login_WritingToFolder => Get(nameof(Login_WritingToFolder));
       public static string Login_OtherVersionKept => Get(nameof(Login_OtherVersionKept));
+      public static string Login_OtherVersionKeptIn => Get(nameof(Login_OtherVersionKeptIn));
       public static string Login_OpenVersionKept => Get(nameof(Login_OpenVersionKept));
+      public static string Login_VaultMoved => Get(nameof(Login_VaultMoved));
       public static string Login_WriteBackSourceDamaged => Get(nameof(Login_WriteBackSourceDamaged));
       public static string Login_WriteBackSourceMissing => Get(nameof(Login_WriteBackSourceMissing));
       public static string Login_WriteBackSourceChanged => Get(nameof(Login_WriteBackSourceChanged));
@@ -583,14 +585,17 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Msg_VaultRenameKept => Get(nameof(Msg_VaultRenameKept));
       public static string Msg_VaultRenameConflict => Get(nameof(Msg_VaultRenameConflict));
       public static string Msg_VaultDeleteFailed => Get(nameof(Msg_VaultDeleteFailed));
+      public static string Msg_VaultLeftoverKept => Get(nameof(Msg_VaultLeftoverKept));
       public static string Msg_SessionEndedBeforeDelete => Get(nameof(Msg_SessionEndedBeforeDelete));
       public static string Msg_VaultTargetExists => Get(nameof(Msg_VaultTargetExists));
       public static string Msg_FolderRefused => Get(nameof(Msg_FolderRefused));
       public static string Msg_FolderNotKept => Get(nameof(Msg_FolderNotKept));
+      public static string Msg_UseFolderFromNow => Get(nameof(Msg_UseFolderFromNow));
       public static string Msg_NoVaultInFolder => Get(nameof(Msg_NoVaultInFolder));
       public static string Msg_FolderNotListed => Get(nameof(Msg_FolderNotListed));
       public static string Msg_VaultAdded => Get(nameof(Msg_VaultAdded));
       public static string Msg_NotAVault => Get(nameof(Msg_NotAVault));
+      public static string Msg_NotAVaultName => Get(nameof(Msg_NotAVaultName));
       public static string Folder_StillWriting => Get(nameof(Folder_StillWriting));
       public static string Label_VaultFolder => Get(nameof(Label_VaultFolder));
       public static string Button_ChooseFolder => Get(nameof(Button_ChooseFolder));
@@ -600,6 +605,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string Msg_UserSaveFailed => Get(nameof(Msg_UserSaveFailed));
       public static string Msg_SaveFailed => Get(nameof(Msg_SaveFailed));
       public static string Msg_SessionEndedBeforeSave => Get(nameof(Msg_SessionEndedBeforeSave));
+      public static string Msg_SessionEndedBeforeExport => Get(nameof(Msg_SessionEndedBeforeExport));
       public static string Msg_AppSettingsSaveFailed => Get(nameof(Msg_AppSettingsSaveFailed));
       public static string Msg_VaultCreateFailed => Get(nameof(Msg_VaultCreateFailed));
       public static string Vault_AddService => Get(nameof(Vault_AddService));

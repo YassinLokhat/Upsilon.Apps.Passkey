@@ -211,7 +211,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       private async Task<string> _addAsync(string folder, string name, byte[]? vault)
       {
-         if (vault is null || !FolderNames.IsUsable(name))
+         if (vault is null)
          {
             return Strings.Msg_NotAVault;
          }
@@ -226,6 +226,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          catch (CorruptedSourceException)
          {
             return Strings.Msg_NotAVault;
+         }
+         catch (ArgumentException)
+         {
+            return Strings.Msg_NotAVaultName;
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {

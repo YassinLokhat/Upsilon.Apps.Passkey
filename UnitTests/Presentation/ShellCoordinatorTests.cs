@@ -734,8 +734,8 @@ namespace UnitTests.Presentation
                break;
             default:
                // On its timer's thread, Core has nobody else to give the failure to.
-               Action expire = () => database.Close(logCloseEvent: true, loginTimeoutReached: true);
-               _ = expire.Should().Throw<ExternalVaultReplacedException>();
+               Func<Task> expire = () => Task.Run(() => database.Close(logCloseEvent: true, loginTimeoutReached: true));
+               _ = await expire.Should().ThrowAsync<ExternalVaultReplacedException>();
                break;
          }
 

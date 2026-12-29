@@ -398,10 +398,12 @@ login:
   changes that is still open at login is cancelled, and the changes are kept. What is
   typed for a new vault, or shown by the generator, before any login is not cleared:
   no session ends there. A lock whose last write fails, or that cannot clear the
-  clipboard, still closes the session, and the login says so. Leaving also sends the
-  vault to the user's folder, and the next start sends what an interrupted run could
-  not. A copied secret whose delay has passed is cleared when the app gets the focus
-  back, in case the timer slept with the device.
+  clipboard, still closes the session, and the login says so. For the clipboard, it
+  waits for the app to have the focus, without which Android refuses any clear: the
+  app tries again then, and only tells a copy that is still there. Leaving also sends
+  the vault to the user's folder, and the next start sends what an interrupted run
+  could not. A copied secret whose delay has passed is cleared when the app gets the
+  focus back, in case the timer slept with the device.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are
@@ -582,13 +584,13 @@ its Android side is still to be written:
   deleted when the vault closes. It stays when the folder could not be written,
   until it can be, and when the app is stopped, until its next start. The login
   lists the vaults whose changes are not in their folder: the user can send them
-  again, or put them in another folder. A small record beside the copy names the
-  folder and the file. Uninstalling the app or clearing its data deletes the copy,
-  with the changes that had not reached the folder. When the storage of the device
-  damages it, the app tells the user that those changes are lost, deletes it, and
-  opens the vault of the folder. Only the damaged copy of a new vault that never
-  reached its folder goes without a word: nothing tells it from a creation that was
-  interrupted.
+  again, or put them in another folder, and use that one from then on. A small
+  record beside the copy names the folder and the file. Uninstalling the app or
+  clearing its data deletes the copy, with the changes that had not reached the
+  folder. When the storage of the device damages it, the app tells the user that
+  those changes are lost, deletes it, and opens the vault of the folder. Only the
+  damaged copy of a new vault that never reached its folder goes without a word:
+  nothing tells it from a creation that was interrupted.
 - **Never half a vault**: a save writes a new file, reads it back, then swaps the
   names. Wherever the app is stopped, each `.pku` it leaves in the folder is a
   complete vault, and the next start finishes or undoes what was in progress. With
@@ -599,9 +601,9 @@ its Android side is still to be written:
   read is left as it is, and this device's version goes next to it. The same goes
   for a folder that loses, during a session, what that session saved there. The user
   is told the name of the file that holds the version set aside, even when the app
-  was stopped right then. When the other version was made from this device's, it
-  stays alone, and the user is told as long as the session lasts (see "Known
-  Limitations").
+  was stopped right then, or when this device's version now goes to another folder.
+  When the other version was made from this device's, it stays alone, and the user
+  is told as long as the session lasts (see "Known Limitations").
 - **Forged files**: before Core opens a file of the folder, the app checks its list
   of entries, then their lengths and checksums, within Core's own size limits.
 
@@ -648,7 +650,8 @@ These are conscious trade-offs, documented for transparency:
   consumed by Import) are **unencrypted plaintext** by design, for
   interoperability with other tools — **not** a substitute for backing up the
   encrypted `.pku`. The WPF client warns before writing an export. When one fails,
-  it deletes the file written in part, or says that it could not. The `.csv` path
+  it deletes the file written in part, or says that it could not; stopped in the
+  middle of an export, it leaves that file there without a word. The `.csv` path
   uses JSON-encoded cells and covers services/accounts only; import accepts comma-
   or tab-delimited rows, while export writes tab-separated rows. `.json` also
   carries user settings. Users are responsible for protecting or deleting these

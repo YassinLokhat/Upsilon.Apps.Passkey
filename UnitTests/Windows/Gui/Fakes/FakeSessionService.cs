@@ -25,6 +25,8 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
          remove { }
       }
 
+      public string SourceProblem => string.Empty;
+
       public void TrackVaultSource(IDatabase database, IVaultSource source)
       {
       }

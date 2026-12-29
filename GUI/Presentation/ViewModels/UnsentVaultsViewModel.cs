@@ -1,5 +1,6 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.GUI.Presentation.Vaults;
 
@@ -38,6 +39,12 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       public AsyncRelayCommand MoveCommand { get; }
 
       public RelayCommand DismissNewsCommand { get; }
+
+      /// <summary>
+      /// The user's vaults are now looked up in another folder: the first one they ever picked,
+      /// or the one that just received a vault, when they agreed.
+      /// </summary>
+      public event EventHandler? VaultFolderChanged;
 
       public IReadOnlyList<UnsentVault> Items
       {
@@ -98,7 +105,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
       }
 
-      public void Dispose() => _disposed = true;
+      public void Dispose()
+      {
+         _disposed = true;
+         VaultFolderChanged = null;
+      }
 
       private async Task _retryAsync()
       {
@@ -124,25 +135,63 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          IsBusy = true;
          try
          {
+            bool isFirst = AppServices.DefaultVaultDirectory is null;
             PickedFolder picked = await VaultFolderPrompt.PickOrStartWithAsync(_vaults).ConfigureAwait(true);
             Problem = picked.Problem;
-            if (picked.Folder is { } folder)
+            if (picked.Folder is not { } folder)
             {
-               _tell([await _vaults.MoveUnsentAsync(vault.Id, folder).ConfigureAwait(true)]);
+               return;
             }
-         }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
-         {
-            AppServices.Log.Warn($"A vault could not be moved to another folder: {ErrorText.ForLog(ex)}");
-            Problem = Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), ErrorText.Describe(ex));
+
+            if (isFirst)
+            {
+               VaultFolderChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            if (await _sendToAsync(vault, folder).ConfigureAwait(true) is { } folderName
+               && folder != AppServices.DefaultVaultDirectory
+               && await _isForAllAsync(folderName).ConfigureAwait(true))
+            {
+               Problem = WriteBackText.Join(Problem, VaultFolderPrompt.Keep(folder));
+               VaultFolderChanged?.Invoke(this, EventArgs.Empty);
+            }
          }
          finally
          {
             IsBusy = false;
          }
+      }
+
+      /// <returns>Name of the folder that has the vault now; <c>null</c> when it did not move.</returns>
+      private async Task<string?> _sendToAsync(UnsentVault vault, string folder)
+      {
+         string? folderName = null;
+         try
+         {
+            MoveReport report = await _vaults.MoveUnsentAsync(vault.Id, folder).ConfigureAwait(true);
+            _tell([report.News]);
+            folderName = report.NewFolderName;
+         }
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
+         {
+            AppServices.Log.Warn($"A vault could not be moved to another folder: {ErrorText.ForLog(ex)}");
+            Problem = WriteBackText.Join(
+               Problem,
+               Strings.Format(nameof(Strings.Login_WriteBackFailedWithReason), ErrorText.Describe(ex)));
+         }
 
          _ = await RefreshAsync(send: false).ConfigureAwait(true);
+         return folderName;
       }
+
+      // A username is looked up in the usual folder only: it would open what that one still has
+      // of the vault, without the changes that were just moved.
+      private async Task<bool> _isForAllAsync(string folderName)
+         => !_disposed
+            && AppServices.Dialogs is { } dialogs
+            && await dialogs.ConfirmAsync(
+               Strings.Format(nameof(Strings.Msg_UseFolderFromNow), folderName),
+               Strings.Title_ConfirmationRequired).ConfigureAwait(true) == DialogResult.Yes;
 
       private void _tell(IEnumerable<string> news) => News = WriteBackText.Join([News, .. news]);
 

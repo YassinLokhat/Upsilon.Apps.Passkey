@@ -939,7 +939,7 @@ The desktop app lives in `GUI/WPF`. It is MVVM with a small service locator
 (`AppServices`) instead of a DI container, so ViewModels stay unit-testable.
 
 *   **Localization**: English + French, picked per vault in User settings; `System` follows the OS UI language when a satellite ships, otherwise English. With no vault open (login screen) the client uses `System`. Activity and enum labels are localized at display time (`ActivityViewModel`, `EnumDisplayHelper`). Open windows refresh live via `{loc:Loc}` plus the Window `ILanguageAware` contract (see [Wiki/WPF-Client.md](Wiki/WPF-Client.md#localization)).
-*   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). Success and failure dialogs are generic; the localized reason appears in the Activities grid.
+*   **Import / export UI**: User settings menu — Import (`.json` / `.csv`, comma- or tab-delimited) and Export → JSON / CSV (tab-separated). A failure dialog gives the localized reason, which the Activities grid keeps.
 *   **Vault files**: new users go under **App Settings → Default database directory**
     (`DefaultDatabaseDirectory`, default `<exe>/raw`, or `%LocalAppData%\Passkey\raw`
     when the program's folder is not writable) as `{GetHash(username)}.pku`,
@@ -1067,6 +1067,12 @@ After changes that touch login, clipboard, or keyboard shortcuts, verify on Wind
 16. In App settings, start the build of the offline leak database, then press
     **Cancel**: it stops. **Delete offline database** then removes what it left
     (`pwned-ntlm.pkbf.building`, as big as the whole filter).
+17. With a vault open, make its `.pku` read-only in Explorer, change an entry and
+    save: a message gives the reason. Clear the attribute and save again: it works.
+18. Copy the `.pku` of a vault, open the vault, change an entry and save. In
+    Explorer, rename its file and give its name to the copy. **Delete** the vault:
+    the client refuses, and the copy stays. Close the vault window: the login comes
+    back, and says that the last changes may not be saved.
 
 **CI**
 ------

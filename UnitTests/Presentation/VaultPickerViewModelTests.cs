@@ -127,6 +127,7 @@ namespace UnitTests.Presentation
       [DataRow("not a vault")]
       [DataRow("too long")]
       [DataRow("other extension")]
+      [DataRow("long name")]
       [DataRow("folder fails")]
       /*
        * A file that cannot join the folder is refused with the reason. The vault that
@@ -147,6 +148,7 @@ namespace UnitTests.Presentation
          {
             "name taken" => FolderHost.Vault,
             "other extension" => "picked.txt",
+            "long name" => $"{new string('x', 200)}.pku",
             _ => "picked.pku",
          };
          FakeDocument document = new(picked);
@@ -161,6 +163,7 @@ namespace UnitTests.Presentation
          {
             "name taken" => Strings.Format(nameof(Strings.Msg_VaultTargetExists), name),
             "folder fails" => Strings.Format(nameof(Strings.Msg_FolderRefused), Strings.Error_FolderUnreachable),
+            "other extension" or "long name" => Strings.Msg_NotAVaultName,
             _ => Strings.Msg_NotAVault,
          });
          _ = viewModel.Vaults.Should().Equal(FolderHost.Vault);

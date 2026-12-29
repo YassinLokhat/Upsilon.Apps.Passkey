@@ -151,7 +151,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             if (showLogin)
             {
                _navigator.ShowLogin();
-               _login.TellCloseFailure();
+               _login.TellCloseProblems();
             }
          }
 

@@ -32,6 +32,9 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Runs before each read.</summary>
       public Action? Reading { get; set; }
 
+      /// <summary>Runs before each write.</summary>
+      public Action? Writing { get; set; }
+
       /// <summary>The most bytes it takes: a longer write fails, once it wrote what fits.</summary>
       public int Room { get; set; } = int.MaxValue;
 
@@ -64,6 +67,7 @@ namespace UnitTests.Presentation.Fakes
 
       public override void Write(byte[] buffer, int offset, int count)
       {
+         Writing?.Invoke();
          int fits = (int)Math.Min(count, Room - _written.Length);
          _written.Write(buffer, offset, fits);
          if (fits < count)

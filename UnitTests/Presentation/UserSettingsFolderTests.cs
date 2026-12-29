@@ -181,9 +181,9 @@ namespace UnitTests.Presentation
       [DataRow(true)]
       [DataRow(false)]
       /*
-       * The session ends while the user picks the document of an export: nothing is
-       * written nor told, and the empty document they just created goes away. One that
-       * stays holds nothing to worry about.
+       * The session ends while the user picks the document of an export: they are told
+       * that there is none, nothing is written, and the empty document they just created
+       * goes away. One that stays holds nothing to worry about.
       */
       public async Task Case07_SessionEndedInThePicker_DiscardsTheEmptyFile(bool isDiscarded)
       {
@@ -204,7 +204,7 @@ namespace UnitTests.Presentation
          _ = discards.Should().Be(1);
          _ = document.IsClosed.Should().BeTrue();
          _ = document.Written.Should().BeEmpty();
-         _ = _dialogs.LastError.Should().BeNull();
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_SessionEndedBeforeExport);
          _ = _dialogs.Infos.Should().BeEmpty();
       }
 
@@ -522,6 +522,88 @@ namespace UnitTests.Presentation
          _ = _dialogs.Infos.Should().Equal(Strings.Format(nameof(Strings.Msg_UserUpdated), TEST_USERNAME));
          _ = whenTold.Should().NotBeNull().And.NotEqual(before);
          _ = AppServices.Session.User!.Settings.LogoutTimeout.Should().Be(9);
+
+         AppServices.Session.EndSession();
+      }
+
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * A long export to a slow device outlasts the session, which ends by itself: the user
+       * is told why there is no document, and what was written, in clear, is deleted. When
+       * it cannot be, they are told that too.
+      */
+      public async Task Case18_SessionEndedDuringTheExport_IsTold(bool isDiscarded)
+      {
+         using FolderHost host = await _openAsync();
+         int discards = 0;
+         FakeDocument document = new() { Writing = static () => AppServices.Session.Database?.Close() };
+
+         await _exportAsync(() => new ExchangeFile(document, ".json", "export.json", () =>
+         {
+            discards++;
+            return isDiscarded;
+         }));
+
+         _ = AppServices.Session.Database.Should().BeNull();
+         _ = document.Written.Should().NotBeEmpty();
+         _ = _dialogs.LastError.Should().Be(isDiscarded
+            ? Strings.Msg_SessionEndedBeforeExport
+            : $"{Strings.Msg_SessionEndedBeforeExport}\n{Strings.Msg_ExportLeftInClear}");
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = discards.Should().Be(1);
+      }
+
+      [TestMethod]
+      /*
+       * The host closes the settings while the user picks the document, and the session goes
+       * on: nobody waits for this export any more. Nothing is written nor told, and the
+       * empty document goes away.
+      */
+      public async Task Case19_SettingsClosedInThePicker_ExportNothing()
+      {
+         using FolderHost host = await _openAsync();
+         int discards = 0;
+         FakeDocument document = new();
+         using UserSettingsViewModel vm = new();
+         AppServices.Files = new FakePickedFiles
+         {
+            Writing = () =>
+            {
+               vm.OnClosed();
+               return new ExchangeFile(document, ".json", "export.json", () => ++discards == 1);
+            },
+         };
+
+         await vm.ExportAsync(json: true);
+
+         _ = AppServices.Session.User.Should().NotBeNull();
+         _ = document.Written.Should().BeEmpty();
+         _ = document.IsClosed.Should().BeTrue();
+         _ = discards.Should().Be(1);
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = _dialogs.Infos.Should().BeEmpty();
+
+         AppServices.Session.EndSession();
+      }
+
+      [TestMethod]
+      /*
+       * An export stops for a reason that nobody foresaw: the failure comes out, but no part
+       * of the document stays, since it holds passwords in clear.
+      */
+      public async Task Case20_UnforeseenExportFailure_StillDiscardsTheFile()
+      {
+         using FolderHost host = await _openAsync();
+         int discards = 0;
+         FakeDocument document = new() { Writing = static () => throw new FormatException() };
+
+         Func<Task> export = () => _exportAsync(() => new ExchangeFile(document, ".json", "export.json", () => ++discards == 1));
+
+         _ = await export.Should().ThrowAsync<FormatException>();
+         _ = document.IsClosed.Should().BeTrue();
+         _ = discards.Should().Be(1);
 
          AppServices.Session.EndSession();
       }

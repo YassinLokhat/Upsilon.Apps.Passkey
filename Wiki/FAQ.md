@@ -22,7 +22,7 @@ The app does not sync. You can copy the `.pku` as a backup. Two machines must no
 
 ## The app says that my vault is full. What can I do?
 
-A save stops at 64 MiB, so that the vault can still be opened. The activity log is what fills one. In **User settings**, lower **Limit activity history to the previous … months**, then save: the log is shortened in the same write. Until then your changes stay in the open vault, and closing it can lose them; the login says so when it did. See [[Vault Format]].
+A save stops at 64 MiB, so that the vault can still be opened. The activity log is what fills one. In **User settings**, tick **Limit activity history to the previous … months**, set a few months, then save: the same save shortens the log. Activities still to review are always kept, so review them first. Until then your changes stay in the open vault, and closing it can lose them; the login says so when it did. See [[Vault Format]].
 
 ## Is the CSV export really CSV?
 

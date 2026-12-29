@@ -109,7 +109,7 @@ This is **intentionality / anti-mistype**, not cryptographic re-auth of an unloc
 
 ## User settings — import and export
 
-While logged in, **User settings** offers **Import** (`.json` or `.csv`) and **Export → JSON / CSV**. Opening User settings already required credentials. Unsaved edits are saved first after confirmation (`Msg_SaveBeforeContinue`). **Export** then shows a **plaintext warning** (interop is cleartext; backup = `.pku`) before the save-file picker — no second credentials prompt. A failure dialog gives the localized reason (`Msg_ImportFailed` / `Msg_ExportFailed`), which the Activities grid keeps (`ImportingDataFailed` / `ExportingDataFailed`). A chosen file that cannot be opened is told too (`Msg_PickedFileFailed`). The file of an export that fails is in clear: the client deletes it, and says so when it cannot (`Msg_ExportLeftInClear`). When the save that follows an import fails, the imported data stays in the vault as unsaved changes. JSON export/import includes settings; CSV is services/accounts only (import accepts comma- or tab-delimited rows; export is tab-separated — see [[Import Export]]).
+While logged in, **User settings** offers **Import** (`.json` or `.csv`) and **Export → JSON / CSV**. Opening User settings already required credentials. Unsaved edits are saved first after confirmation (`Msg_SaveBeforeContinue`). **Export** then shows a **plaintext warning** (interop is cleartext; backup = `.pku`) before the save-file picker — no second credentials prompt. A failure dialog gives the localized reason (`Msg_ImportFailed` / `Msg_ExportFailed`), which the Activities grid keeps (`ImportingDataFailed` / `ExportingDataFailed`). A chosen file that cannot be opened is told too (`Msg_PickedFileFailed`). The file of an export that fails is in clear: the client deletes it, and says so when it cannot (`Msg_ExportLeftInClear`). The same goes when the session ends first (`Msg_SessionEndedBeforeExport`). When the save that follows an import fails, the imported data stays in the vault as unsaved changes. JSON export/import includes settings; CSV is services/accounts only (import accepts comma- or tab-delimited rows; export is tab-separated — see [[Import Export]]).
 
 ## Dialogs
 
@@ -129,19 +129,19 @@ Windows shown through `ShowAsync` follow the host-neutral dialog contract of Pre
 
 ## When a write fails
 
-What the user asked for, or the last write of a vault: the shared ViewModels tell the failure, and log it. A deferred write of unsaved changes that fails is only tried again; the next save, or the end of the session, tells it.
+What the user asked for, or the last write of a vault: the shared ViewModels tell the failure, and log it. A deferred write of unsaved changes that fails is only logged by Core: the next change, a save or the close writes them again, and the last two tell a failure.
 
 | What fails | What the user gets |
 | ---------- | ------------------ |
 | **Save** in the services window | The reason (`Msg_SaveFailed`). The vault stays open with its unsaved changes, and saving again works once the cause is gone. When another program replaced the file, it never does: the message says what to do (`Msg_VaultReplacedExternally`). |
 | **Save** in User settings | The reason, and the previous settings back (`Msg_UserSaveFailed`). |
-| Any save of a **full vault** | The setting that makes room: **Limit activity history to the previous … months**, in User settings (`Error_VaultFull`). |
+| Any save of a **full vault** | The setting that makes room: **Limit activity history to the previous … months**, in User settings (`Error_VaultFull`). Activities still to review are kept. |
 | **Save** or **Reset** in App settings | The reason (`Msg_AppSettingsSaveFailed`). The window stays open; the values are used until the app exits. |
 | **Import**, **Export** | See [User settings — import and export](#user-settings--import-and-export). |
-| **Delete** | The vault stays open (`Msg_VaultDeleteFailed`). Core refuses to delete a file that another program put in the vault's place (`Login_VaultDeleteRefused`). After an auto-logout that came first, nothing is deleted (`Msg_SessionEndedBeforeDelete`). |
+| **Delete** | The vault stays open (`Msg_VaultDeleteFailed`). Core refuses to delete a file that another program put in the vault's place (`Login_VaultDeleteRefused`). After an auto-logout that came first, nothing is deleted (`Msg_SessionEndedBeforeDelete`). When only the temporary file of an interrupted save resists, the vault is gone, and the message says that this file stays (`Msg_VaultLeftoverKept`). |
 | The **last write**, when the vault closes | The vault is closed, and its last changes may not be in the file. The login says so, with the reason, once (`Login_CloseFailed`): after a logout or an auto-logout, and after a window that was closed too. The app then does not exit; closing the login does. |
 
-Closing the services window is ignored while the vault saves, as **Log out** is: the user would not learn that the save failed. Core tells the failure of the last write in `LogoutEventArgs.Failure`, since nobody calls `Close` at an auto-logout. `LoginViewModel` keeps it, and `ShellCoordinator` has it told once the login is back on screen (`TellCloseFailure`): a message over a vault window on its way out would go with it.
+Closing the services window is ignored while the vault saves, as **Log out** is: the user would not learn that the save failed. Core tells the failure of the last write in `LogoutEventArgs.Failure`, since nobody calls `Close` at an auto-logout. `LoginViewModel` keeps it, and `ShellCoordinator` has it told once the login is back on screen (`TellCloseProblems`): a message over a vault window on its way out would go with it.
 
 ## App Settings — offline leak database
 

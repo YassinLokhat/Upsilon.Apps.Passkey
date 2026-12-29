@@ -1,3 +1,4 @@
+using System.Security;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
@@ -82,7 +83,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             store.Save();
             return string.Empty;
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
          {
             AppServices.Log.Error($"The vault folder could not be saved: {ErrorText.ForLog(ex)}");
             return Strings.Format(nameof(Strings.Msg_FolderNotKept), ErrorText.Describe(ex));

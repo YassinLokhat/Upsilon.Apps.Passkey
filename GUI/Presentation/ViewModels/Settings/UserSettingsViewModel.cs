@@ -608,7 +608,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       }
 
-      /// <returns>Why the vault is still there, to tell the user; empty once it is deleted.</returns>
+      /// <returns>What is still there, and why, to tell the user; empty once all of it is deleted.</returns>
       private static async Task<string> _tryDeleteAsync()
       {
          try
@@ -618,6 +618,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                VaultDeleteResult.Deleted => string.Empty,
                VaultDeleteResult.ChangedElsewhere => Strings.Login_VaultDeleteRefused,
                VaultDeleteResult.SessionEnded => Strings.Msg_SessionEndedBeforeDelete,
+               VaultDeleteResult.LeftoverKept => Strings.Msg_VaultLeftoverKept,
                _ => Strings.Msg_VaultDeleteFailed,
             };
          }
@@ -775,14 +776,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       /// <returns>
       /// What went wrong, to tell the user; empty once the file is complete, <c>null</c> when
-      /// there is nothing to say.
+      /// they gave up.
       /// </returns>
       private async Task<string?> _exportToPickedFileAsync(IDatabase database, bool json)
       {
          string extension = json ? ".json" : ".csv";
          ExchangeFile? file = null;
          bool isStarted = false;
-         string? problem;
+         bool isLeftInClear = false;
+         string? problem = null;
          try
          {
             file = await _files.OpenWriteAsync(
@@ -798,7 +800,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             {
                // The picker can outlive the session: once it ended, nothing is exported.
                isStarted = _canAct;
-               problem = isStarted ? await _exportAsync(database, file, extension).ConfigureAwait(true) : null;
+               problem = isStarted
+                  ? await _exportAsync(database, file, extension).ConfigureAwait(true)
+                  : _isCurrent(database) ? null : Strings.Msg_SessionEndedBeforeExport;
             }
          }
          catch (Exception ex) when (_isFileFailure(ex))
@@ -806,19 +810,20 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             AppServices.Log.Error($"The exported file failed: {ErrorText.ForLog(ex)}");
             problem = Strings.Format(nameof(Strings.Msg_PickedFileFailed), ErrorText.Describe(ex));
          }
-
-         bool isComplete = problem?.Length == 0;
-         if (isComplete || file is null || await Task.Run(file.TryDiscard).ConfigureAwait(true) || !isStarted)
+         finally
          {
-            return problem;
+            // Whatever stopped it, no part of an export stays: it is in clear.
+            if (file is not null && problem?.Length != 0)
+            {
+               isLeftInClear = !await Task.Run(file.TryDiscard).ConfigureAwait(true) && isStarted;
+            }
          }
 
-         // Something may be left of a file that is in clear.
-         return problem is null ? Strings.Msg_ExportLeftInClear : $"{problem}\n{Strings.Msg_ExportLeftInClear}";
+         return isLeftInClear ? $"{problem}\n{Strings.Msg_ExportLeftInClear}" : problem;
       }
 
-      /// <returns>What went wrong, to tell the user; empty once everything is written, <c>null</c> when the session ended first.</returns>
-      private static async Task<string?> _exportAsync(IDatabase database, ExchangeFile file, string extension)
+      /// <returns>What went wrong, to tell the user; empty once everything is written.</returns>
+      private static async Task<string> _exportAsync(IDatabase database, ExchangeFile file, string extension)
       {
          try
          {
@@ -829,7 +834,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          {
             // Not the file, whose failures are results.
             AppServices.Log.Error($"Export failed: {ErrorText.ForLog(ex)}");
-            return database.User is null ? null : SaveFailureText.Describe(database, ex);
+            return database.User is null ? Strings.Msg_SessionEndedBeforeExport : SaveFailureText.Describe(database, ex);
          }
       }
 
@@ -929,7 +934,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
             source = await factory.CreateAsync(location).ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
             await _showCreationFailureAsync(ex).ConfigureAwait(true);
             return;
@@ -950,7 +955,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
                username,
                passkeys).ConfigureAwait(true);
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
             _ = await AppServices.Session.RunSourceOperationAsync(async () =>
             {

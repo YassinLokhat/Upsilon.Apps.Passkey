@@ -553,7 +553,8 @@ namespace UnitTests.Presentation
        * Prompts can outlive the session, and auto-logout closes the vault on
        * the session timer's thread, before the editor's close request reaches
        * the UI thread: once a prompt is answered, the action checks the vault
-       * itself, and nothing is deleted, renamed, saved, imported or exported.
+       * itself, and nothing is deleted, renamed, saved, imported or exported. Only
+       * an export says so: its user has just named a file, which is not there.
       */
       public async Task Case15_PromptsOutlivingTheSession_ChangeNothing(string action)
       {
@@ -623,7 +624,7 @@ namespace UnitTests.Presentation
          _ = File.Exists(renamedFile).Should().BeFalse();
          _ = File.Exists(export).Should().BeFalse("nothing is exported, and no empty file stays");
          _ = _dialogs.Infos.Should().BeEmpty("nothing is saved, imported or exported");
-         _ = _dialogs.LastError.Should().BeNull();
+         _ = _dialogs.LastError.Should().Be(action == "ExportPicker" ? Strings.Msg_SessionEndedBeforeExport : null);
          _ = vm.IsCloseRequested.Should().BeFalse("the close request still waits for the UI thread");
 
          ui.RunPending();
@@ -818,6 +819,59 @@ namespace UnitTests.Presentation
          _ = vm.LogoutTimeout.Should().Be(7);
          _ = user.Services.Should().ContainSingle();
          _ = user.HasChanged().Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Core deleted the vault, but another program holds the temporary file that an
+       * interrupted save had left next to it: the user is told to delete that file, not
+       * that the vault is still there.
+      */
+      public async Task Case23_Delete_LeftoverThatStays_IsTold()
+      {
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         AppServices.Session.TrackVaultSource(_database, new HeldLeftoverSource(file));
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         using UserSettingsViewModel vm = new();
+
+         await vm.DeleteAsync();
+
+         _ = File.Exists(file).Should().BeFalse();
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_VaultLeftoverKept);
+         _ = _dialogs.Infos.Should().BeEmpty();
+      }
+
+      /// <summary>A vault at a path, whose leftovers of an interrupted save cannot be deleted.</summary>
+      private sealed class HeldLeftoverSource(string path) : IVaultSource
+      {
+         private readonly PathVaultSource _inner = new(path);
+
+         public string WorkingPath => _inner.WorkingPath;
+
+         public string DisplayName => _inner.DisplayName;
+
+         public string Location => _inner.Location;
+
+         public bool IsWorkingCopy => _inner.IsWorkingCopy;
+
+         public string? ConflictLabel => _inner.ConflictLabel;
+
+         public string? TakeOtherLabel() => _inner.TakeOtherLabel();
+
+         public Task<VaultCheckoutResult> CheckoutAsync(CancellationToken cancellationToken = default)
+            => _inner.CheckoutAsync(cancellationToken);
+
+         public Task<VaultWriteBackResult> WriteBackAsync(CancellationToken cancellationToken = default)
+            => _inner.WriteBackAsync(cancellationToken);
+
+         public Task<bool> DeleteAsync(CancellationToken cancellationToken = default)
+            => throw new IOException("held");
+
+         public Task<bool> RenameAsync(string newFileName, CancellationToken cancellationToken = default)
+            => _inner.RenameAsync(newFileName, cancellationToken);
+
+         public ValueTask DisposeAsync() => _inner.DisposeAsync();
       }
    }
 }

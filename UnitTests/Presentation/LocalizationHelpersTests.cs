@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
@@ -6,6 +7,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.Interfaces.Utils;
 
 namespace UnitTests.Presentation
 {
@@ -301,6 +303,58 @@ namespace UnitTests.Presentation
             _ = ErrorText.Describe(failure).Should().Be(text);
             _ = WriteBackText.Describe(VaultWriteBackResult.Failed, failure: failure).Should().EndWith(text);
          }
+      }
+
+      [TestMethod]
+      /*
+       * Several messages make one text: those that are empty, or already there, are left
+       * out. One that ends with a reason has no full stop, and gets one before the next.
+       */
+      public void Case10_SeveralMessages_MakeOneText()
+      {
+         _ = WriteBackText.Join().Should().BeEmpty();
+         _ = WriteBackText.Join(string.Empty, "One.", string.Empty, "One.", "Two").Should().Be("One. Two");
+         _ = WriteBackText.Join("Failed: no access", "Look!", "Sure?", "Wait…", "End").Should()
+            .Be("Failed: no access. Look! Sure? Wait… End");
+      }
+
+      [TestMethod]
+      /*
+       * Someone else's version is next to the vault, except when the vault went to another
+       * folder: the message then names the folder where that version stays.
+       */
+      public void Case11_OtherVersion_SaysWhereItIs()
+      {
+         const string LABEL = "(label).pku";
+         _ = WriteBackText.DescribeOther(null).Should().BeEmpty();
+         _ = WriteBackText.DescribeOther(null, "Former").Should().BeEmpty();
+         _ = WriteBackText.DescribeOther(LABEL).Should().Be(Strings.Format(nameof(Strings.Login_OtherVersionKept), LABEL));
+         _ = WriteBackText.DescribeOther(LABEL, "Former").Should().Contain(LABEL).And.Contain("\"Former\"");
+      }
+
+      [TestMethod]
+      /*
+       * Whatever a vault can throw while it is read or written is told: a damaged one as
+       * such, one that is too big without details. What nobody foresaw is not hidden.
+       */
+      public void Case12_VaultFailures_AreExpected_AndDescribed()
+      {
+         Exception[] damages =
+         [
+            new InvalidDataException(),
+            new JsonException(),
+            new CorruptedSourceException(),
+            new NullValueException(),
+         ];
+         foreach (Exception damage in damages)
+         {
+            _ = SaveFailureText.IsExpected(damage).Should().BeTrue();
+            _ = SaveFailureText.DescribeReason(damage).Should().Be(Strings.Error_InvalidVault);
+         }
+
+         _ = SaveFailureText.IsExpected(new InsufficientMemoryException()).Should().BeTrue();
+         _ = SaveFailureText.DescribeReason(new InsufficientMemoryException()).Should().Be(Strings.Error_Unexpected);
+         _ = SaveFailureText.IsExpected(new FormatException()).Should().BeFalse();
       }
 
       private static AppLanguage _satellite()

@@ -30,6 +30,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       event EventHandler<VaultWriteBackEventArgs>? WriteBackCompleted;
 
       /// <summary>
+      /// Why the durable vault lacks the last changes of the open one, localized; empty when it
+      /// has them. For a view that was not there yet when <see cref="WriteBackCompleted"/> told
+      /// it: the login saves too, before that view opens.
+      /// </summary>
+      string SourceProblem { get; }
+
+      /// <summary>
       /// Hands <paramref name="source"/> to the session as soon as
       /// <paramref name="database"/> is opened (before login): once the
       /// database closed and released its file, the working copy is written
@@ -131,6 +138,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// vault was written back as after any session.
       /// </summary>
       SessionEnded = 3,
+
+      /// <summary>The vault is gone, but not a temporary file that a save of it had left there.</summary>
+      LeftoverKept = 4,
    }
 
    /// <summary>The new name of a vault whose username changed (<see cref="ISessionService.SaveThenRenameAtEndAsync"/>).</summary>

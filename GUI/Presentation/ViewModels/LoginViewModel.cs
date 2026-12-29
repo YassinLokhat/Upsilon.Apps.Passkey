@@ -38,9 +38,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       private volatile IDatabase? _unlocked;
       private volatile Exception? _closeFailure;
 
+      // The same for the last vault that closed, even once it was told.
+      private volatile bool _isCloseFailed;
+
+      // The vault was locked, but the clipboard may still hold what was copied from it.
+      private bool _isClipboardInDoubt;
+
+      // From the last passkey until the host shows the login again.
+      private bool _isVaultShown;
+
       // The folder is still receiving the vault that just closed.
       private Task? _lastWrite;
       private bool _isLastWriteShown;
+
+      // The folder whose name is shown, or asked for.
+      private string? _namedFolder;
       private readonly ISessionService _session;
       private readonly AppBackground? _background;
       private readonly LoginIdleTimer _idleTimer;
@@ -70,6 +82,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          if (_folders is { } folders)
          {
             Unsent = new UnsentVaultsViewModel(folders);
+            Unsent.VaultFolderChanged += (_, _) => _ = _showVaultFolderAsync();
             _ = _showVaultFolderAsync();
          }
       }
@@ -189,7 +202,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
       public bool IsIdle => !_isBusy;
 
-      private bool _isWaitingForUsername => IsIdle && !DatabaseOpened;
+      // Not while a vault is looked for: what it finds is told next, with whatever comes meanwhile.
+      private bool _isWaitingForUsername => !_vaultOperationRunning && !DatabaseOpened;
 
       private static FolderVaults? _folders => AppServices.FolderVaults;
 
@@ -302,7 +316,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          _pickedVault = location;
          SelectedVaultName = displayName;
          VaultFileName = displayName;
-         StatusMessage = Strings.Login_EnterVaultUsername;
+
+         // The list of the vaults may have covered the login when the notice came.
+         StatusMessage = WriteBackText.Join(_notice, Strings.Login_EnterVaultUsername);
       }
 
       public async Task SubmitUsernameAsync(string username, CancellationToken cancellationToken = default)
@@ -317,6 +333,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
          _idleTimer.Stop();
          _notice = string.Empty;
+         _isClipboardInDoubt = false;
          _closeFailure = null;
 
          if (AppServices.VaultSources is not { } vaults
@@ -404,7 +421,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             string folderName = await vaults.GetFolderLabelAsync(folder, cancellationToken).ConfigureAwait(true);
             return (null, Strings.Format(nameof(Strings.Login_NoVaultForUsername), folderName, Strings.Login_OpenVault));
          }
-         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
          {
             AppServices.Log.Warn($"Failed to look for a vault: {ErrorText.ForLog(ex)}");
             return (null, Strings.Format(nameof(Strings.Login_OpenFailed), ErrorText.Describe(ex)));
@@ -471,12 +488,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             AppServices.Log.Warn($"Failed to open database: {ErrorText.ForLog(ex)}");
             _reportOpenFailure(Strings.Title_InsufficientKdf, Strings.Msg_InsufficientKdf, source);
          }
-         catch (Exception ex) when (ex is IOException
-            or UnauthorizedAccessException
-            or ArgumentException
-            or InvalidOperationException
-            or CorruptedSourceException
-            or NullValueException)
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex) || ex is ArgumentException)
          {
             AppServices.Log.Warn($"Failed to open database: {ErrorText.ForLog(ex)}");
             if (ex is CorruptedSourceException && source?.ConflictLabel is { } completeCopy)
@@ -486,11 +498,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
                   _notice,
                   WriteBackText.Describe(VaultWriteBackResult.SourceDamaged, completeCopy),
                   WriteBackText.DescribeOther(source.TakeOtherLabel()));
-               _reportError(Strings.Title_Error, _notice);
+               _reportError(Strings.Title_Error, string.Empty);
             }
             else
             {
-               _reportOpenFailure(Strings.Title_Error, Strings.Format(nameof(Strings.Login_OpenFailed), ErrorText.Describe(ex)), source);
+               _reportOpenFailure(Strings.Title_Error, Strings.Format(nameof(Strings.Login_OpenFailed), SaveFailureText.DescribeReason(ex)), source);
             }
          }
          finally
@@ -573,14 +585,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             _reportError(Strings.Title_CorruptedDatabase, Strings.Msg_CorruptedDatabase);
             return false;
          }
-         catch (Exception ex) when (ex is IOException
-            or UnauthorizedAccessException
-            or InvalidOperationException
-            or NullValueException)
+         catch (Exception ex) when (SaveFailureText.IsExpected(ex))
          {
             AppServices.Log.Warn($"Login failed: {ErrorText.ForLog(ex)}");
             _resetNow();
-            _reportError(Strings.Title_Error, Strings.Format(nameof(Strings.Login_LoginFailed), ErrorText.Describe(ex)));
+            _reportError(Strings.Title_Error, Strings.Format(nameof(Strings.Login_LoginFailed), SaveFailureText.DescribeReason(ex)));
             return false;
          }
          catch (Exception ex)
@@ -623,6 +632,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
          StatusMessage = string.Empty;
          _unlocked = database;
+         _isVaultShown = true;
          AppServices.Session.StartSession(database);
          LoggedIn?.Invoke(this, EventArgs.Empty);
          return true;
@@ -675,36 +685,41 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
 
       /// <summary>
       /// The last changes of the vault that was open may be lost: it closed, but could not be
-      /// written. Until <see cref="TellCloseFailure"/>.
+      /// written. Until <see cref="TellCloseProblems"/>.
       /// </summary>
       public bool HasCloseFailure => _closeFailure is not null;
 
       /// <summary>
-      /// Reports it (<see cref="ErrorReported"/>), if there is something to report. Not done
-      /// when the vault closes: its view is then on its way out, and a dialog over it would go
-      /// too. <see cref="ShellCoordinator"/> calls it once the login is shown again.
+      /// Reports what went wrong as the vault closed (<see cref="ErrorReported"/>), if anything
+      /// did: its last write, or the clipboard, which could not be cleared. Not done when the
+      /// vault closes: its view is then on its way out, and a dialog over it would go too.
+      /// <see cref="ShellCoordinator"/> calls it once the login is shown again.
       /// </summary>
-      public void TellCloseFailure()
+      public void TellCloseProblems()
       {
-         if (_describeCloseFailure() is not { Length: > 0 } message)
+         _isVaultShown = false;
+         if (_describeCloseProblems() is not { Length: > 0 } message)
          {
             return;
          }
 
          _notice = WriteBackText.Join(_notice, message);
+         _isClipboardInDoubt = false;
          _closeFailure = null;
          _showNotice();
          ErrorReported?.Invoke(this, new LoginErrorEventArgs(Strings.Title_Error, message));
       }
 
-      private string _describeCloseFailure() => _closeFailure is { } failure
-         ? Strings.Format(nameof(Strings.Login_CloseFailed), SaveFailureText.DescribeReason(failure))
-         : string.Empty;
+      private string _describeCloseProblems() => WriteBackText.Join(
+         _isClipboardInDoubt ? Strings.Login_ClipboardNotCleared : string.Empty,
+         _closeFailure is { } failure
+            ? Strings.Format(nameof(Strings.Login_CloseFailed), SaveFailureText.DescribeReason(failure))
+            : string.Empty);
 
       // What a session left to tell, or what is still being done for it.
       private void _showNotice()
       {
-         string notice = WriteBackText.Join(_notice, _describeCloseFailure());
+         string notice = WriteBackText.Join(_notice, _describeCloseProblems());
          bool isWriting = notice.Length == 0 && _lastWrite is not null;
          StatusMessage = isWriting ? Strings.Login_WritingToFolder : notice;
          _isLastWriteShown = isWriting;
@@ -730,13 +745,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             _notice,
             source?.ConflictLabel is { } copy ? Strings.Format(nameof(Strings.Login_ChangesInConflictCopy), copy) : string.Empty,
             WriteBackText.DescribeOther(source?.TakeOtherLabel()));
-         _reportError(title, _notice.Length == 0 ? message : $"{message.TrimEnd('.')}. {_notice}");
+         _reportError(title, message);
       }
 
+      // With the notice: it can have come while the login was busy, and the next username
+      // clears it. Without a message, the notice is what went wrong.
       private void _reportError(string title, string message)
       {
-         StatusMessage = message;
-         ErrorReported?.Invoke(this, new LoginErrorEventArgs(title, message));
+         string text = WriteBackText.Join(message, _notice);
+         StatusMessage = text;
+         ErrorReported?.Invoke(this, new LoginErrorEventArgs(title, text));
       }
 
       private async Task _pickVaultAsync()
@@ -806,12 +824,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
       {
          OnPropertyChanged(nameof(NeedsVaultFolder));
          string? folder = AppServices.DefaultVaultDirectory;
+         if (_namedFolder != folder)
+         {
+            // The name can take as long as the last write of a vault to come.
+            _namedFolder = folder;
+            VaultFolderName = string.Empty;
+         }
+
          string name = folder is not null && _folders is { } folders
             ? await VaultFolderPrompt.GetNameAsync(folders, folder).ConfigureAwait(true)
             : string.Empty;
 
-         // Unless another one was chosen meanwhile.
-         if (AppServices.DefaultVaultDirectory == folder)
+         // Unless another one was chosen meanwhile. One that does not answer keeps the name it had.
+         if (name.Length != 0 && AppServices.DefaultVaultDirectory == folder)
          {
             VaultFolderName = name;
          }
@@ -925,30 +950,36 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          database.AutoSaveDetected -= _onAutoSaveDetected;
 
          bool wasUnlocked = ReferenceEquals(_unlocked, database);
+         _isCloseFailed = wasUnlocked && e.Failure is not null;
          if (wasUnlocked)
          {
             _closeFailure = e.Failure;
          }
 
-         UiThread.Post(() =>
-         {
-            if (ReferenceEquals(AppServices.Session.Database, database))
+         // Whatever fails, the clipboard for one, the login is ready for the next vault.
+         UiThread.Post(() => Teardown.RunAll(
+            () =>
             {
-               AppServices.Session.EndSession(closeDatabase: false);
-            }
-
-            if (ReferenceEquals(_database, database))
+               if (ReferenceEquals(AppServices.Session.Database, database))
+               {
+                  AppServices.Session.EndSession(closeDatabase: false);
+               }
+            },
+            () =>
             {
-               _clearSessionState();
-            }
-
-            if (wasUnlocked)
+               if (ReferenceEquals(_database, database))
+               {
+                  _clearSessionState();
+               }
+            },
+            () =>
             {
-               _followLastWrite();
-            }
-
-            SessionEnded?.Invoke(this, e);
-         });
+               if (wasUnlocked)
+               {
+                  _followLastWrite();
+               }
+            },
+            () => SessionEnded?.Invoke(this, e)));
       }
 
       // A folder can take its time. Whatever the login shows meanwhile stays there.
@@ -960,6 +991,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             Task write = _session.FlushWriteBacksAsync(Timeout.InfiniteTimeSpan);
             _lastWrite = write.IsCompleted ? null : write;
             _ = _forgetLastWriteAsync(write);
+
+            // The settings are at hand in the vault too: the folder can be another one by now.
+            _ = _showVaultFolderAsync();
          }
 
          if (_isWaitingForUsername)
@@ -996,19 +1030,22 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
             return;
          }
 
+         // It says that the changes are on this device. After a close that could not write them
+         // there either, only the list tells what the folder lacks.
+         string message = isBehind && _isCloseFailed ? string.Empty : e.Message;
          if (_isWaitingForUsername)
          {
-            StatusMessage = WriteBackText.Join(_notice, _describeCloseFailure(), e.Message);
+            StatusMessage = WriteBackText.Join(_notice, _describeCloseProblems(), message);
          }
 
          if (isBehind && Unsent is { } unsent)
          {
-            _ = _listUnsentAsync(unsent, e.Message);
+            _ = _listUnsentAsync(unsent, message);
          }
          else
          {
             // Told once only: the user can leave to look at a conflict copy, and come back.
-            _notice = WriteBackText.Join(_notice, e.Message);
+            _notice = WriteBackText.Join(_notice, message);
          }
       }
 
@@ -1031,11 +1068,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels
          }
       }
 
-      private void _onClipboardNotCleared(object? sender, ClipboardNotClearedEventArgs e)
+      private void _onClipboardNotCleared(object? sender, EventArgs e)
       {
-         _notice = WriteBackText.Join(_notice, e.Message);
+         _isClipboardInDoubt = true;
          _showNotice();
-         ErrorReported?.Invoke(this, new LoginErrorEventArgs(Strings.Title_Error, e.Message));
+         if (!_isVaultShown)
+         {
+            // Nobody shows the login again: the vault that was locked had no view.
+            TellCloseProblems();
+         }
       }
    }
 }
