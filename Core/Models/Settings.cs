@@ -95,16 +95,19 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public int ShowPasswordDelay { get; set; }
       public int NumberOfOldPasswordToKeep { get; set; }
       public int NumberOfMonthActivitiesToKeep { get; set; }
-      public AlertKindList AlertsToNotify { get; set; } = AlertKindList.Default;
+
+      // The four below are never null: earlier versions imported and saved settings
+      // that are, and the vault could not be shown any more.
+      public AlertKindList AlertsToNotify { get; set => field = value ?? AlertKindList.Default; } = AlertKindList.Default;
 
       /// <summary>Empty = the client's default language (the one shown with no vault open).</summary>
-      public string Language { get; set; } = string.Empty;
+      public string Language { get; set => field = value ?? string.Empty; } = string.Empty;
 
       /// <summary>Empty = the client's default theme (the one shown with no vault open).</summary>
-      public string Theme { get; set; } = string.Empty;
+      public string Theme { get; set => field = value ?? string.Empty; } = string.Empty;
 
       /// <summary>Empty = the client's default accent color (the one shown with no vault open).</summary>
-      public string Accent { get; set; } = string.Empty;
+      public string Accent { get; set => field = value ?? string.Empty; } = string.Empty;
 
       /// <summary>
       /// Brings every numeric setting back within its bounds: a negative value

@@ -187,6 +187,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform
          WriteFileZipEntry(databaseFile, "header", _compress(node.ToJsonString()));
       }
 
+      // Replaces the content of an entry that is not encrypted: the header or the
+      // activity log.
+      public static void WriteEntryText(string databaseFile, string fileEntry, string text)
+         => WriteFileZipEntry(databaseFile, fileEntry, _compress(text));
+
       // Replaces the encrypted database entry with opaque garbage so Login with
       // the correct passkeys fails the outer AEAD layer as CorruptedSourceException
       // rather than WrongPasswordException.

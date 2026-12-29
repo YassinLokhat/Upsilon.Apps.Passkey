@@ -22,6 +22,22 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       }
 
       /// <summary>
+      /// Reads a text recorded in autosave. A null one is empty: earlier versions
+      /// imported a file that holds some, and their unsaved changes still do.
+      /// </summary>
+      internal static string DeserializeToText(this string serializedString, ISerializationCenter serializationCenter)
+      {
+         try
+         {
+            return serializedString.DeserializeTo<string>(serializationCenter);
+         }
+         catch (NullValueException)
+         {
+            return string.Empty;
+         }
+      }
+
+      /// <summary>
       /// Round-trips <paramref name="source"/> through JSON so nested collections
       /// become a deep copy rather than a shared reference.
       /// </summary>

@@ -1209,7 +1209,8 @@ namespace UnitTests.Presentation
       /*
        * A damaged vault can fail in more ways than the one Core names, and one can be too
        * big for the memory of a phone. The login says that it cannot open it, instead of
-       * staying on "Opening" or ending the app, and the vault is released.
+       * staying on "Opening" or ending the app, and the vault is released. An entry that is
+       * not JSON is one that Core names.
        */
       [DataRow(typeof(InvalidDataException), false)]
       [DataRow(typeof(JsonException), false)]
@@ -1250,9 +1251,11 @@ namespace UnitTests.Presentation
          _ = viewModel.DatabaseOpened.Should().Be(isAtLogin);
          _ = (await _submitAsync(viewModel, passkeys[0])).Should().BeFalse();
 
-         string told = Strings.Format(
-            isAtLogin ? nameof(Strings.Login_LoginFailed) : nameof(Strings.Login_OpenFailed),
-            failure == typeof(OutOfMemoryException) ? Strings.Error_Unexpected : Strings.Error_InvalidVault);
+         string told = isAtLogin && failure == typeof(JsonException)
+            ? Strings.Msg_CorruptedDatabase
+            : Strings.Format(
+               isAtLogin ? nameof(Strings.Login_LoginFailed) : nameof(Strings.Login_OpenFailed),
+               failure == typeof(OutOfMemoryException) ? Strings.Error_Unexpected : Strings.Error_InvalidVault);
          _ = viewModel.StatusMessage.Should().Be(told);
          _ = errors.Should().Equal(told);
          _ = viewModel.IsBusy.Should().BeFalse();

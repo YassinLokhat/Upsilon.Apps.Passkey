@@ -168,7 +168,10 @@ namespace Upsilon.Apps.Passkey.Core.Models
 
       public string ServiceName { get; set; } = string.Empty;
       public string Url { get; set; } = string.Empty;
-      public string Notes { get; set; } = string.Empty;
+
+      // A null one is empty: earlier versions imported and saved it, and the vault
+      // could not be shown any more.
+      public string Notes { get; set => field = value ?? string.Empty; } = string.Empty;
 
       public IAccount AddAccount(string label, IEnumerable<IIdentifier> identifiers, string password, Dictionary<DateTime, IProtectedSecret> passwords)
       {
@@ -219,7 +222,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
                      Url = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
                      break;
                   case nameof(Notes):
-                     Notes = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
+                     Notes = change.NewValue.DeserializeToText(Host.SerializationCenter);
                      break;
                   case nameof(Accounts):
                      Accounts = change.NewValue.DeserializeTo<List<Account>>(Host.SerializationCenter);

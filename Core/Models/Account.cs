@@ -12,7 +12,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
    /// go through <see cref="IUserHost.Touch{T}"/> so a read resets the session
    /// timer and through autosave so a write is persisted after a short debounce.
    /// </summary>
-   internal sealed class Account : IAccount
+   internal sealed class Account : IAccount, IJsonOnDeserialized
    {
       #region IAccount interface explicit Internal
 
@@ -147,7 +147,9 @@ namespace Upsilon.Apps.Passkey.Core.Models
          set => _service = value;
       }
 
-      public string Label { get; set; } = string.Empty;
+      // A null label or note is empty: earlier versions imported and saved them,
+      // and the vault could not be shown any more. See also _withoutNulls.
+      public string Label { get; set => field = value ?? string.Empty; } = string.Empty;
       public List<Identifier> Identifiers { get; set; } = [];
 
       [JsonIgnore]
@@ -167,7 +169,7 @@ namespace Upsilon.Apps.Passkey.Core.Models
       private IProtectedSecret _password = PlaintextSecret.Wrap(string.Empty);
 
       public Dictionary<DateTime, IProtectedSecret> Passwords { get; set; } = [];
-      public string Notes { get; set; } = string.Empty;
+      public string Notes { get; set => field = value ?? string.Empty; } = string.Empty;
       public int PasswordUpdateReminderDelay { get; set; }
       public AccountOption Options { get; set; }
          = AccountOption.WarnIfPasswordLeaked
@@ -205,16 +207,16 @@ namespace Upsilon.Apps.Passkey.Core.Models
                switch (change.FieldName)
                {
                   case nameof(Label):
-                     Label = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
+                     Label = change.NewValue.DeserializeToText(Host.SerializationCenter);
                      break;
                   case nameof(Identifiers):
                      Identifiers = [.. change.NewValue.DeserializeTo<Identifier[]>(Host.SerializationCenter)];
                      break;
                   case nameof(Notes):
-                     Notes = change.NewValue.DeserializeTo<string>(Host.SerializationCenter);
+                     Notes = change.NewValue.DeserializeToText(Host.SerializationCenter);
                      break;
                   case nameof(Password):
-                     Passwords = change.NewValue.DeserializeTo<Dictionary<DateTime, IProtectedSecret>>(Host.SerializationCenter);
+                     Passwords = _withoutNulls(change.NewValue.DeserializeTo<Dictionary<DateTime, IProtectedSecret>>(Host.SerializationCenter), _password);
                      Password = Passwords.Count != 0 ? Passwords[Passwords.Keys.Max()].Reveal() : string.Empty;
                      break;
                   case nameof(PasswordUpdateReminderDelay):
@@ -235,6 +237,24 @@ namespace Upsilon.Apps.Passkey.Core.Models
       public override string ToString() => $"{Label} ({string.Join(", ", Identifiers.Select(x => x.Value))})".Trim();
 
       public bool HasChanged() => Host.HasPendingChanges(ItemId);
+
+      void IJsonOnDeserialized.OnDeserialized() => Passwords = _withoutNulls(Passwords, _password);
+
+      // Earlier versions imported and saved a history that holds null. The latest
+      // date marks the current password: a null one there takes it, or an undo
+      // would bring an older password back. Any other null one is left out.
+      private static Dictionary<DateTime, IProtectedSecret> _withoutNulls(Dictionary<DateTime, IProtectedSecret> passwords, IProtectedSecret current)
+      {
+         if (!passwords.ContainsValue(null!))
+         {
+            return passwords;
+         }
+
+         DateTime last = passwords.Keys.Max();
+         Dictionary<DateTime, IProtectedSecret> kept = passwords.Where(static x => x.Value is not null).ToDictionary();
+         _ = kept.TryAdd(last, current);
+         return kept;
+      }
 
       // The latest date marks the current password: a replay picks it (see
       // Apply), and the retention drops the earliest ones first. A clock that went

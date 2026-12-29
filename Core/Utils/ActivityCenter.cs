@@ -79,9 +79,14 @@ namespace Upsilon.Apps.Passkey.Core.Utils
       /// A session never writes one, but a forged file of a few KB can hold it:
       /// opening the vault, which adds a row to the log, would take gigabytes.
       /// </summary>
-      /// <exception cref="CorruptedSourceException">The log is over the limit.</exception>
+      /// <exception cref="CorruptedSourceException">The log is over the limit, or has no rows, not even an empty list.</exception>
       internal void EnsureWithinBudget()
       {
+         if (ActivityList is null)
+         {
+            throw new CorruptedSourceException("Activity log has no list of entries.");
+         }
+
          if (GetWrittenLength() > ResourceBudgets.MaxEntryDecodedBytes)
          {
             throw new CorruptedSourceException(

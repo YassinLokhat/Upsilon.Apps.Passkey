@@ -661,8 +661,10 @@ These are conscious trade-offs, documented for transparency:
   disabled deliberately in the UI, where security alerts surface the risk.
   Import also refuses a numeric setting or reminder delay that is negative or
   above its `Max*` bound on `ISettings` / `IAccount`
-  (`ImportExportError.ValueOutOfRange`), and it checks the whole file before
-  changing the vault: a refused import applies nothing. The setters enforce
+  (`ImportExportError.ValueOutOfRange`), and a JSON file with a `null` in its
+  settings or services (`ImportExportError.ImportFileDeserializationFailed`). It
+  checks the whole file before changing the vault: a refused import applies
+  nothing. The setters enforce
   the same bounds, and a vault file holding a value out of them is brought
   back within them at login (a negative value turns the feature off).
 - **Leak check fails open**: if both Have I Been Pwned and XposedOrNot are

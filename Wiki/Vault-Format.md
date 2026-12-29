@@ -70,7 +70,7 @@ Forged `.pku` / import files are local but untrusted. `ResourceBudgets` enforces
 | Activity entries | 250,000 |
 | Import JSON/CSV file size | 64 MiB |
 
-GZip decompression uses a bounded copy; oversize or unexpected vault layout raises `CorruptedSourceException`. Plaintext import files above the size cap return `ImportExportError.ImportFileTooLarge` (not an exception).
+GZip decompression uses a bounded copy; oversize or unexpected vault layout raises `CorruptedSourceException`. So does a damaged archive, and a `header`, `database` or `activity` entry that is missing or that is not what a session writes. Plaintext import files above the size cap return `ImportExportError.ImportFileTooLarge` (not an exception).
 
 What a session writes stays within these limits, so the next one can read it: a write that would exceed them throws a `VaultFullException` (an `IOException`) and leaves the file as it was. `Save` stops earlier, at an archive of 64 MiB, and keeps the unsaved changes. The room above that is for what a session writes around its saves (the activity log and the unsaved changes). A full vault still opens and logs its user in, and saves again once its activity log is shorter (`ISettings.NumberOfMonthActivitiesToKeep`). Meanwhile, the changes recovered at login stay unsaved, and what does not fit (new unsaved changes, activities) stays in memory: closing the vault loses it. An activity takes 0.7 to 0.9 KB in the archive, so the log alone fills a vault at 75,000 to 100,000 activities.
 

@@ -108,8 +108,7 @@ namespace Upsilon.Apps.Passkey.Interfaces.Models
       /// and keeps the unsaved changes.
       /// When another program has replaced the file
       /// (<see cref="ExternalVaultReplacedException"/>), or when its archive no
-      /// longer opens (<see cref="InvalidDataException"/>,
-      /// <see cref="CorruptedSourceException"/>), throws too: the changes are kept,
+      /// longer opens (<see cref="CorruptedSourceException"/>), throws too: the changes are kept,
       /// unless this save had just written them to that file. Throws
       /// <see cref="InvalidOperationException"/> when another thread changes the
       /// username or the passkeys meanwhile. Any other edit made on another thread

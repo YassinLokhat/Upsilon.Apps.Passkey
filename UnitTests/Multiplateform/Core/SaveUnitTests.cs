@@ -431,7 +431,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
             }
          };
 
-         _ = database.Invoking(x => x.Save()).Should().Throw<InvalidDataException>();
+         _ = database.Invoking(x => x.Save()).Should().Throw<CorruptedSourceException>();
          serializationCenter.Serializing = null;
 
          // The close reads that file too.

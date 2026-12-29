@@ -1027,6 +1027,115 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
       }
 
       [TestMethod]
+      [DataRow(1, "\"Language\": \"\"", "\"Language\": null")]
+      [DataRow(2, "\"AlertsToNotify\": []", "\"AlertsToNotify\": null")]
+      [DataRow(3, "\"ServiceName\": \"Second\"", "\"ServiceName\": null")]
+      [DataRow(4, "\"Notes\": \"of the service\"", "\"Notes\": null")]
+      [DataRow(5, "\"Notes\": \"of the account\"", "\"Notes\": null")]
+      [DataRow(6, "\"Label\": \"Account0\"", "\"Label\": null")]
+      [DataRow(7, "\"Password\": \"0000\"", "\"Password\": null")]
+      [DataRow(8, "\"2025-11-28T14:48:28\": \"0000\"", "\"2025-11-28T14:48:28\": null")]
+      [DataRow(9, "{ \"2025-11-28T14:48:28\": \"0000\" }", "null")]
+      [DataRow(10, "\"Value\": \"account0\"", "\"Value\": null")]
+      [DataRow(11, "{ \"Type\": \"Username\", \"Value\": \"account0\" }", "null")]
+      [DataRow(12, "[{ \"Type\": \"Username\", \"Value\": \"account0\" }]", "null")]
+      [DataRow(13, "\"Accounts\": []", "\"Accounts\": null")]
+      [DataRow(14, "{ \"ServiceName\": \"First\", \"Accounts\": [] }", "null")]
+      /*
+       * A null anywhere in the settings or the services refuses the file before
+       * anything changes. Some were imported and saved, and the vault could not be
+       * shown any more; others stopped the import halfway. The same file without
+       * the null is imported.
+      */
+      public void Case_ImportJson_RejectsNull(int row, string valid, string withNull)
+      {
+         const string json = """
+            {
+              "Settings": {
+                "LogoutTimeout": 7,
+                "CleaningClipboardTimeout": 30,
+                "ShowPasswordDelay": 1000,
+                "AlertsToNotify": [],
+                "Language": ""
+              },
+              "Services": [
+                { "ServiceName": "First", "Accounts": [] },
+                {
+                  "ServiceName": "Second",
+                  "Notes": "of the service",
+                  "Accounts": [
+                    {
+                      "Label": "Account0",
+                      "Identifiers": [{ "Type": "Username", "Value": "account0" }],
+                      "Password": "0000",
+                      "Passwords": { "2025-11-28T14:48:28": "0000" },
+                      "Notes": "of the account"
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+         // Given
+         // The rows run at the same time: each needs its own vault.
+         string username = $"{UnitTestsHelper.GetUsername()}_{row}";
+         UnitTestsHelper.ClearTestEnvironment(username);
+         string importFile = UnitTestsHelper.GetTestFilePath($"{username}/null.json", createIfNotExists: true);
+         IDatabase database = UnitTestsHelper.CreateTestDatabase(username: username);
+         int logoutBefore = database.User.Settings.LogoutTimeout;
+         Stack<ExpectedActivity> expectedActivities = new();
+
+         _ = json.Should().Contain(valid);
+         File.WriteAllText(importFile, json.Replace(valid, withNull, StringComparison.Ordinal));
+
+         // When
+         ImportExportError refused = database.ImportFromFile(importFile);
+
+         expectedActivities.Push(ExpectedActivity.ImportStarted(username, importFile));
+         expectedActivities.Push(ExpectedActivity.ImportFailed(username, ImportExportError.ImportFileDeserializationFailed));
+
+         // Then
+         _ = refused.Should().Be(ImportExportError.ImportFileDeserializationFailed);
+         _ = database.User.Settings.LogoutTimeout.Should().Be(logoutBefore);
+         _ = database.User.Services.Should().BeEmpty();
+         UnitTestsHelper.LastActivitiesShouldMatch(database, [.. expectedActivities]);
+
+         // When
+         File.WriteAllText(importFile, json);
+
+         // Then
+         _ = database.ImportFromFile(importFile).Should().Be(ImportExportError.None);
+         _ = database.User.Services.Should().HaveCount(2);
+
+         // Finally
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment(username);
+      }
+
+      [TestMethod]
+      /*
+       * A file may hold the settings only, or the services only: the other part is
+       * missing, or null.
+      */
+      public void Case_ImportJson_AcceptsNullPart()
+      {
+         // Given
+         UnitTestsHelper.ClearTestEnvironment();
+         string importFile = UnitTestsHelper.GetTestFilePath($"{UnitTestsHelper.GetUsername()}/null_part.json", createIfNotExists: true);
+         File.WriteAllText(importFile, """{ "Settings": null, "Services": [{ "ServiceName": "Service0" }] }""");
+         IDatabase database = UnitTestsHelper.CreateTestDatabase();
+
+         // When / Then
+         _ = database.ImportFromFile(importFile).Should().Be(ImportExportError.None);
+         _ = database.User.Services.Should().ContainSingle(x => x.ServiceName == "Service0");
+
+         // Finally
+         database.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
       /*
        * The CSV import checks every row before adding anything: one reminder
        * delay out of its bounds refuses the file.

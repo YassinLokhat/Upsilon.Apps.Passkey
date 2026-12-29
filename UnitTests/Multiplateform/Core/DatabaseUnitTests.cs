@@ -1,4 +1,5 @@
 ﻿using FluentAssertions;
+using System.IO.Compression;
 using Upsilon.Apps.Passkey.Core.Models;
 using Upsilon.Apps.Passkey.Core.Utils;
 using Upsilon.Apps.Passkey.Interfaces;
@@ -1497,6 +1498,200 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
 
          // Finally
          UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * Earlier versions imported a file with null values, and the vault could not
+       * be shown any more. It opens again, whether the import was saved or still in
+       * the autosave: a null text is empty, a null old password is gone, null
+       * alerts are the default ones, and everything else is there.
+      */
+      public void Case34_NullValuesFromAnEarlierImport_AreRepairedAtLogin(bool isSaved)
+      {
+         // Given (a session that writes null in place of a marker)
+         const string marker = "NullMarker";
+         // Both rows run at the same time: each needs its own vault.
+         string username = $"{UnitTestsHelper.GetUsername()}_{isSaved}";
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         HookSerializationCenter center = new()
+         {
+            Rewriting = static text => text.Replace($"\"{marker}\"", "null", StringComparison.Ordinal),
+         };
+
+         UnitTestsHelper.ClearTestEnvironment(username);
+         IDatabase damaged = Database.Create(UnitTestsHelper.CryptographyCenter,
+            center,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(username),
+            username,
+            passkeys);
+         IService service = damaged.User!.AddService("Service");
+         IAccount labelled = service.AddAccount(marker, [new Identifier(IdentifierType.Username, marker)], "0000");
+         labelled.Notes = marker;
+         IAccount changed = service.AddAccount("Changed", [], marker);
+         changed.Password = "1111";
+         IAccount unchanged = service.AddAccount("Unchanged", [], "2222");
+         unchanged.Notes = "kept";
+         service.Notes = marker;
+
+         if (isSaved)
+         {
+            damaged.User.Settings.Language = marker;
+            damaged.User.Settings.Theme = marker;
+            damaged.User.Settings.Accent = marker;
+            damaged.User.Settings.AlertsToNotify = new AlertKindList([marker]);
+            center.Rewriting = static text => text
+               .Replace($"\"{marker}\"", "null", StringComparison.Ordinal)
+               .Replace("\"AlertsToNotify\": [\n      null\n    ]", "\"AlertsToNotify\": null", StringComparison.Ordinal)
+               .Replace("\"AlertsToNotify\": [\r\n      null\r\n    ]", "\"AlertsToNotify\": null", StringComparison.Ordinal);
+            damaged.Save();
+         }
+
+         damaged.Close();
+
+         // When
+         IDatabase repaired = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile, username);
+
+         // Then
+         IService read = repaired.User!.Services.Single();
+         _ = read.Notes.Should().BeEmpty();
+         IAccount[] accounts = [.. read.Accounts];
+         _ = accounts.Should().HaveCount(3);
+         _ = accounts[0].Label.Should().BeEmpty();
+         _ = accounts[0].Notes.Should().BeEmpty();
+         _ = accounts[0].Identifiers.Single().Value.Should().BeEmpty();
+         _ = accounts[0].Password.Should().Be("0000");
+         _ = accounts[1].Password.Should().Be("1111");
+         _ = accounts[1].Passwords.Values.Should().Equal("1111");
+         _ = accounts[2].Notes.Should().Be("kept");
+         _ = accounts[2].Password.Should().Be("2222");
+         _ = repaired.User.Settings.Language.Should().BeEmpty();
+         _ = repaired.User.Settings.Theme.Should().BeEmpty();
+         _ = repaired.User.Settings.Accent.Should().BeEmpty();
+         _ = repaired.User.Settings.AlertsToNotify.Should().Equal(AlertKindList.Default);
+
+         // Finally
+         repaired.Close();
+         UnitTestsHelper.ClearTestEnvironment(username);
+      }
+
+      [TestMethod]
+      /*
+       * An unsaved import whose current password is null in the history only: the
+       * password that came with the account stays.
+      */
+      public void Case35_NullCurrentPasswordInTheHistory_KeepsThePassword()
+      {
+         // Given (the change of the history is the last one that holds the password)
+         string username = UnitTestsHelper.GetUsername();
+         string[] passkeys = UnitTestsHelper.GetRandomStringArray();
+         HookSerializationCenter center = new()
+         {
+            Rewriting = static text => text.StartsWith('{') && !text.Contains("\"Label\"", StringComparison.Ordinal)
+               ? text.Replace(": \"0000\"", ": null", StringComparison.Ordinal)
+               : text,
+         };
+
+         UnitTestsHelper.ClearTestEnvironment();
+         IDatabase damaged = Database.Create(UnitTestsHelper.CryptographyCenter,
+            center,
+            UnitTestsHelper.FastPasswordFactory,
+            UnitTestsHelper.ClipboardManager,
+            UnitTestsHelper.SecretMemoryProtector,
+            UnitTestsHelper.ComputeDatabaseFilePath(),
+            username,
+            passkeys);
+         _ = damaged.User!.AddService("Service").AddAccount("Account", [], "0000");
+         damaged.Close();
+
+         // When
+         IDatabase repaired = UnitTestsHelper.OpenTestDatabase(passkeys, out _, AutoSaveMergeBehavior.MergeAndSaveThenRemoveAutoSaveFile);
+
+         // Then
+         IAccount account = repaired.User!.Services.Single().Accounts.Single();
+         _ = account.Password.Should().Be("0000");
+         _ = account.Passwords.Values.Should().Equal("0000");
+
+         // When
+         account.Password = "1111";
+         repaired.EditHistory.Undo();
+
+         // Then
+         _ = account.Password.Should().Be("0000");
+
+         // Finally
+         repaired.Close();
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      [TestMethod]
+      /*
+       * A vault whose header or activity log is missing, or is no longer what a
+       * session writes, fails to open as CorruptedSourceException, like any other
+       * damaged one, and the file is released. So does an archive whose list of
+       * entries is damaged.
+      */
+      public void Case36_DamagedHeaderOrLog_ThrowsCorruptedSourceAndReleasesIt()
+      {
+         // Given
+         string databaseFile = UnitTestsHelper.ComputeDatabaseFilePath();
+
+         UnitTestsHelper.ClearTestEnvironment();
+         UnitTestsHelper.CreateTestDatabase().Close();
+         byte[] intact = File.ReadAllBytes(databaseFile);
+
+         List<(string Name, Action Damage)> damages = [("the list of entries", () => _damageArchive(databaseFile, "PK\u0001\u0002"u8, 0))];
+         foreach (string entry in new[] { "database", "activity", "header" })
+         {
+            damages.Add(($"{entry}: compressed data", () => _damageArchive(databaseFile, System.Text.Encoding.ASCII.GetBytes(entry), entry.Length)));
+         }
+
+         damages.Add(("header: no salt", () => UnitTestsHelper.WriteEntryText(databaseFile, "header", """{ "Salt": null }""")));
+         damages.Add(("activity: null rows", () => UnitTestsHelper.WriteEntryText(databaseFile, "activity", """{ "ActivityList": null }""")));
+         damages.Add(("activity: no key", () => UnitTestsHelper.WriteEntryText(databaseFile, "activity", "{}")));
+
+         foreach (string entry in new[] { "header", "activity" })
+         {
+            damages.Add(($"{entry}: not JSON", () => UnitTestsHelper.WriteEntryText(databaseFile, entry, "damaged")));
+            damages.Add(($"{entry}: null", () => UnitTestsHelper.WriteEntryText(databaseFile, entry, "null")));
+            damages.Add(($"{entry}: another shape", () => UnitTestsHelper.WriteEntryText(databaseFile, entry, "[]")));
+            damages.Add(($"{entry}: missing", () => _deleteEntry(databaseFile, entry)));
+         }
+
+         foreach ((string name, Action damage) in damages)
+         {
+            File.WriteAllBytes(databaseFile, intact);
+            damage();
+
+            // When
+            Action open = () => UnitTestsHelper.OpenTestDatabase([], out _);
+
+            // Then
+            _ = open.Should().Throw<CorruptedSourceException>(name);
+            _ = File.Exists(databaseFile + ".lock").Should().BeFalse(name);
+         }
+
+         // Finally
+         UnitTestsHelper.ClearTestEnvironment();
+      }
+
+      private static void _deleteEntry(string databaseFile, string entry)
+      {
+         using ZipArchive archive = ZipFile.Open(databaseFile, ZipArchiveMode.Update);
+         archive.GetEntry(entry)!.Delete();
+      }
+
+      // Overwrites 4 bytes at an offset from the first place that holds the mark.
+      private static void _damageArchive(string databaseFile, ReadOnlySpan<byte> mark, int offset)
+      {
+         byte[] content = File.ReadAllBytes(databaseFile);
+         content.AsSpan(content.AsSpan().IndexOf(mark) + offset, 4).Fill(0xFF);
+         File.WriteAllBytes(databaseFile, content);
       }
 
       // Plaintext of a well-formed log entry, as the vault writes one.

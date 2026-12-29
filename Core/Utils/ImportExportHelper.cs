@@ -131,6 +131,11 @@ namespace Upsilon.Apps.Passkey.Core.Utils
 
          try
          {
+            if (_hasNullInside(importContent))
+            {
+               return ImportExportError.ImportFileDeserializationFailed;
+            }
+
             data = database.SerializationCenter.Deserialize<ImportExportData>(importContent);
          }
          catch (JsonException)
@@ -143,6 +148,26 @@ namespace Upsilon.Apps.Passkey.Core.Utils
          }
 
          return _importData(database, data);
+      }
+
+      // An export never writes null, and the vault has no use for it: a note or an
+      // identifier that is null stops whatever reads it next. Read from the text,
+      // so that no field, list or password history is forgotten. Only the two
+      // parts of the file may be null, as they may be missing.
+      private static bool _hasNullInside(string json)
+      {
+         Utf8JsonReader reader = new(Encoding.UTF8.GetBytes(json));
+
+         while (reader.Read())
+         {
+            if (reader.TokenType == JsonTokenType.Null
+               && reader.CurrentDepth > 1)
+            {
+               return true;
+            }
+         }
+
+         return false;
       }
 
       private static ImportExportError _importData(IDatabase database, ImportExportData data)
