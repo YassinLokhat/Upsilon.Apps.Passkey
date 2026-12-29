@@ -1,6 +1,7 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace UnitTests.Presentation
@@ -102,7 +103,7 @@ namespace UnitTests.Presentation
             {
                log.Info("info line");
                log.Warn("warn line");
-               log.Error("error line", new InvalidOperationException("detail"));
+               log.Error("error line");
             }
 
             string file = Directory.GetFiles(directory, "app-*.log").Single();
@@ -154,6 +155,46 @@ namespace UnitTests.Presentation
             ran.Add(step);
             throw new InvalidOperationException($"secret {step}");
          }
+      }
+
+      [TestMethod]
+      /*
+       * An error nobody expected is logged with its type, its code and where it comes from, its
+       * causes too. A message can name a file, a folder or a user: none is written.
+      */
+      public void Case07_TraceForLog_HasTypesCodesAndStacks_NoMessage()
+      {
+         string trace = string.Empty;
+         try
+         {
+            wrap();
+         }
+         catch (InvalidOperationException ex)
+         {
+            trace = ErrorText.TraceForLog(ex);
+         }
+
+         string[] lines = trace.Split(Environment.NewLine);
+         int cause = Array.IndexOf(lines, "FileNotFoundException (0x80070002)");
+         _ = lines[0].Should().Be("InvalidOperationException (0x80131509)");
+         _ = lines[1].Should().Contain(nameof(wrap));
+         _ = cause.Should().BeGreaterThan(1);
+         _ = lines[cause + 1].Should().Contain(nameof(open));
+         _ = trace.Should().NotContain("secret");
+
+         static void wrap()
+         {
+            try
+            {
+               open();
+            }
+            catch (FileNotFoundException ex)
+            {
+               throw new InvalidOperationException("secret user", ex);
+            }
+         }
+
+         static void open() => throw new FileNotFoundException("secret file");
       }
    }
 }

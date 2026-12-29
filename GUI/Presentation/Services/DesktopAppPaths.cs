@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
@@ -11,13 +12,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    internal sealed class DesktopAppPaths : IAppPaths
    {
       /// <summary>
-      /// Folders of this process and user. Set <see cref="AppServices.Log"/> first: a
-      /// program folder that is not writable is logged.
+      /// Folders of this process and user. Set <see cref="AppServices.Log"/> first, with
+      /// <see cref="UserLogDirectory"/>: a program folder that is not writable is logged.
       /// </summary>
       public DesktopAppPaths()
          : this(
             Path.GetDirectoryName(Environment.ProcessPath),
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
+            _localAppData)
       {
       }
 
@@ -41,8 +42,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          ConfigFilePath = Path.Join(ConfigDirectory, "config.json");
-         LogDirectory = Path.Join(localAppData, "Passkey", "logs");
+         LogDirectory = _logDirectoryIn(localAppData);
       }
+
+      /// <summary>
+      /// <see cref="LogDirectory"/> of this user, for a host that opens its log before it looks
+      /// for its other folders.
+      /// </summary>
+      public static string UserLogDirectory => _logDirectoryIn(_localAppData);
 
       public string ConfigDirectory { get; }
       public string ConfigFilePath { get; }
@@ -50,6 +57,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public string LogDirectory { get; }
       public string? OfflineLeakFilterPath { get; }
       public string CacheDirectory { get; }
+
+      private static string _localAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+      private static string _logDirectoryIn(string localAppData) => Path.Join(localAppData, "Passkey", "logs");
 
       private static bool _isWritable(string directory)
       {
@@ -62,7 +73,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
          catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
          {
-            AppServices.Log.Error("Exe directory is not writable; using LocalAppData paths", ex);
+            AppServices.Log.Error($"Exe directory is not writable; using LocalAppData paths: {ErrorText.ForLog(ex)}");
             return false;
          }
       }

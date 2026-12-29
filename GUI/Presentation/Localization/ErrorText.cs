@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 
@@ -32,6 +34,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       {
          ArgumentNullException.ThrowIfNull(exception);
          return $"{exception.GetType().Name} (0x{exception.HResult:X8})";
+      }
+
+      /// <summary>
+      /// Log-safe description of an error nobody expected: <see cref="ForLog"/> and the stack, for
+      /// the exception and for its causes. Never a message.
+      /// </summary>
+      public static string TraceForLog(Exception exception)
+      {
+         ArgumentNullException.ThrowIfNull(exception);
+
+         StringBuilder trace = new();
+         for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+         {
+            _ = trace.Append(trace.Length == 0 ? string.Empty : Environment.NewLine)
+               .Append(CultureInfo.InvariantCulture, $"{ForLog(cause)}{Environment.NewLine}{cause.StackTrace}");
+         }
+
+         return trace.ToString();
       }
    }
 }

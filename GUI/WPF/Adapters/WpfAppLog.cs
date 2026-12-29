@@ -9,16 +9,6 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Adapters
 
       public void Warn(string message) => Log.Warn(message);
 
-      public void Error(string message, Exception? exception = null)
-      {
-         if (exception is null)
-         {
-            Log.Error(message);
-         }
-         else
-         {
-            Log.Error(exception, message);
-         }
-      }
+      public void Error(string message) => Log.Error(message);
    }
 }

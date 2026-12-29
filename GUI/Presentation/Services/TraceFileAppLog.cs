@@ -42,8 +42,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public void Warn(string message) => _source.TraceEvent(TraceEventType.Warning, 0, _format(message));
 
-      public void Error(string message, Exception? exception = null)
-         => _source.TraceEvent(TraceEventType.Error, 0, _format(exception is null ? message : $"{message}: {exception}"));
+      public void Error(string message) => _source.TraceEvent(TraceEventType.Error, 0, _format(message));
 
       public void Dispose()
       {
@@ -66,7 +65,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       {
       }
 
-      public void Error(string message, Exception? exception = null)
+      public void Error(string message)
       {
       }
    }

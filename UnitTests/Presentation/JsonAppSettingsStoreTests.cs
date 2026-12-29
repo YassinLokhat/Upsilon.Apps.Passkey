@@ -60,6 +60,8 @@ namespace UnitTests.Presentation
       [TestMethod]
       public void Load_InvalidJson_FallsBackToDefaults()
       {
+         RecordingLog log = new();
+         AppServices.Log = log;
          FakeAppPaths paths = new(_directory);
          File.WriteAllText(paths.ConfigFilePath, "{ not json");
          JsonAppSettingsStore store = new(paths);
@@ -67,6 +69,8 @@ namespace UnitTests.Presentation
          store.Load().Should().BeFalse();
 
          store.Current.LoginIdleTimeoutSeconds.Should().Be(5);
+         _ = log.Messages.Should().ContainSingle().Which
+            .Should().Contain(nameof(System.Text.Json.JsonException)).And.NotContain("not json").And.NotContain(_directory);
       }
 
       [TestMethod]

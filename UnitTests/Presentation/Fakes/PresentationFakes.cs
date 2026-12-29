@@ -292,7 +292,7 @@ namespace UnitTests.Presentation.Fakes
 
       public void Warn(string message) => _add("WARN " + message);
 
-      public void Error(string message, Exception? exception = null) => _add("ERROR " + message);
+      public void Error(string message) => _add("ERROR " + message);
 
       private void _add(string message)
       {
