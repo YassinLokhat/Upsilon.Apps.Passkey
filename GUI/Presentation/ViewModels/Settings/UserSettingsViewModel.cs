@@ -16,18 +16,27 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 {
    /// <summary>
    /// User settings and vault lifecycle (create, save with credential change and
-   /// rename, delete, import, export). Hosts open it after
-   /// <see cref="ConfirmAccessAsync"/>, close it on <see cref="CloseRequested"/>
+   /// rename, delete, import, export). Hosts open it with a
+   /// <see cref="UserSettingsAccess"/>, close it on <see cref="CloseRequested"/>
    /// (also raised when the session ends) and call <see cref="OnClosed"/> once it is closed.
    /// </summary>
    internal sealed class UserSettingsViewModel : ObservableObject, IDialogViewModel<bool>, ILanguageRefreshable, IDisposable
    {
+      private readonly UserSettingsAccess _access;
       private readonly IDatabase? _database;
       private bool _disposed;
 
-      public UserSettingsViewModel()
+      /// <summary>
+      /// Opens the settings of the vault that <paramref name="access"/> was given for, or of a
+      /// new user.
+      /// </summary>
+      public UserSettingsViewModel(UserSettingsAccess access)
       {
-         _database = AppServices.Session.Database;
+         ArgumentNullException.ThrowIfNull(access);
+
+         access.Use();
+         _access = access;
+         _database = access.Database;
          IUser? user = _database?.User;
          IsNewUser = user is null;
          Passkeys = new PasskeyListViewModel(user);
@@ -432,47 +441,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       private static readonly string[] _importExtensions = [".json", ".csv"];
 
-      /// <summary>
-      /// The gate before the settings open: true without a session (new user),
-      /// otherwise <see cref="ConfirmStoredCredentialsAsync"/>, and only if the
-      /// confirmed vault is still open and the session's once the prompt is
-      /// answered. A vault closed by auto-logout, before the session ended, is
-      /// refused: its settings would open as a new user's. Hosts run it in their
-      /// <see cref="UserSettingsRequest"/> handler, the one place that opens the
-      /// settings, so no caller can skip it.
-      /// </summary>
-      public static async Task<bool> ConfirmAccessAsync()
-      {
-         if (AppServices.Session.Database is not { } database)
-         {
-            return true;
-         }
-
-         return await ConfirmStoredCredentialsAsync().ConfigureAwait(true) && _isCurrent(database);
-      }
-
-      /// <summary>
-      /// Re-type the vault's current username and ordered passkeys. Required
-      /// before opening settings on an unlocked vault, changing credentials and deleting.
-      /// </summary>
-      public static async Task<bool> ConfirmStoredCredentialsAsync()
-      {
-         if (AppServices.Session.Database?.User is not { } user)
-         {
-            return false;
-         }
-
-         string[] credentials = [user.Username, .. user.Passkeys];
-         try
-         {
-            return await _dialogs.ShowAsync(new ConfirmCredentialsRequest(credentials, IsNew: false)).ConfigureAwait(true);
-         }
-         finally
-         {
-            Array.Clear(credentials);
-         }
-      }
-
       public AlertKindList BuildAlertsToNotify()
       {
          List<string> kinds = [];
@@ -582,7 +550,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             // The prompts can outlive the session: once it ended, nothing is deleted.
             if (await _dialogs.ConfirmAsync(Strings.Msg_DeleteUserConfirm1, Strings.Title_ConfirmationRequired).ConfigureAwait(true) != DialogResult.Yes
                || await _dialogs.ConfirmAsync(Strings.Msg_DeleteUserConfirm2, Strings.Title_ConfirmationRequired, DialogButtons.YesNoCancel, DialogIcon.Warning).ConfigureAwait(true) != DialogResult.Yes
-               || !await ConfirmStoredCredentialsAsync().ConfigureAwait(true)
+               || !await _access.ConfirmAsync().ConfigureAwait(true)
                || !_canAct)
             {
                return;
@@ -592,7 +560,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
             Passkeys.ClearSecrets();
             _requestClose();
 
-            string problem = await _tryDeleteAsync().ConfigureAwait(true);
+            string problem = await _tryDeleteAsync(_database).ConfigureAwait(true);
             if (problem.Length == 0)
             {
                await _dialogs.InfoAsync(Strings.Format(nameof(Strings.Msg_UserDeleted), username), Strings.Title_Success).ConfigureAwait(true);
@@ -609,11 +577,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       }
 
       /// <returns>What is still there, and why, to tell the user; empty once all of it is deleted.</returns>
-      private static async Task<string> _tryDeleteAsync()
+      private static async Task<string> _tryDeleteAsync(IDatabase database)
       {
          try
          {
-            return await AppServices.Session.DeleteVaultAsync().ConfigureAwait(true) switch
+            return await AppServices.Session.DeleteVaultAsync(database).ConfigureAwait(true) switch
             {
                VaultDeleteResult.Deleted => string.Empty,
                VaultDeleteResult.ChangedElsewhere => Strings.Login_VaultDeleteRefused,
@@ -1134,7 +1102,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          // The prompts can outlive the session: once it ended, nothing changes.
          if (credentialsChanged
-            && (!await ConfirmStoredCredentialsAsync().ConfigureAwait(true)
+            && (!await _access.ConfirmAsync().ConfigureAwait(true)
                || !await _dialogs.ShowAsync(new ConfirmCredentialsRequest([username, .. passkeys], IsNew: true)).ConfigureAwait(true)
                || !_canAct))
          {

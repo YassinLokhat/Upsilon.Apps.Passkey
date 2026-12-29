@@ -282,7 +282,7 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public async Task DeleteVault_DeletesSourceInsteadOfWritingBack()
+      public async Task DeleteVaultAsync_DeletesSourceInsteadOfWritingBack()
       {
          using SessionService session = new();
          List<VaultWriteBackEventArgs> reports = [];
@@ -293,7 +293,7 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         session.DeleteVault();
+         _ = session.DeleteVaultAsync(database);
          _ = (await session.FlushWriteBacksAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
 
          _ = source.WriteCount.Should().Be(0);
@@ -303,7 +303,7 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      public async Task DeleteVault_RefusedBySource_IsReported()
+      public async Task DeleteVaultAsync_RefusedBySource_IsReported()
       {
          using SessionService session = new();
          List<VaultWriteBackEventArgs> reports = [];
@@ -314,7 +314,7 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         session.DeleteVault();
+         _ = session.DeleteVaultAsync(database);
          _ = (await session.FlushWriteBacksAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
 
          _ = reports.Should().ContainSingle().Which.Message.Should().Be(Strings.Login_VaultDeleteRefused);
@@ -366,8 +366,39 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.ChangedElsewhere);
+         _ = (await session.DeleteVaultAsync(database)).Should().Be(VaultDeleteResult.ChangedElsewhere);
          _ = session.Database.Should().BeNull();
+      }
+
+      [TestMethod]
+      /*
+       * The vault to delete is named by who confirmed it: once another one is open, or none,
+       * nothing is deleted and the session goes on.
+       */
+      public async Task DeleteVaultAsync_OfAnotherVault_ChangesNothing()
+      {
+         UnitTestsHelper.ClearTestEnvironment();
+         using SessionService session = new();
+         FakeVaultSource source = new(VaultWriteBackResult.Written);
+         IDatabase database = _createDatabase();
+         session.TrackVaultSource(database, source);
+         session.StartSession(database);
+         IDatabase confirmed = UnitTestsHelper.CreateTestDatabase();
+
+         _ = (await session.DeleteVaultAsync(confirmed)).Should().Be(VaultDeleteResult.SessionEnded);
+
+         _ = session.Database.Should().BeSameAs(database);
+         _ = database.User.Should().NotBeNull();
+         _ = confirmed.User.Should().NotBeNull();
+         _ = source.DeleteCount.Should().Be(0);
+         _ = File.Exists(database.DatabaseFile).Should().BeTrue();
+         _ = File.Exists(confirmed.DatabaseFile).Should().BeTrue();
+
+         session.EndSession();
+         _ = (await session.DeleteVaultAsync(confirmed)).Should().Be(VaultDeleteResult.SessionEnded, "no vault is open");
+         _ = File.Exists(confirmed.DatabaseFile).Should().BeTrue();
+         confirmed.Close();
+         UnitTestsHelper.ClearTestEnvironment();
       }
 
       [TestMethod]
@@ -750,7 +781,7 @@ namespace UnitTests.Presentation
             host.Folders.RefuseDelete = true;
          }
 
-         VaultDeleteResult result = await AppServices.Session.DeleteVaultAsync();
+         VaultDeleteResult result = await AppServices.Session.DeleteVaultAsync(database);
 
          _ = result.Should().Be(isChanged ? VaultDeleteResult.ChangedElsewhere : VaultDeleteResult.Failed);
          _ = reports.Should().ContainSingle().Which.Message.Should().Be(isChanged ? Strings.Login_VaultDeleteRefused : Strings.Msg_VaultDeleteFailed);
@@ -775,7 +806,7 @@ namespace UnitTests.Presentation
          database.Save();
          _ = SpinWait.SpinUntil(() => host.Folders.Calls.Count > calls, _patience).Should().BeTrue("the folder is being written");
          Task<VaultWriteBackResult?> flush = AppServices.Session.FlushToSourceAsync();
-         Task<VaultDeleteResult> deletion = AppServices.Session.DeleteVaultAsync();
+         Task<VaultDeleteResult> deletion = AppServices.Session.DeleteVaultAsync(database);
          folderAnswers.Set();
 
          _ = (await deletion.WaitAsync(_patience)).Should().Be(VaultDeleteResult.Deleted);
@@ -902,7 +933,7 @@ namespace UnitTests.Presentation
 
          if (isDeletion)
          {
-            _ = (await session.DeleteVaultAsync().WaitAsync(_patience)).Should().Be(VaultDeleteResult.Failed);
+            _ = (await session.DeleteVaultAsync(database).WaitAsync(_patience)).Should().Be(VaultDeleteResult.Failed);
          }
          else
          {
@@ -988,7 +1019,7 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.Deleted);
+         _ = (await session.DeleteVaultAsync(database)).Should().Be(VaultDeleteResult.Deleted);
 
          _ = (await flush!).Should().BeNull();
          _ = source.WriteCount.Should().Be(0);
@@ -1094,7 +1125,7 @@ namespace UnitTests.Presentation
             session.EndSession();
          }
 
-         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.SessionEnded);
+         _ = (await session.DeleteVaultAsync(database)).Should().Be(VaultDeleteResult.SessionEnded);
 
          _ = (await session.FlushWriteBacksAsync(_patience)).Should().BeTrue();
          _ = source.DeleteCount.Should().Be(0);
@@ -1158,7 +1189,7 @@ namespace UnitTests.Presentation
          database.Save();
          if (isDeleted)
          {
-            _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.Deleted);
+            _ = (await session.DeleteVaultAsync(database)).Should().Be(VaultDeleteResult.Deleted);
          }
          else
          {
@@ -1195,7 +1226,7 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         _ = (await session.DeleteVaultAsync()).Should().Be(VaultDeleteResult.ChangedElsewhere);
+         _ = (await session.DeleteVaultAsync(database)).Should().Be(VaultDeleteResult.ChangedElsewhere);
 
          _ = messages.Should().Equal(WriteBackText.Join(
             Strings.Login_VaultDeleteRefused,
@@ -1252,7 +1283,7 @@ namespace UnitTests.Presentation
          try
          {
             SynchronizationContext.SetSynchronizationContext(new UiContext());
-            deletion = session.DeleteVaultAsync();
+            deletion = session.DeleteVaultAsync(database);
          }
          finally
          {
@@ -1285,7 +1316,7 @@ namespace UnitTests.Presentation
          session.TrackVaultSource(database, source);
          session.StartSession(database);
 
-         _ = (await session.DeleteVaultAsync()).Should().Be(isWorkingCopy ? VaultDeleteResult.Failed : VaultDeleteResult.LeftoverKept);
+         _ = (await session.DeleteVaultAsync(database)).Should().Be(isWorkingCopy ? VaultDeleteResult.Failed : VaultDeleteResult.LeftoverKept);
 
          VaultWriteBackEventArgs report = reports.Should().ContainSingle().Subject;
          _ = report.Stage.Should().Be(VaultWriteBackStage.Deletion);

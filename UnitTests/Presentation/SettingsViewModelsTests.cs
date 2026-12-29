@@ -39,7 +39,7 @@ namespace UnitTests.Presentation
          source.User.Settings.ShowPasswordDelay = 500;
          source.Save();
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             await vm.ExportAsync(json: true);
          }
@@ -54,7 +54,7 @@ namespace UnitTests.Presentation
          files.ReadContent = exported;
          files.ReadExtension = ".JSON";
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             await vm.ImportAsync();
          }
@@ -70,7 +70,7 @@ namespace UnitTests.Presentation
          FakeFileExchange files = _startSession(out _);
          ((FakeDialogService)AppServices.Dialogs!).ConfirmAnswer = DialogResult.No;
 
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          await vm.ExportAsync(json: false);
 
          files.WriteRequests.Should().BeEmpty();
@@ -83,7 +83,7 @@ namespace UnitTests.Presentation
          files.ReadContent = "[]";
          files.ReadExtension = ".txt";
 
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          await vm.ImportAsync();
 
          database.User!.Services.Should().BeEmpty();
@@ -113,7 +113,7 @@ namespace UnitTests.Presentation
          AppServices.Settings = store;
 
          string username = UnitTestsHelper.GetUsername();
-         using (UserSettingsViewModel vm = new() { Username = username })
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username })
          {
             vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
             await vm.SaveAsync();
@@ -158,7 +158,7 @@ namespace UnitTests.Presentation
          AppServices.Settings = store;
 
          string username = UnitTestsHelper.GetUsername();
-         using (UserSettingsViewModel vm = new() { Username = username })
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username })
          {
             _clearAlertsToNotify(vm);
             vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
@@ -195,7 +195,7 @@ namespace UnitTests.Presentation
          dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
 
          string username = UnitTestsHelper.GetUsername();
-         using (UserSettingsViewModel vm = new() { Username = username, LogoutTimeout = 7, CleaningClipboardTimeout = 12 })
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username, LogoutTimeout = 7, CleaningClipboardTimeout = 12 })
          {
             _clearAlertsToNotify(vm);
             if (duringThePrompt)
@@ -253,7 +253,7 @@ namespace UnitTests.Presentation
          dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
 
          string file = UnitTestsHelper.ComputeDatabaseFilePath();
-         using UserSettingsViewModel vm = new() { Username = UnitTestsHelper.GetUsername() };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = UnitTestsHelper.GetUsername() };
          _clearAlertsToNotify(vm);
          vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
          dialogs.Warning = () =>
@@ -299,7 +299,7 @@ namespace UnitTests.Presentation
          dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
 
          string username = UnitTestsHelper.GetUsername();
-         using (UserSettingsViewModel vm = new() { Username = username })
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = username })
          {
             AppServices.VaultSources = new InterruptingVaultSourceFactory(vm.OnClosed);
             vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
@@ -343,7 +343,7 @@ namespace UnitTests.Presentation
          dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
          IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(), otherUser);
 
-         using UserSettingsViewModel vm = new() { Username = UnitTestsHelper.GetUsername() };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = UnitTestsHelper.GetUsername() };
          _clearAlertsToNotify(vm);
          vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
          dialogs.Warning = () =>
@@ -592,7 +592,7 @@ namespace UnitTests.Presentation
          RecordingThemePlatform theme = new();
          AppServices.Theme = theme;
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             vm.Accents.Select(a => a.Code).Should().Equal(AccentPreferences.Options.Select(o => o.Code), "there is no application accent color to follow");
             vm.SelectedAccent.Code.Should().Be(AccentPreferences.DefaultCode, "a new vault shows the default accent color");
@@ -607,7 +607,7 @@ namespace UnitTests.Presentation
          theme.Accents[^1].Should().Be(AccentPreferences.DefaultCode, "closed without saving, the saved accent color is painted again");
          database.User!.Settings.Accent.Should().BeEmpty();
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.VioletCode);
             await vm.SaveAsync();
@@ -618,7 +618,7 @@ namespace UnitTests.Presentation
          database.User!.Settings.Accent.Should().Be(AccentPreferences.VioletCode);
          theme.Accents[^1].Should().Be(AccentPreferences.VioletCode, "a saved accent color stays painted");
 
-         using UserSettingsViewModel reopened = new();
+         using UserSettingsViewModel reopened = new(ViewModelTestServices.GetSettingsAccess());
          reopened.SelectedAccent.Code.Should().Be(AccentPreferences.VioletCode);
       }
 
@@ -628,7 +628,7 @@ namespace UnitTests.Presentation
          _ = _startSession(out IDatabase database);
          RecordingThemePlatform theme = new();
          AppServices.Theme = theme;
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          int closes = 0;
          vm.CloseRequested += (s, e) => closes++;
          vm.SelectedAccent = vm.Accents.First(a => a.Code == AccentPreferences.PinkCode);
@@ -653,7 +653,7 @@ namespace UnitTests.Presentation
          settings.Theme.Should().BeEmpty();
          settings.Accent.Should().BeEmpty();
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             vm.SelectedLanguage.Code.Should().Be(LocalizationService.SystemCode, "an empty vault language shows as Windows'");
             vm.SelectedTheme.Code.Should().Be(ThemePreferences.SystemCode, "an empty vault theme shows as Windows'");
@@ -667,7 +667,7 @@ namespace UnitTests.Presentation
          settings.Theme.Should().BeEmpty();
          settings.Accent.Should().BeEmpty();
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
             await vm.SaveAsync();
@@ -676,7 +676,7 @@ namespace UnitTests.Presentation
 
          settings.Theme.Should().Be(ThemePreferences.DarkCode);
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.SystemCode);
             await vm.SaveAsync();
@@ -710,7 +710,7 @@ namespace UnitTests.Presentation
          int alertsToNotify = settings.AlertsToNotify.Count;
          database.Save();
 
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          vm.LogoutTimeout = 9;
          vm.NumberOfMonthActivitiesToKeep = 1;
          vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.LightCode);
@@ -748,7 +748,7 @@ namespace UnitTests.Presentation
          FakeDialogService dialogs = ViewModelTestServices.Dialogs;
          ISettings settings = database.User!.Settings;
 
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          vm.LogoutTimeout = 9;
          vm.SelectedTheme = ThemePreferences.GetOptionOrDefault(ThemePreferences.DarkCode);
          serialization.Serializing = static value =>
@@ -791,7 +791,7 @@ namespace UnitTests.Presentation
          _ = _startSession(out IDatabase database);
          AppServices.Theme = new RecordingThemePlatform();
 
-         using (UserSettingsViewModel vm = new())
+         using (UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()))
          {
             (string Name, Action<int> Set, Func<int> Get, int Max)[] bounded =
             [

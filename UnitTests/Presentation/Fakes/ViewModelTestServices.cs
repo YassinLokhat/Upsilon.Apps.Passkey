@@ -1,5 +1,7 @@
-﻿using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+﻿using Upsilon.Apps.Passkey.GUI.Presentation.Models;
+using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation.Fakes
@@ -51,6 +53,28 @@ namespace UnitTests.Presentation.Fakes
          FolderHost host = new();
          AppServices.VaultSources = host.Vaults;
          return host;
+      }
+
+      /// <summary>
+      /// The access to the user settings: what the gate gives once the credentials of the open
+      /// vault match, or at once without a session. <see cref="Dialogs"/> keeps no trace of it.
+      /// </summary>
+      public static UserSettingsAccess GetSettingsAccess()
+      {
+         IDialogService? dialogs = AppServices.Dialogs;
+         FakeDialogService confirming = new();
+         confirming.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         AppServices.Dialogs = confirming;
+         try
+         {
+            // Complete already: the fake answers at once.
+            return UserSettingsAccess.RequestAsync().GetAwaiter().GetResult()
+               ?? throw new InvalidOperationException("The vault is closed.");
+         }
+         finally
+         {
+            AppServices.Dialogs = dialogs;
+         }
       }
 
       public static void Reset()

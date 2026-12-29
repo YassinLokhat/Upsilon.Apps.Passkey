@@ -1,4 +1,5 @@
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.GUI.WPF.Services;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
@@ -53,6 +54,11 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
             throw;
          }
       }
+
+      /// <summary>The access to the user settings without a vault: there are no credentials to ask for.</summary>
+      public static UserSettingsAccess GetSettingsAccess()
+         => UserSettingsAccess.RequestAsync().GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException("A vault is open.");
 
       public static void Reset()
       {

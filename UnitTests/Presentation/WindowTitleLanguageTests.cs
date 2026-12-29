@@ -52,7 +52,7 @@ namespace UnitTests.Presentation
          DuplicatedPasswordsAlertViewModel duplicated = new();
          AccountPasswordsAlertViewModel accountPasswords = new();
          AppSettingsViewModel appSettings = new();
-         using UserSettingsViewModel userSettings = new();
+         using UserSettingsViewModel userSettings = new(ViewModelTestServices.GetSettingsAccess());
          UserActivitiesViewModel activities = new();
          PasswordGeneratorViewModel passwordGenerator = new();
          CredentialsConfirmationViewModel credentialsNew = new(["u", "p"], isNew: true);

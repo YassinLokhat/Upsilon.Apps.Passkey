@@ -85,24 +85,25 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             ? _flushAsync(database)
             : Task.FromResult<VaultWriteBackResult?>(null);
 
-      public void DeleteVault() => _ = DeleteVaultAsync();
-
-      public Task<VaultDeleteResult> DeleteVaultAsync()
+      public Task<VaultDeleteResult> DeleteVaultAsync(IDatabase database)
       {
-         IDatabase? database;
+         ArgumentNullException.ThrowIfNull(database);
+
+         bool isOpen;
          VaultDeletion deletion = new();
          TrackedVault? tracked = null;
          lock (_gate)
          {
-            database = _database;
-            if (database is not null && _tracked.TryGetValue(database, out tracked))
+            isOpen = ReferenceEquals(_database, database);
+            if (isOpen && _tracked.TryGetValue(database, out tracked))
             {
                tracked.Deletion = deletion;
             }
          }
 
-         // An auto-logout came first. Core may be the only one to know yet: see below.
-         if (database is null)
+         // An auto-logout came first, and another vault may be open since. Core may be the only
+         // one to know yet: see below.
+         if (!isOpen)
          {
             return Task.FromResult(VaultDeleteResult.SessionEnded);
          }

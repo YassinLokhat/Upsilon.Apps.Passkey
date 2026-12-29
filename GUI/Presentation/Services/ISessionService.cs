@@ -88,17 +88,14 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       Task<VaultWriteBackResult?> FlushToSourceAsync();
 
       /// <summary>
-      /// Deletes the active vault: Core deletes the working copy and closes, then
-      /// the durable source is deleted instead of written back.
+      /// Deletes <paramref name="database"/>, the vault the user confirmed: Core deletes the
+      /// working copy and closes, then the durable source is deleted instead of written back.
+      /// Completes with what became of the durable vault once the source finished:
+      /// <see cref="VaultDeleteResult.SessionEnded"/>, and nothing is deleted, once another vault
+      /// is open or none is. Throws what <see cref="IDatabase.Delete"/> throws when Core cannot
+      /// delete its file: the session then goes on.
       /// </summary>
-      void DeleteVault();
-
-      /// <summary>
-      /// <see cref="DeleteVault"/>, completing with what became of the durable vault
-      /// once the source finished. Throws what <see cref="IDatabase.Delete"/> throws when Core
-      /// cannot delete its file: the session then goes on.
-      /// </summary>
-      Task<VaultDeleteResult> DeleteVaultAsync();
+      Task<VaultDeleteResult> DeleteVaultAsync(IDatabase database);
 
       /// <summary>
       /// Saves a vault whose username changed, then gives the durable vault its new name

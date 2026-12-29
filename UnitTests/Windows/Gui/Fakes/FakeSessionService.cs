@@ -37,11 +37,9 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui.Fakes
 
       public Task<VaultWriteBackResult?> FlushToSourceAsync() => Task.FromResult<VaultWriteBackResult?>(null);
 
-      public void DeleteVault() => Database?.Delete();
-
-      public Task<VaultDeleteResult> DeleteVaultAsync()
+      public Task<VaultDeleteResult> DeleteVaultAsync(IDatabase database)
       {
-         DeleteVault();
+         database.Delete();
          return Task.FromResult(VaultDeleteResult.Deleted);
       }
 

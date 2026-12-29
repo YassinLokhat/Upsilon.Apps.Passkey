@@ -35,7 +35,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void Notify_WindowWithoutILanguageAware_RefreshesDataContextTitle()
       {
          AppLanguage satellite = _satellite();
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(GuiTestServices.GetSettingsAccess());
          Window window = new() { DataContext = vm };
 
          try

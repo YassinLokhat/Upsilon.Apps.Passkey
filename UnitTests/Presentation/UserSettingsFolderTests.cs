@@ -420,7 +420,7 @@ namespace UnitTests.Presentation
                _ => new ExchangeFile(document, moment == "type" ? ".txt" : ".json", "import"),
             },
          };
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          await vm.ImportAsync();
 
@@ -447,7 +447,7 @@ namespace UnitTests.Presentation
       public async Task Case15_Delete_RemovesTheVaultFromTheFolder()
       {
          using FolderHost host = await _openAsync();
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          await vm.DeleteAsync();
 
@@ -470,7 +470,7 @@ namespace UnitTests.Presentation
       public async Task Case16_RefusedDeletion_TellsWhy(string cause)
       {
          using FolderHost host = await _openAsync();
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          vm.CloseRequested += (_, _) =>
          {
             switch (cause)
@@ -513,7 +513,7 @@ namespace UnitTests.Presentation
          byte[] before = host.Folders.Peek(_fileName)!;
          byte[]? whenTold = null;
          _dialogs.Informing = () => whenTold = host.Folders.Peek(_fileName);
-         using UserSettingsViewModel vm = new() { LogoutTimeout = 9 };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { LogoutTimeout = 9 };
          _attachPasskeys(vm);
 
          await vm.SaveAsync();
@@ -566,7 +566,7 @@ namespace UnitTests.Presentation
          using FolderHost host = await _openAsync();
          int discards = 0;
          FakeDocument document = new();
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          AppServices.Files = new FakePickedFiles
          {
             Writing = () =>
@@ -619,7 +619,7 @@ namespace UnitTests.Presentation
       private static async Task _createUserAsync(Action<UserSettingsViewModel>? opened = null)
       {
          _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new() { Username = TEST_USERNAME };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = TEST_USERNAME };
          vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
          opened?.Invoke(vm);
 
@@ -643,7 +643,7 @@ namespace UnitTests.Presentation
 
       private static async Task _changeUsernameAsync()
       {
-         using UserSettingsViewModel vm = new() { Username = NEW_USERNAME };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = NEW_USERNAME };
          _attachPasskeys(vm);
 
          await vm.SaveAsync();
@@ -663,7 +663,7 @@ namespace UnitTests.Presentation
       private static async Task _exportAsync(Func<ExchangeFile?> open)
       {
          AppServices.Files = new FakePickedFiles { Writing = open };
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          await vm.ExportAsync(json: true);
 
