@@ -456,7 +456,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          database.DatabaseClosed += (_, e) => told.Add(e);
          FieldInfo closing = typeof(Database).GetField("_closed", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-         // The deletion waits for a tick of the session timer once the file is gone.
+         // The deletion waits for a tick of the session timer once the file is gone. It
+         // has a thread of its own (LongRunning), as the auto-logout has: the ticks wait
+         // for that same gate on the workers of the thread pool, one more each second, and
+         // can take them all before the deletion gets one.
          Lock timerGate = (Lock)typeof(User)
             .GetField("_timerGate", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(core.User)!;
@@ -464,9 +467,10 @@ namespace Upsilon.Apps.Passkey.UnitTests.Multiplateform.Core
          Task autoLogout;
          lock (timerGate)
          {
-            delete = Task.Run(database.Delete);
-            _ = SpinWait.SpinUntil(() => !File.Exists(file), _timeout).Should().BeTrue();
-            autoLogout = Task.Run(() => core.Close(logCloseEvent: true, loginTimeoutReached: true));
+            delete = Task.Factory.StartNew(database.Delete, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            _ = SpinWait.SpinUntil(() => delete.IsCompleted || !File.Exists(file), _timeout).Should().BeTrue();
+            _ = delete.Exception.Should().BeNull();
+            autoLogout = Task.Factory.StartNew(() => core.Close(logCloseEvent: true, loginTimeoutReached: true), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             _ = SpinWait.SpinUntil(() => (int)closing.GetValue(core)! == 1, _timeout).Should().BeTrue();
          }
 
