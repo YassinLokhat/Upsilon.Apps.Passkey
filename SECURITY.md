@@ -597,7 +597,9 @@ the first version:
 - **One exported component**: the launcher activity, with no `VIEW` or `SEND`
   intent filter. The profile-installer receiver that AndroidX exports is removed
   from the merged manifest. Release builds are not debuggable.
-- **Tapjacking**: touches are ignored while another window covers the app's.
+- **Tapjacking**: a touch that goes through another app's window is ignored, in the app's
+  window as in the separate one that Android gives its dialogs. A window that covers
+  only what is around the finger, the text of a question for instance, is not detected.
 - **One permission**: `INTERNET`, for the online leak checks. AndroidX also adds
   a signature-level permission of the app's own
   (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it

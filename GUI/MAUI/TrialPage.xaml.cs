@@ -6,11 +6,13 @@ using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
    /// <summary>
-   /// Temporary start page: tries the theme, the accent, the language and the shared controls. A Debug
-   /// build also has a button for each way an error can go when nothing expected it.
+   /// Temporary start page: tries the theme, the accent, the language, the shared controls and the
+   /// dialogs. A Debug build also has a button for each way an error can go when nothing expected it.
    /// </summary>
    internal sealed partial class TrialPage : ContentPage
    {
+      private const int QR_CODE_DELAY_MILLISECONDS = 10_000;
+
       private static readonly TimeSpan _clearAfter = TimeSpan.FromSeconds(10);
       private static readonly TrialClipboard _clipboard = new();
 
@@ -65,8 +67,27 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          }
       }
 
+      private async void _showQrCode_Clicked(object? sender, EventArgs e)
+         => _ = await _dialogs.ShowAsync(new ShowQrCodeRequest(AppServices.Info.Title, QR_CODE_DELAY_MILLISECONDS)).ConfigureAwait(true);
+
+      // As the deletion of a vault does: two questions in a row, then a message.
+      private async void _ask_Clicked(object? sender, EventArgs e)
+      {
+         if (await _confirmAsync(Strings.Msg_DeleteUserConfirm1).ConfigureAwait(true)
+            && await _confirmAsync(Strings.Msg_DeleteUserConfirm2).ConfigureAwait(true))
+         {
+            string text = Strings.Format(nameof(Strings.Msg_UserDeleted), AppServices.Info.Title);
+            await _dialogs.InfoAsync(text, Strings.Title_Success).ConfigureAwait(true);
+         }
+      }
+
+      private static async Task<bool> _confirmAsync(string text)
+         => await _dialogs.ConfirmAsync(text, Strings.Title_ConfirmationRequired, DialogButtons.YesNo, DialogIcon.Warning).ConfigureAwait(true) == DialogResult.Yes;
+
       private void _copy_Clicked(object? sender, EventArgs e)
          => AppServices.Clipboard?.SetText(AppServices.Info.Title, _clearAfter);
+
+      private static IDialogService _dialogs => AppServices.Dialogs ?? throw new InvalidOperationException("No dialog service registered.");
 
       partial void _addFailures();
    }

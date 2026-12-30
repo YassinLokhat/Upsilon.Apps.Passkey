@@ -25,7 +25,7 @@ merges `master-ai` into `master`.
 | `Core/` | Vault implementation (Interfaces only — no ProjectReference to Utils): onion encryption, `.pku` I/O, alerts, import/export. `Database` is a partial class; internal hosts (`IActivityHost`, `IAutoSaveHost`, `IUserHost`) keep ActivityCenter / AutoSave / User from digging into Database members. |
 | `GUI/Presentation/` | Shared ViewModels/ports (`net10.0`, zero NuGet), host-agnostic. |
 | `GUI/WPF/` | Windows desktop client (WPF, .NET 10 Windows TFM). |
-| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (one trial page for now: themes, languages, shared controls). |
+| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (one trial page for now: themes, languages, shared controls, dialogs). |
 | `UnitTests/Multiplateform/` | Core/Utils tests (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Presentation/` | Shared Presentation ports, services and ViewModels (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows (`net10.0-windows`). |
@@ -114,14 +114,19 @@ files follows the SDK, so another SDK rewrites them. Do not commit such a change
   the accent changes.
 - **Texts**: `{loc:Loc Key}`, as in WPF. The language of the app is
   `LocalizationService.Culture`; a view reads no thread's culture.
-- **Errors**: `UnexpectedErrors` logs the error of a command, and will tell it to the user
-  once this host has dialogs. `MauiUiDispatcher` logs that of an action posted from
+- **Dialogs**: a new one is a `DialogContent` (its card has the `DialogCard` style) and one
+  entry in `App._createViews`, which creates its ViewModel and its view for the request
+  (`IViewRequest<TResult>`). Nothing else: `DialogRunner` closes it when it is over, with
+  its vault for one, tells its ViewModel when the language changes, and releases it. Never
+  push a modal page: the open dialogs are layers of a single one, `DialogHost`'s.
+- **Errors**: `UnexpectedErrors` logs the error of a command, and tells the user that what
+  they asked for may not be done. `MauiUiDispatcher` logs that of an action posted from
   another thread, `MauiUiTimerFactory` that of a timer, and `LastResort` the others. What
   `Send` runs, or `Post` on the UI thread itself, gives its error to the caller: another
   thread has to catch it, or the app ends. `MauiProgram` removes the default `Trace`
   listener, and nothing writes to `Console`: on Android, both reach the system's log.
-- **Trial page**: `TrialPage` shows the shared styles and controls, until there are real
-  screens. In a Debug build it also has a button for each way an error can go.
+- **Trial page**: `TrialPage` shows the shared styles, controls and dialogs, until there are
+  real screens. In a Debug build it also has a button for each way an error can go.
 
 ## Zero-dependency policy (Core, Utils, Interfaces, Presentation, and WPF)
 
@@ -192,7 +197,7 @@ MAUI host are the usual surface).
 3. Run `dotnet test … --filter "FullyQualifiedName~LocalizationTests"` (or the full
    GUI filter). Tests verify satellite key parity and localized enum/activity strings.
 4. Prefer `{loc:Loc Key}` in XAML and `Strings.Key` / `Strings.Format` in C#.
-5. Every new dialog `Window` must implement `ILanguageAware` and forward to its
+5. Every new WPF dialog `Window` must implement `ILanguageAware` and forward to its
    DataContext in `OnLanguageChanged` (see **Live-refresh contract** in
    `Wiki/WPF-Client.md`). Titles and combo snapshots will not update otherwise.
 6. Add the culture to `SatelliteResourceLanguages` in
@@ -214,7 +219,7 @@ Shared rules live in [`.editorconfig`](.editorconfig) and
 - Private fields and private methods: `_camelCase`.
 - Private `const` fields: `SCREAMING_SNAKE`.
 - Interfaces: `I…` prefix.
-- ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, the login and vault windows through `IShellNavigator`, the way out of the app through `IAppExitHost`, the system clipboard through `IClipboardPlatform`).
+- ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, MAUI dialogs through `ViewRegistry`, the login and vault windows through `IShellNavigator`, the way out of the app through `IAppExitHost`, the system clipboard through `IClipboardPlatform`).
 - Helpers: `ItemExtensions` (Interfaces), `SerializationHelpers` (Core) — do not reintroduce a `StaticMethods` type name.
 
 Match the surrounding file. Do not reformat unrelated code.

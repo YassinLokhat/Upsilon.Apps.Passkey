@@ -163,6 +163,24 @@
       <Setter Property="Color" Value="{DynamicResource AccentBrush}" />
    </Style>
 
+   <!-- What a dialog is drawn on, in the middle of the page that it covers, and its title. -->
+   <Style x:Key="DialogCard" TargetType="Border">
+      <Setter Property="BackgroundColor" Value="{DynamicResource DialogBackgroundBrush}" />
+      <Setter Property="Stroke" Value="{DynamicResource WindowEdgeBrush}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="StrokeShape" Value="RoundRectangle 2" />
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="MaximumWidthRequest" Value="560" />
+      <Setter Property="VerticalOptions" Value="Center" />
+   </Style>
+   <Style x:Key="DialogTitle" TargetType="Label">
+      <Setter Property="TextColor" Value="{DynamicResource ForegroundBrush}" />
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="FontAttributes" Value="Bold" />
+      <Setter Property="VerticalOptions" Value="Center" />
+      <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+   </Style>
+
    <!-- The mark of an unsaved change. -->
    <Style x:Key="Dot" TargetType="Ellipse">
       <Setter Property="WidthRequest" Value="8" />

@@ -52,6 +52,8 @@
          <Label Text="{loc:Loc Label_Password}" />
          <controls:SecretEntry />
          <controls:QrCodeView x:Name="_code" WidthRequest="200" HeightRequest="200" HorizontalOptions="Start" />
+         <Button Text="{loc:Loc Label_QrCode}" Clicked="_showQrCode_Clicked" />
+         <Button Text="{loc:Loc Title_ConfirmationRequired}" Clicked="_ask_Clicked" />
          <Button Text="{loc:Loc Menu_Copy}" Clicked="_copy_Clicked" />
          <controls:ClipboardStrip />
       </VerticalStackLayout>

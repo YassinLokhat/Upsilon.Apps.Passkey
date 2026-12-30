@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<dialogs:DialogContent xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                       xmlns:dialogs="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Dialogs"
+                       xmlns:tools="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
+                       x:Class="Upsilon.Apps.Passkey.GUI.MAUI.Dialogs.MessageBoxContent"
+                       x:ClassModifier="internal"
+                       x:DataType="tools:MessageBoxViewModel">
+   <Border Style="{StaticResource DialogCard}">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
+         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Label x:Name="_icon"
+                   FontSize="28"
+                   FontAttributes="Bold"
+                   VerticalOptions="Center"
+                   AutomationProperties.IsInAccessibleTree="False" />
+            <Label Grid.Column="1" Style="{StaticResource DialogTitle}" Text="{Binding Title}" />
+         </Grid>
+         <!-- Start: no higher than its text, and so the card neither. A longer text scrolls. -->
+         <ScrollView Grid.Row="1" VerticalOptions="Start">
+            <Label Text="{Binding Text}" />
+         </ScrollView>
+         <FlexLayout Grid.Row="2" Margin="0,0,0,-8" Wrap="Wrap" JustifyContent="End" BindableLayout.ItemsSource="{Binding Choices}">
+            <BindableLayout.ItemTemplate>
+               <DataTemplate x:DataType="tools:MessageBoxChoice">
+                  <Button Margin="8,0,0,8" MinimumWidthRequest="75" Text="{Binding Text}" Command="{Binding Command}" />
+               </DataTemplate>
+            </BindableLayout.ItemTemplate>
+         </FlexLayout>
+      </Grid>
+   </Border>
+</dialogs:DialogContent>
