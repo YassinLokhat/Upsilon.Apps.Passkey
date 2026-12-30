@@ -107,8 +107,6 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Runs inside <see cref="Apply"/>, once recorded.</summary>
       public Action? Applying { get; set; }
 
-      public event EventHandler? SystemThemeChanged { add { } remove { } }
-
       public void Apply(string themePreference, string accent, bool forceRefresh = false)
       {
          Themes.Add(themePreference);
