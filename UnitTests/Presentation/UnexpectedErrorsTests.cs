@@ -4,7 +4,10 @@ using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.Interfaces.Utils;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
 {
@@ -13,6 +16,8 @@ namespace UnitTests.Presentation
    [DoNotParallelize]
    public sealed class UnexpectedErrorsTests
    {
+      private const string TEST_USERNAME = nameof(UnexpectedErrorsTests);
+
       private readonly RecordingLog _log = new();
 
       [TestInitialize]
@@ -150,6 +155,31 @@ namespace UnitTests.Presentation
          _failingCommand(isAsync: false).Execute(null);
 
          _ = _log.Messages.Should().ContainSingle();
+      }
+
+      [TestMethod]
+      /*
+       * The QR code of an old password: its command waits for the view, so its error is told too.
+       */
+      public void Case09_OldPasswordQrCode_ThatFails_IsTold()
+      {
+         UnitTestsHelper.ClearTestEnvironment(TEST_USERNAME);
+         try
+         {
+            IDatabase database = UnitTestsHelper.CreateTestDatabase(username: TEST_USERNAME);
+            AppServices.Session.StartSession(database);
+            ViewModelTestServices.Dialogs.Showing = static _ => _fail();
+            PasswordViewModel password = new("2026-12-30", "secret");
+
+            password.ShowQrCodeCommand.Execute(null);
+
+            _ = ViewModelTestServices.Dialogs.Errors.Should().Equal(Strings.Msg_UnexpectedError);
+         }
+         finally
+         {
+            ViewModelTestServices.Reset();
+            UnitTestsHelper.ClearTestEnvironment(TEST_USERNAME);
+         }
       }
 
       private static ICommand _failingCommand(bool isAsync)

@@ -23,8 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
          UpdateDate = updateDate;
          Password = password;
          CopyCommand = new RelayCommand(() => ClipboardPolicy.Copy(Password));
-         ShowQrCodeCommand = new RelayCommand(() =>
-            _ = ClipboardPolicy.ShowQrCodeAsync(Password));
+         ShowQrCodeCommand = new AsyncRelayCommand(() => ClipboardPolicy.ShowQrCodeAsync(Password));
       }
 
       public void Clear()
