@@ -406,9 +406,10 @@ login:
   clock that also counts the device's sleep (`AppServices.Time`). The vault is **not**
   locked while the app stays hidden, except by auto-logout when the system lets the
   app run, and it stays unlocked in memory until then. A question about unsaved
-  changes that is still open at login is cancelled, and the changes are kept. What is
-  typed for a new vault, or shown by the generator, before any login is not cleared:
-  no session ends there. A lock whose last write fails, or that cannot clear the
+  changes that is still open at login is cancelled, and the changes are kept. What was
+  opened before any login (a new vault being filled in, the generator, a question)
+  closes on a return after the same delay, with what it holds; only a message stays,
+  until it is read. A lock whose last write fails, or that cannot clear the
   clipboard, still closes the session, and the login says so. For the clipboard, it
   waits for the app to have the focus, without which Android refuses any clear: the
   app tries again then, and only tells a copy that is still there. Leaving also sends

@@ -48,10 +48,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       /// <item>A view shown while a vault is open must not outlive that
       /// session: the host closes it when the session ends (logout, lock,
       /// deletion), and its result may then be <c>default</c>, since nothing
-      /// may be applied to the closed vault. A view shown from the login screen
-      /// is not tied to a session. The WPF host closes a modal view with the
-      /// window that owns it (the vault window, or a view over it), and the
-      /// vault window closes the activities and alerts.</item>
+      /// may be applied to the closed vault. The WPF host closes a modal view
+      /// with the window that owns it (the vault window, or a view over it), and
+      /// the vault window closes the activities and alerts.</item>
+      /// <item>A view shown from the login screen is not tied to a session. A
+      /// host whose app the system can hide closes it, and the questions, when
+      /// the user comes back too late (<see cref="AppBackground.ReturnedLate"/>);
+      /// a message stays until it is read.</item>
       /// <item>A view that only shows something (QR code, settings, activities,
       /// alerts) gives <c>true</c>. Activities and alerts open next to the other
       /// views and give it once shown; a new request re-targets the one already

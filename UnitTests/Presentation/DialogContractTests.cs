@@ -517,11 +517,73 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
+      /*
+       * What was typed for a new vault, before any login: a short absence keeps it, a late return
+       * closes the view and empties it, as it would lock a vault.
+       */
+      public async Task NewUser_ClosesOnALateReturn_WithWhatWasTyped()
+      {
+         FakeLifecycle lifecycle = new();
+         ManualTimeProvider time = new();
+         AppServices.Background = new AppBackground(lifecycle, time);
+         using SessionScope scope = SessionScope.Capture();
+         using UserSettingsViewModel settings = new(ViewModelTestServices.GetSettingsAccess());
+         PasskeyEntryViewModel passkey = settings.Passkeys.Entries.Single();
+         FakeSecretInput input = new();
+         passkey.Attach(input);
+         input.Value = "typed";
+         FakeDialogHostView view = new();
+         Task<bool> dialog = DialogRunner.RunAsync(settings, view, scope);
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS - 1);
+         _ = view.IsShown.Should().BeTrue();
+         _ = passkey.Reveal().Should().Be("typed");
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS);
+         _ = view.IsShown.Should().BeFalse();
+         _ = settings.Passkeys.Entries.Should().BeEmpty();
+         _ = passkey.Reveal().Should().BeEmpty();
+         _ = input.Value.Should().BeEmpty();
+         _ = (await dialog).Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * The same for the password that the generator shows, opened from the login.
+       */
+      public async Task PasswordGenerator_ClosesOnALateReturn_WithItsPassword()
+      {
+         FakeLifecycle lifecycle = new();
+         ManualTimeProvider time = new();
+         AppServices.Background = new AppBackground(lifecycle, time);
+         using SessionScope scope = SessionScope.Capture();
+         PasswordGeneratorViewModel generator = new() { CheckIfLeaked = false };
+         FakeDialogHostView view = new();
+         Task<string?> dialog = DialogRunner.RunAsync(generator, view, scope);
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS - 1);
+         _ = view.IsShown.Should().BeTrue();
+         _ = generator.GeneratedPassword.Should().Be(GENERATED);
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS);
+         _ = view.IsShown.Should().BeFalse();
+         _ = generator.GeneratedPassword.Should().BeEmpty();
+         _ = (await dialog).Should().BeNull();
+      }
+
+      [TestMethod]
       public void ConfirmCredentialsRequest_ToString_ShowsNoCredential()
       {
          ConfirmCredentialsRequest request = new(new CredentialsConfirmationViewModel(["alice", "pass-1"], isNew: true));
 
          _ = request.ToString().Should().Be(nameof(ConfirmCredentialsRequest));
+      }
+
+      private static void _leaveFor(FakeLifecycle lifecycle, ManualTimeProvider time, int seconds)
+      {
+         lifecycle.Background();
+         time.Advance(TimeSpan.FromSeconds(seconds));
+         lifecycle.Resume();
       }
 
       private static void _assertOkClosesUntilOnClosed(IDialogViewModel<bool> dialog, ICommand ok)
