@@ -587,6 +587,9 @@ Please login again.</value>
   <data name="Msg_UserUpdated" xml:space="preserve">
     <value>'{0}' user database updated successfully</value>
   </data>
+  <data name="Msg_UnexpectedError" xml:space="preserve">
+    <value>An unexpected error occurred. What you asked for may not be done: check it before you go on.</value>
+  </data>
   <data name="Msg_VaultReplacedExternally" xml:space="preserve">
     <value>The vault file was modified or replaced by another program (for example a sync client) while it was open. Your changes were not written over it. Close the vault and reopen it to continue.</value>
   </data>

@@ -34,7 +34,7 @@ Utils/          Default crypto, JSON, password factory, SecretMemoryProtector / 
 Core/           Vault implementation (Interfaces only — no ProjectReference to Utils). Zero NuGet packages (BCL only).
 GUI/Presentation/ Shared ViewModels/ports (net10.0, zero NuGet), host-agnostic. Vaults/ keeps a vault in a folder the user picked (Android).
 GUI/WPF/        Windows desktop client (MVVM + a small AppServices locator); composes Utils defaults.
-GUI/MAUI/       .NET MAUI client for Windows and Android, in progress (empty host, not released).
+GUI/MAUI/       .NET MAUI client for Windows and Android, in progress (one trial page, not released).
 UnitTests/      Multiplateform (Core/Utils) + Presentation (shared ViewModels) + Windows (WPF host).
 ```
 

@@ -587,6 +587,9 @@ Veuillez vous reconnecter.</value>
   <data name="Msg_UserUpdated" xml:space="preserve">
     <value>Base utilisateur '{0}' mise à jour avec succès</value>
   </data>
+  <data name="Msg_UnexpectedError" xml:space="preserve">
+    <value>Une erreur inattendue s'est produite. Ce que vous avez demandé n'est peut-être pas fait : vérifiez-le avant de continuer.</value>
+  </data>
   <data name="Msg_VaultReplacedExternally" xml:space="preserve">
     <value>Le fichier du coffre a été modifié ou remplacé par un autre programme (par exemple un client de synchronisation) pendant qu'il était ouvert. Vos modifications n'ont pas été écrites par-dessus. Fermez le coffre puis rouvrez-le pour continuer.</value>
   </data>

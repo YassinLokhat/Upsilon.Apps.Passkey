@@ -1,6 +1,9 @@
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 {
-   /// <summary>Host theme application (light / dark / follow OS) with its accent color.</summary>
+   /// <summary>
+   /// Host theme application (light / dark / follow OS) with its accent color. The host
+   /// follows a change of the OS by itself while the preference is <c>System</c>.
+   /// </summary>
    internal interface IThemePlatform
    {
       /// <summary>
@@ -11,8 +14,5 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
       /// <paramref name="forceRefresh"/> is set.
       /// </summary>
       void Apply(string themePreference, string accent, bool forceRefresh = false);
-
-      /// <summary>Raised when the OS light/dark preference changes while effective theme is System.</summary>
-      event EventHandler? SystemThemeChanged;
    }
 }

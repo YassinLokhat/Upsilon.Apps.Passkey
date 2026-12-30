@@ -25,7 +25,7 @@ merges `master-ai` into `master`.
 | `Core/` | Vault implementation (Interfaces only — no ProjectReference to Utils): onion encryption, `.pku` I/O, alerts, import/export. `Database` is a partial class; internal hosts (`IActivityHost`, `IAutoSaveHost`, `IUserHost`) keep ActivityCenter / AutoSave / User from digging into Database members. |
 | `GUI/Presentation/` | Shared ViewModels/ports (`net10.0`, zero NuGet), host-agnostic. |
 | `GUI/WPF/` | Windows desktop client (WPF, .NET 10 Windows TFM). |
-| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (an empty host for now). |
+| `GUI/MAUI/` | .NET MAUI client for Windows and Android, in progress and not released (one trial page for now: themes, languages, shared controls). |
 | `UnitTests/Multiplateform/` | Core/Utils tests (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Presentation/` | Shared Presentation ports, services and ViewModels (`net10.0`; Linux + Windows CI). |
 | `UnitTests/Windows/` | WPF host tests: theme, `{loc:Loc}` extension, language delivery to open windows (`net10.0-windows`). |
@@ -104,6 +104,24 @@ file and uploads the regenerated one as an artifact (`packages-lock-windows`,
 
 Restore with the pinned SDK: the `Microsoft.NET.ILLink.Tasks` version in the lock
 files follows the SDK, so another SDK rewrites them. Do not commit such a change.
+
+### Views of the MAUI host
+
+- **Colours**: `Strata.Dark.xaml` and `Strata.Light.xaml` (`GUI/MAUI/Resources/Styles/`)
+  hold the keys and values of the WPF dictionaries (`GUI/WPF/Themes/`), except the few
+  that only WPF uses. Change both hosts together: a test compares them. A view refers
+  to a colour with `{DynamicResource}` only, or it keeps the old one when the theme or
+  the accent changes.
+- **Texts**: `{loc:Loc Key}`, as in WPF. The language of the app is
+  `LocalizationService.Culture`; a view reads no thread's culture.
+- **Errors**: `UnexpectedErrors` logs the error of a command, and will tell it to the user
+  once this host has dialogs. `MauiUiDispatcher` logs that of an action posted from
+  another thread, `MauiUiTimerFactory` that of a timer, and `LastResort` the others. What
+  `Send` runs, or `Post` on the UI thread itself, gives its error to the caller: another
+  thread has to catch it, or the app ends. `MauiProgram` removes the default `Trace`
+  listener, and nothing writes to `Console`: on Android, both reach the system's log.
+- **Trial page**: `TrialPage` shows the shared styles and controls, until there are real
+  screens. In a Debug build it also has a button for each way an error can go.
 
 ## Zero-dependency policy (Core, Utils, Interfaces, Presentation, and WPF)
 

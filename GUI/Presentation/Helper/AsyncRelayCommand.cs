@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Helper
 {
@@ -32,11 +33,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Helper
       public bool CanExecute(object? parameter)
          => !_isRunning && (_canExecute?.Invoke(parameter) ?? true);
 
-      // ICommand.Execute is void; exceptions surface on the UI synchronization
-      // context, i.e. the host's unhandled-exception handler.
+      /// <summary>
+      /// Runs the action, and nobody waits for it: an error is logged, and told by
+      /// <see cref="AppServices.Errors"/>, or, without it, surfaces on the UI synchronization
+      /// context, i.e. the host's unhandled-exception handler.
+      /// </summary>
       public async void Execute(object? parameter)
-         => await ExecuteAsync(parameter).ConfigureAwait(true);
+      {
+         try
+         {
+            await ExecuteAsync(parameter).ConfigureAwait(true);
+         }
+         catch (Exception ex) when (AppServices.Errors is { } errors && UnexpectedErrors.Log(ex, "A command"))
+         {
+            _ = errors.TellAsync(ex);
+         }
+      }
 
+      /// <summary>Runs the action, and gives its error to the caller.</summary>
       public async Task ExecuteAsync(object? parameter)
       {
          if (!CanExecute(parameter))

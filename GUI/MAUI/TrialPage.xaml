@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Controls"
+             xmlns:localization="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.Localization;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
+             xmlns:loc="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Localization"
+             xmlns:models="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.Models;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
+             x:Class="Upsilon.Apps.Passkey.GUI.MAUI.TrialPage"
+             x:ClassModifier="internal"
+             SafeAreaEdges="All">
+   <ScrollView>
+      <VerticalStackLayout x:Name="_content" Padding="16" Spacing="12">
+         <HorizontalStackLayout Spacing="8">
+            <Label x:Name="_title" FontAttributes="Bold" />
+            <Ellipse Style="{StaticResource Dot}" />
+         </HorizontalStackLayout>
+
+         <Label Text="{loc:Loc Label_Theme}" />
+         <Picker x:Name="_themes"
+                 Title="{loc:Loc Label_Theme}"
+                 ItemDisplayBinding="{Binding DisplayName, x:DataType=models:AppThemeOption}"
+                 SelectedIndexChanged="_look_Changed" />
+         <Label Text="{loc:Loc Label_Accent}" />
+         <Picker x:Name="_accents"
+                 Title="{loc:Loc Label_Accent}"
+                 ItemDisplayBinding="{Binding DisplayName, x:DataType=models:AppAccentOption}"
+                 SelectedIndexChanged="_look_Changed" />
+         <Label Text="{loc:Loc Label_Language}" />
+         <Picker x:Name="_languages"
+                 Title="{loc:Loc Label_Language}"
+                 ItemDisplayBinding="{Binding NativeName, x:DataType=localization:AppLanguage}"
+                 SelectedIndexChanged="_language_Changed" />
+
+         <!-- Every implicit style, enabled then disabled. -->
+         <Switch x:Name="_isEnabled" IsToggled="True" HorizontalOptions="Start" />
+         <VerticalStackLayout IsEnabled="{Binding IsToggled, Source={Reference _isEnabled}, x:DataType=Switch}" Spacing="12">
+            <Button Text="{loc:Loc Menu_Save}" />
+            <Entry Placeholder="{loc:Loc Label_Username}" />
+            <Picker ItemsSource="{Binding ItemsSource, Source={Reference _themes}, x:DataType=Picker}"
+                    ItemDisplayBinding="{Binding DisplayName, x:DataType=models:AppThemeOption}"
+                    SelectedIndex="0" />
+            <HorizontalStackLayout Spacing="12">
+               <CheckBox IsChecked="True" />
+               <CheckBox />
+               <Switch IsToggled="True" />
+               <Switch />
+               <ActivityIndicator IsRunning="True" />
+            </HorizontalStackLayout>
+            <Slider Value="0.4" />
+         </VerticalStackLayout>
+
+         <Label Text="{loc:Loc Label_Password}" />
+         <controls:SecretEntry />
+         <controls:QrCodeView x:Name="_code" WidthRequest="200" HeightRequest="200" HorizontalOptions="Start" />
+         <Button Text="{loc:Loc Menu_Copy}" Clicked="_copy_Clicked" />
+         <controls:ClipboardStrip />
+      </VerticalStackLayout>
+   </ScrollView>
+</ContentPage>

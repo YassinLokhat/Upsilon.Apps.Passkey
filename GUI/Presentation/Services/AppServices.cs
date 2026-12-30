@@ -18,6 +18,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public static IAppLog Log { get; set; } = new NullAppLog();
 
+      /// <summary>
+      /// Set by hosts whose process an error would end: the error of a command is then logged, told
+      /// to the user through <see cref="Dialogs"/>, and the app goes on. <c>null</c> elsewhere: the
+      /// error leaves the command, for the host's own handler.
+      /// </summary>
+      public static UnexpectedErrors? Errors { get; set; }
+
       public static INavigationService Navigation { get; set; } = new NavigationService();
 
       public static IUiDispatcher? Ui { get; set; }
@@ -100,6 +107,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          Dialogs = null;
          Info = new AssemblyAppInfo(typeof(AppServices).Assembly);
          Log = new NullAppLog();
+         Errors = null;
          Navigation = new NavigationService();
          Ui = null;
          Timers = null;

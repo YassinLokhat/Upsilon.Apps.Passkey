@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Helper
 {
@@ -27,7 +28,21 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Helper
 
       public bool CanExecute(object? parameter) => _canExecute?.Invoke(parameter) ?? true;
 
-      public void Execute(object? parameter) => _execute(parameter);
+      /// <summary>
+      /// Runs the action. An error leaves it, unless <see cref="AppServices.Errors"/> is there: it is
+      /// then logged, and told there.
+      /// </summary>
+      public void Execute(object? parameter)
+      {
+         try
+         {
+            _execute(parameter);
+         }
+         catch (Exception ex) when (AppServices.Errors is { } errors && UnexpectedErrors.Log(ex, "A command"))
+         {
+            _ = errors.TellAsync(ex);
+         }
+      }
 
 #pragma warning disable CA1030 // Raise* is the conventional ICommand re-query API name
       public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
