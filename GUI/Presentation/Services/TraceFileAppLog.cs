@@ -6,17 +6,18 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 {
    /// <summary>
    /// Daily log file under <see cref="IAppPaths.LogDirectory"/> built on
-   /// <see cref="TraceSource"/> (no external dependency). Falls back to the
-   /// default trace listener when the directory is not writable.
+   /// <see cref="TraceSource"/> (no external dependency). Never throws: what cannot be
+   /// written, on a full disk for one, is lost, and what was being done goes on.
    /// </summary>
    internal sealed class TraceFileAppLog : IAppLog, IDisposable
    {
       private readonly TraceSource _source = new("Passkey", SourceLevels.All);
 
+      /// <summary>Writes to the file of the day; nowhere when its folder cannot be created.</summary>
       public TraceFileAppLog(string logDirectory)
+         : this()
       {
          ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
-         _source.Listeners.Clear();
 
          try
          {
@@ -25,33 +26,56 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             _ = _source.Listeners.Add(new TextWriterTraceListener(file, "PasskeyFile"));
          }
          catch (Exception ex) when (ex is ArgumentException
-            or PathTooLongException
-            or DirectoryNotFoundException
             or IOException
             or UnauthorizedAccessException
             or NotSupportedException)
          {
-            // Logging must never crash the application.
-            _ = _source.Listeners.Add(new DefaultTraceListener());
+            // Not the default listener instead: on Android, it writes in the system's log.
          }
+      }
 
+      /// <summary>Writes with <paramref name="listener"/>.</summary>
+      public TraceFileAppLog(TraceListener listener)
+         : this()
+      {
+         ArgumentNullException.ThrowIfNull(listener);
+         _ = _source.Listeners.Add(listener);
+      }
+
+      private TraceFileAppLog()
+      {
+         _source.Listeners.Clear();
          Trace.AutoFlush = true;
       }
 
-      public void Info(string message) => _source.TraceEvent(TraceEventType.Information, 0, _format(message));
+      public void Info(string message) => _write(TraceEventType.Information, message);
 
-      public void Warn(string message) => _source.TraceEvent(TraceEventType.Warning, 0, _format(message));
+      public void Warn(string message) => _write(TraceEventType.Warning, message);
 
-      public void Error(string message) => _source.TraceEvent(TraceEventType.Error, 0, _format(message));
+      public void Error(string message) => _write(TraceEventType.Error, message);
 
-      public void Dispose()
+      public void Dispose() => _try(_source.Close);
+
+      private void _write(TraceEventType type, string message)
       {
-         _source.Flush();
-         _source.Close();
+         string line = $"[{DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)}] {message}";
+         _try(() => _source.TraceEvent(type, 0, line));
       }
 
-      private static string _format(string message)
-         => $"[{DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)}] {message}";
+      private static void _try(Action write)
+      {
+         try
+         {
+            write();
+         }
+         catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or ObjectDisposedException
+            or NotSupportedException)
+         {
+            // Nothing else can tell it.
+         }
+      }
    }
 
    /// <summary>Discards everything (tests, or before the host wires a log).</summary>

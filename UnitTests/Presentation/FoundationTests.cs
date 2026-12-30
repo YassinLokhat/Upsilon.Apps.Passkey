@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
@@ -218,9 +219,82 @@ namespace UnitTests.Presentation
             "TimeoutException (0x80131505)");
       }
 
+      [TestMethod]
+      /*
+       * A full disk loses the lines, and nothing else: what is logged is often a failure, whose
+       * handling has to go on. The log writes again once there is room.
+      */
+      public void Case09_TraceFileAppLog_ThatCannotWrite_ThrowsNothing()
+      {
+         using FullDiskListener disk = new() { IsFull = true };
+         TraceFileAppLog log = new(disk);
+         Action write = () =>
+         {
+            log.Info("info line");
+            log.Warn("warn line");
+            log.Error("error line");
+         };
+
+         _ = write.Should().NotThrow();
+         _ = disk.Lines.Should().BeEmpty();
+
+         disk.IsFull = false;
+         log.Info("room again");
+         _ = disk.Lines.Should().ContainSingle().Which.Should().EndWith("room again");
+
+         disk.IsFull = true;
+         _ = log.Invoking(static x => x.Dispose()).Should().NotThrow();
+      }
+
+      [TestMethod]
+      /*
+       * The name of its folder is taken by a file: the app still starts, and that file is left alone.
+      */
+      public void Case10_TraceFileAppLog_WithoutItsFolder_ThrowsNothing()
+      {
+         string taken = Path.Join(Path.GetTempPath(), $"pk-log-{Guid.NewGuid():N}");
+         File.WriteAllText(taken, string.Empty);
+         try
+         {
+            using TraceFileAppLog log = new(taken);
+
+            _ = log.Invoking(static x => x.Error("error line")).Should().NotThrow();
+            _ = File.ReadAllText(taken).Should().BeEmpty();
+         }
+         finally
+         {
+            File.Delete(taken);
+         }
+      }
+
       private sealed class TalkativeException : Exception
       {
          public override string? StackTrace => "secret";
+      }
+
+      private sealed class FullDiskListener : TraceListener
+      {
+         public bool IsFull { get; set; }
+
+         public List<string> Lines { get; } = [];
+
+         public override void Write(string? message) => _check();
+
+         public override void WriteLine(string? message)
+         {
+            _check();
+            Lines.Add(message ?? string.Empty);
+         }
+
+         public override void Close() => _check();
+
+         private void _check()
+         {
+            if (IsFull)
+            {
+               throw new IOException("No space left on device");
+            }
+         }
       }
    }
 }
