@@ -46,9 +46,16 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI.Adapters
          Task<T> call = new(func);
 
          // A UI thread that is going away takes nothing more: waiting for it would never end.
-         return dispatcher.Dispatch(() => call.RunSynchronously(TaskScheduler.Default))
-            ? call.GetAwaiter().GetResult()
-            : throw new InvalidOperationException("The UI thread has ended.");
+         if (!dispatcher.Dispatch(() => call.RunSynchronously(TaskScheduler.Default)))
+         {
+            throw new InvalidOperationException("The UI thread has ended.");
+         }
+
+         // Only from here on: .NET refuses to dispose of a task that has not ended.
+         using (call)
+         {
+            return call.GetAwaiter().GetResult();
+         }
       }
 
       // Nobody waits for it: an error that leaves it would end an Android process.
