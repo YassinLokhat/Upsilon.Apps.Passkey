@@ -344,6 +344,17 @@ login:
   cleared.
   The short-lived managed `string` passed to Core remains subject to the usual
   .NET GC limitations documented under "Known Limitations".
+- On the MAUI client (in progress), a secret being typed is the text of an `Entry`: a
+  managed `string`, which cannot be wiped. That is weaker than
+  `PasswordBox.SecurePassword`, and MAUI has nothing better. The shared code reads it
+  when it needs it, through the same `ISecretInput` port; it is never bound to a
+  ViewModel. The login and the credentials prompt clear their field once it is read. The
+  password of an account, and the passkeys of the settings or of a new user, stay in
+  theirs while their screen is open. While the eye is held, the text can also be copied,
+  and read by accessibility services. On Android, holding it only changes how the
+  characters are drawn: for the keyboard, the field stays a password field. On Windows,
+  the field is then a text box like another, with spell check and text prediction turned
+  off, which Japanese and Chinese input methods may ignore.
 - Owned sensitive buffers are wiped with `CryptographicOperations.ZeroMemory`
   after use: derived AES keys, per-layer UTF-8 password bytes used as HKDF IKM,
   PBKDF2 password/salt/output buffers in `GetSlowHash`, abandoned onion
@@ -589,6 +600,15 @@ the first version:
   a signature-level permission of the app's own
   (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it
   registers at run time private to the app.
+- **Log**: its files are in the part of the app's private storage that Android never
+  backs up, and what the app traces does not reach the system's log. An error that
+  nobody expected is logged without its message, and the app goes on, its vault still
+  open, as the WPF client does. Some end the app instead. One that leaves a thread other
+  than the UI's is logged in the same way first. One that comes on the UI thread while no
+  page is on screen, when the app starts for instance, or that Android's own code raises
+  by itself, is also written by Android in the system's log, with its message, which can
+  hold a path or a name: ordinary apps cannot read that log, but `adb` and a bug report
+  can.
 
 The vault will stay an ordinary `.pku` in a folder the user picks. The code that
 reads and writes that folder is shared and tested (`GUI/Presentation/Vaults/`);
