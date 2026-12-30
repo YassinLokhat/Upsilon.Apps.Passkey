@@ -94,6 +94,20 @@ namespace UnitTests.Presentation
          _ = updatedBlank.Message.Should().NotContain("set to");
       }
 
+      [TestMethod]
+      [DataRow(ActivityEventType.ImportingDataStarted, nameof(Strings.Activity_ImportingDataStarted))]
+      [DataRow(ActivityEventType.ExportingDataStarted, nameof(Strings.Activity_ExportingDataStarted))]
+      /*
+       * An older version wrote the name of the file, which can come from somebody else: a
+       * character that turns the text around shows as its code.
+      */
+      public void Case02_FileName_ShowsTheCodeOfAHiddenCharacter(ActivityEventType eventType, string resourceKey)
+      {
+         ActivityViewModel activity = new(new Activity(DateTime.Now.Ticks, "id", null, null, null, null, "a\u202Evsc.json", null, eventType, needsReview: false));
+
+         _ = activity.Message.Should().Be(Strings.Format(resourceKey, "a[U+202E]vsc.json"));
+      }
+
       private static string _expectedFailure(string resourceKey, ImportExportError error)
       {
          string reason = EnumDisplayHelper.FormatFieldValue(nameof(ImportExportError), error.ToString());

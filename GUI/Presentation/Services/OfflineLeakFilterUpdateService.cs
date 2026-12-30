@@ -1,3 +1,4 @@
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.Utils;
 using Upsilon.Apps.Passkey.Utils.LeakFilter;
@@ -235,7 +236,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             {
                // Corrupt .pkbf throws HibpBloomCorruptException:
                // skip + log — never rebuild multi-GiB from auto-update.
-               AppServices.Log.Error("Offline leak filter: auto-update failed", ex);
+               AppServices.Log.Error($"Offline leak filter: auto-update failed: {ErrorText.ForLog(ex)}");
             }
          });
       }

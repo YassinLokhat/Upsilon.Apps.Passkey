@@ -10,6 +10,6 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Ports
 
       void Warn(string message);
 
-      void Error(string message, Exception? exception = null);
+      void Error(string message);
    }
 }

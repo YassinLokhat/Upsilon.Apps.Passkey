@@ -36,7 +36,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
 
       public Task InfoAsync(string text, string title, CancellationToken cancellationToken = default)
       {
-         Info(text, title);
+         _showMessage(text, title, MessageBoxImage.Information);
          return Task.CompletedTask;
       }
 
@@ -53,18 +53,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       }
 
       public Task<string?> PickBrowseFolderAsync(string title, string defaultPath, CancellationToken cancellationToken = default)
-         => Task.FromResult(PickBrowseFolder(title, defaultPath));
+         => Task.FromResult(_pickBrowseFolder(title, defaultPath));
 
       public Task<string?> PickOpenFileAsync(string filter, string title, CancellationToken cancellationToken = default)
-         => Task.FromResult(PickOpenFile(filter, title));
+         => Task.FromResult(_pickOpenFile(filter, title));
 
       public Task<string?> PickSaveFileAsync(string filter, string title, string? defaultFileName = null, string? initialDirectory = null, CancellationToken cancellationToken = default)
-         => Task.FromResult(PickSaveFile(filter, title, defaultFileName, initialDirectory));
+         => Task.FromResult(_pickSaveFile(filter, title, defaultFileName, initialDirectory));
 
       /// <summary>
       /// A token already cancelled gives <c>default</c> without showing anything.
-      /// A modal window does not observe a later cancellation: no caller passes
-      /// a token yet.
+      /// A modal window does not observe a later cancellation: the token ends with
+      /// the vault, whose window closes those it owns.
       /// </summary>
       public Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default)
       {
@@ -80,7 +80,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
             GeneratePasswordRequest => PasswordGenerator.ShowGeneratePasswordDialog(),
             InsertIdentifierRequest r => InsertIdentifierView.InsertIdentifierDialog(r.Identifiers, r.Current),
             ShowQrCodeRequest r => _done(() => QrCodeView.ShowQrCode(r.Content, r.DelayMilliseconds)),
-            ConfirmCredentialsRequest r => CredentialsConfirmationView.ShowConfirmationDialog(r.Credentials, r.IsNew),
+            ConfirmCredentialsRequest r => CredentialsConfirmationView.ShowConfirmationDialog(r.ViewModel),
             ActivitiesRequest r => _done(() => ShowSingleton(
                () => new UserActivitiesView(r.NeedsReview),
                view => view.ViewModel.Apply(r))),
@@ -190,23 +190,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          }
       }
 
-      public MessageBoxResult Confirm(string text, string title, MessageBoxButton button = MessageBoxButton.YesNo, MessageBoxImage image = MessageBoxImage.Question)
+      public void Warn(string text, string title) => _showMessage(text, title, MessageBoxImage.Warning);
+
+      public void Error(string text, string title) => _showMessage(text, title, MessageBoxImage.Error);
+
+      private static void _showMessage(string text, string title, MessageBoxImage image)
       {
          Window? owner = _resolveOwner();
          _keepFocus();
-         return ThemedMessageBoxView.Show(owner, text, title, button, image);
+         _ = ThemedMessageBoxView.Show(owner, text, title, MessageBoxButton.OK, image);
       }
 
-      public void Info(string text, string title)
-         => _ = Confirm(text, title, MessageBoxButton.OK, MessageBoxImage.Information);
-
-      public void Warn(string text, string title)
-         => _ = Confirm(text, title, MessageBoxButton.OK, MessageBoxImage.Warning);
-
-      public void Error(string text, string title)
-         => _ = Confirm(text, title, MessageBoxButton.OK, MessageBoxImage.Error);
-
-      public string? PickBrowseFolder(string title, string defaultPath)
+      private static string? _pickBrowseFolder(string title, string defaultPath)
       {
          OpenFolderDialog dialog = new()
          {
@@ -218,7 +213,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          return (dialog.ShowDialog() ?? false) ? dialog.FolderName : null;
       }
 
-      public string? PickOpenFile(string filter, string title)
+      private static string? _pickOpenFile(string filter, string title)
       {
          OpenFileDialog dialog = new()
          {
@@ -230,7 +225,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
          return (dialog.ShowDialog() ?? false) ? dialog.FileName : null;
       }
 
-      public string? PickSaveFile(string filter, string title, string? defaultFileName = null, string? initialDirectory = null)
+      private static string? _pickSaveFile(string filter, string title, string? defaultFileName, string? initialDirectory)
       {
          SaveFileDialog dialog = new()
          {

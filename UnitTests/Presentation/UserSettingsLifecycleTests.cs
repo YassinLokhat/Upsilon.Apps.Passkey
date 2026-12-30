@@ -65,7 +65,7 @@ namespace UnitTests.Presentation
       */
       public async Task Case01_Editor_LoadsSettingsAndBuildsAlertList()
       {
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          _ = vm.IsNewUser.Should().BeFalse();
          _ = vm.Username.Should().Be(TestUsername);
          _ = vm.Title.Should().NotBeNullOrEmpty();
@@ -122,7 +122,7 @@ namespace UnitTests.Presentation
       */
       public async Task Case02_PlainSave_WritesSettingsAndCloses()
       {
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          int closed = 0;
          vm.CloseRequested += (_, _) => closed++;
 
@@ -160,13 +160,13 @@ namespace UnitTests.Presentation
       public async Task Case03_UsernameChange_ConfirmsThenRenamesTheVault()
       {
          string oldFile = Path.GetFullPath(_database!.DatabaseFile);
-         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = RenamedUsername };
 
          await vm.SaveAsync();
          _ = _database.User!.Username.Should().Be(TestUsername, "the stored credentials were not confirmed");
          _ = AppServices.Session.Database.Should().NotBeNull();
 
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(RenamedUsername);
          int closed = 0;
          vm.CloseRequested += (_, _) => closed++;
          await vm.SaveAsync();
@@ -176,7 +176,7 @@ namespace UnitTests.Presentation
          string renamed = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
          _ = SpinWait.SpinUntil(() => File.Exists(renamed), TimeSpan.FromSeconds(10)).Should().BeTrue();
          _ = File.Exists(oldFile).Should().BeFalse();
-         _ = _dialogs.ShownRequests.OfType<ConfirmCredentialsRequest>().Select(r => r.IsNew).Should().Equal(false, false, true);
+         _ = _dialogs.ShownRequests.OfType<ConfirmCredentialsRequest>().Select(r => r.ViewModel.IsNew).Should().Equal(false, false, true);
       }
 
       [TestMethod]
@@ -187,9 +187,9 @@ namespace UnitTests.Presentation
       {
          string target = Path.Join(Path.GetDirectoryName(Path.GetFullPath(_database!.DatabaseFile)), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
          File.WriteAllText(target, "occupied");
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(RenamedUsername);
 
-         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = RenamedUsername };
          await vm.SaveAsync();
 
          _ = _dialogs.LastError.Should().Contain(Path.GetFileName(target));
@@ -205,7 +205,7 @@ namespace UnitTests.Presentation
       public async Task Case05_Delete_AsksTwiceThenDeletes()
       {
          string file = Path.GetFullPath(_database!.DatabaseFile);
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          _dialogs.ConfirmAnswer = DialogResult.No;
          await ((AsyncRelayCommand)vm.DeleteCommand).ExecuteAsync(null);
@@ -213,7 +213,7 @@ namespace UnitTests.Presentation
          await vm.DeleteAsync();
          _ = File.Exists(file).Should().BeTrue("the credentials were not confirmed");
 
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials();
          int closed = 0;
          vm.CloseRequested += (_, _) => closed++;
          await vm.DeleteAsync();
@@ -227,7 +227,7 @@ namespace UnitTests.Presentation
          await vm.DeleteAsync();
          await vm.ImportAsync();
          await vm.ExportAsync(json: true);
-         _ = (await UserSettingsViewModel.ConfirmStoredCredentialsAsync()).Should().BeFalse();
+         _ = _dialogs.Infos.Should().ContainSingle();
       }
 
       [TestMethod]
@@ -238,7 +238,7 @@ namespace UnitTests.Presentation
       */
       public async Task Case06_ExportImport_GoThroughPickedFiles()
       {
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          _ = _database!.User!.AddService("Exported service");
 
          // Unsaved change, declined save: nothing is exported.
@@ -301,7 +301,7 @@ namespace UnitTests.Presentation
          await using (written.ConfigureAwait(false))
          {
             _ = written.Extension.Should().Be(".json");
-            _ = written.DisplayName.Should().Be("data.json");
+            _ = written.FileName.Should().Be("data.json");
             written.Stream.WriteByte(42);
          }
 
@@ -345,7 +345,7 @@ namespace UnitTests.Presentation
 
          // The same settings, notifying no alert, and no services. The test
          // vault has no session timeouts, which an import refuses.
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          string json = Path.Join(_exchangeDirectory, "settings.json");
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          _dialogs.SaveFileAnswer = json;
@@ -374,7 +374,7 @@ namespace UnitTests.Presentation
       */
       public async Task Case09_ImportThenSave_KeepsTheImportedSettings()
       {
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          string json = Path.Join(_exchangeDirectory, "settings.json");
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          _dialogs.SaveFileAnswer = json;
@@ -414,19 +414,19 @@ namespace UnitTests.Presentation
       public async Task Case10_SessionEnd_AsksToCloseOnce_AndSaveCreatesNoVault()
       {
          AppServices.Paths = new FakeAppPaths(_exchangeDirectory);
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          IDialogViewModel<bool> dialog = vm;
          int closed = 0;
          dialog.CloseRequested += (_, _) => closed++;
          _ = vm.IsCloseRequested.Should().BeFalse();
          _ = dialog.Result.Should().BeTrue();
+         _dialogs.KnowCredentials();
 
          _database!.Close();
 
          _ = closed.Should().Be(1);
          _ = vm.IsCloseRequested.Should().BeTrue();
 
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          await vm.SaveAsync();
 
@@ -444,7 +444,7 @@ namespace UnitTests.Presentation
       {
          QueuedUiDispatcher ui = new();
          AppServices.Ui = ui;
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          int closed = 0;
          vm.CloseRequested += (_, _) => closed++;
 
@@ -461,50 +461,47 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * The gate before the settings: with a vault open, its stored
-       * credentials are asked again, then wiped from the request; without one
-       * (new user), the settings open at once.
+       * The settings belong to the vault whose credentials were typed, never to the one that is
+       * open by then: once another vault is the session's, they ask and write nothing.
       */
-      public async Task Case11_ConfirmAccess_AsksTheStoredCredentials_OnlyWithAnOpenVault()
+      public async Task Case11_Settings_BelongToTheVaultOfTheirAccess()
       {
-         int asked = 0;
-         _dialogs.Showing = request =>
-         {
-            ConfirmCredentialsRequest confirm = (ConfirmCredentialsRequest)request;
-            _ = confirm.IsNew.Should().BeFalse();
-            _ = confirm.Credentials.Should().HaveCount(3).And.StartWith(TestUsername);
-            asked++;
-         };
+         UserSettingsAccess access = ViewModelTestServices.GetSettingsAccess();
+         _dialogs.KnowCredentials();
+         IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), RenamedUsername);
+         int timeout = _database!.User!.Settings.LogoutTimeout;
+         int otherTimeout = other.User!.Settings.LogoutTimeout;
+         AppServices.Session.EndSession(closeDatabase: false);
+         AppServices.Session.StartSession(other);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
 
-         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse("the stored credentials were not confirmed");
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeTrue();
+         using UserSettingsViewModel vm = new(access);
+         _ = vm.Username.Should().Be(TestUsername);
+         vm.LogoutTimeout = Math.Max(timeout, otherTimeout) + 1;
+         await vm.SaveAsync();
+         await vm.DeleteAsync();
 
-         _ = asked.Should().Be(2);
-         _ = _dialogs.ShownRequests.OfType<ConfirmCredentialsRequest>()
-            .SelectMany(r => r.Credentials).Should().OnlyContain(c => c == null, "the stored credentials are wiped once answered");
-
-         AppServices.Session.EndSession();
-         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeTrue("a new user has no stored credentials");
-         _ = asked.Should().Be(2);
+         _ = _dialogs.ShownRequests.Should().BeEmpty();
+         _ = _dialogs.ConfirmCount.Should().Be(0);
+         _ = _database.User.Settings.LogoutTimeout.Should().Be(timeout);
+         _ = other.User.Settings.LogoutTimeout.Should().Be(otherTimeout);
+         _database.Close();
       }
 
       [TestMethod]
       /*
-       * Auto-logout closes the vault before the host ends the session: the
-       * gate refuses its settings without asking, and settings built then
-       * close at once, never offering to create a vault.
+       * Auto-logout closes the vault between the gate and the settings, before the host
+       * ends the session: they close at once, never offering to create a vault.
       */
-      public async Task Case13_VaultClosedBeforeTheSessionEnds_IsRefused_AndCreatesNoVault()
+      public async Task Case13_VaultClosedBeforeTheSettingsOpen_AsksToClose_AndCreatesNoVault()
       {
          AppServices.Paths = new FakeAppPaths(_exchangeDirectory);
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(RenamedUsername, "first passkey");
          _dialogs.ConfirmAnswer = DialogResult.Yes;
+         UserSettingsAccess access = ViewModelTestServices.GetSettingsAccess();
          _database!.Close();
 
-         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse();
-
-         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         using UserSettingsViewModel vm = new(access) { Username = RenamedUsername };
          _ = vm.IsCloseRequested.Should().BeTrue();
          vm.Passkeys.Entries[0].Attach(new FakeSecretInput { Value = "first passkey" });
          await vm.SaveAsync();
@@ -514,31 +511,32 @@ namespace UnitTests.Presentation
       }
 
       [TestMethod]
-      [DataRow(false)]
-      [DataRow(true)]
       /*
-       * The gate's prompt can outlive the session: once the vault is closed
-       * (auto-logout), or is no longer the session's although still open, the
-       * right credentials open no settings.
+       * Another vault is open by the time the deletion runs: only the vault whose credentials
+       * were confirmed could go, and it is no longer the session's. Both files stay.
       */
-      public async Task Case14_ConfirmAccess_RefusesOnceTheSessionEndsDuringThePrompt(bool vaultStaysOpen)
+      public async Task Case14_Delete_OnceAnotherVaultIsOpen_DeletesNothing()
       {
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         _dialogs.Showing = _ =>
+         string file = Path.GetFullPath(_database!.DatabaseFile);
+         IDatabase other = UnitTestsHelper.CreateTestDatabase(UnitTestsHelper.GetRandomStringArray(2), RenamedUsername);
+         string otherFile = Path.GetFullPath(other.DatabaseFile);
+         _dialogs.ConfirmAnswer = DialogResult.Yes;
+         _dialogs.KnowCredentials();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
+         vm.CloseRequested += (_, _) =>
          {
-            if (vaultStaysOpen)
-            {
-               AppServices.Session.EndSession(closeDatabase: false);
-            }
-            else
-            {
-               _database!.Close();
-            }
+            AppServices.Session.EndSession(closeDatabase: false);
+            AppServices.Session.StartSession(other);
          };
 
-         _ = (await UserSettingsViewModel.ConfirmAccessAsync()).Should().BeFalse();
-         _ = _dialogs.ShownRequests.Should().ContainSingle();
-         _database!.Close();
+         await vm.DeleteAsync();
+
+         _ = _dialogs.LastError.Should().Be(Strings.Msg_SessionEndedBeforeDelete);
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = File.Exists(file).Should().BeTrue();
+         _ = File.Exists(otherFile).Should().BeTrue();
+         _ = AppServices.Session.Database.Should().BeSameAs(other, "its session goes on");
+         _database.Close();
       }
 
       [TestMethod]
@@ -567,8 +565,8 @@ namespace UnitTests.Presentation
          File.WriteAllText(import, "[]");
          _dialogs.OpenFileAnswer = import;
          _dialogs.SaveFileAnswer = export;
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new();
+         _dialogs.KnowCredentials(RenamedUsername);
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          void closeVault() => _database!.Close();
 
          switch (action)
@@ -643,8 +641,8 @@ namespace UnitTests.Presentation
       {
          string vaultFile = Path.GetFullPath(_database!.DatabaseFile);
          _dialogs.ConfirmAnswer = DialogResult.Yes;
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new();
+         _dialogs.KnowCredentials();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          _dialogs.Showing = _ =>
          {
             if (sessionMoved)
@@ -676,10 +674,10 @@ namespace UnitTests.Presentation
       {
          string oldFile = Path.GetFullPath(_database!.DatabaseFile);
          string renamed = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(RenamedUsername);
          _dialogs.Informing = _database.Close;
 
-         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = RenamedUsername };
          await vm.SaveAsync();
 
          _ = File.Exists(renamed).Should().BeTrue();
@@ -697,10 +695,10 @@ namespace UnitTests.Presentation
       {
          string oldFile = Path.GetFullPath(_database!.DatabaseFile);
          string taken = Path.Join(Path.GetDirectoryName(oldFile), AppServices.Cryptography.GetHash(RenamedUsername) + ".pku");
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
+         _dialogs.KnowCredentials(RenamedUsername);
          _dialogs.Informing = () => File.WriteAllText(taken, "other");
 
-         using UserSettingsViewModel vm = new() { Username = RenamedUsername };
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess()) { Username = RenamedUsername };
          await vm.SaveAsync();
 
          _ = File.ReadAllText(taken).Should().Be("other");
@@ -718,8 +716,8 @@ namespace UnitTests.Presentation
       {
          string file = Path.GetFullPath(_database!.DatabaseFile);
          _dialogs.ConfirmAnswer = DialogResult.Yes;
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new();
+         _dialogs.KnowCredentials();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          DateTime ours = File.GetLastWriteTimeUtc(file);
          File.SetLastWriteTimeUtc(file, ours.AddMinutes(-5));
 
@@ -742,8 +740,8 @@ namespace UnitTests.Presentation
       {
          string file = Path.GetFullPath(_database!.DatabaseFile);
          _dialogs.ConfirmAnswer = DialogResult.Yes;
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new();
+         _dialogs.KnowCredentials();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          vm.CloseRequested += (_, _) => AppServices.Session.EndSession();
 
          await vm.DeleteAsync();
@@ -764,7 +762,7 @@ namespace UnitTests.Presentation
       {
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          _dialogs.OpenFileAnswer = _dialogs.SaveFileAnswer = Path.Join(_exchangeDirectory, "missing", "file.json");
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          await (isExport ? vm.ExportAsync(json: true) : vm.ImportAsync());
 
@@ -801,7 +799,7 @@ namespace UnitTests.Presentation
          _ = Directory.CreateDirectory(_exchangeDirectory);
          _dialogs.ConfirmAnswer = DialogResult.Yes;
          _dialogs.OpenFileAnswer = _dialogs.SaveFileAnswer = Path.Join(_exchangeDirectory, "export.json");
-         using (UserSettingsViewModel exporting = new())
+         using (UserSettingsViewModel exporting = new(ViewModelTestServices.GetSettingsAccess()))
          {
             await exporting.ExportAsync(json: true);
          }
@@ -809,7 +807,7 @@ namespace UnitTests.Presentation
          user.DeleteService(user.Services.Single());
          user.Settings.LogoutTimeout = 3;
          _database.Save();
-         using UserSettingsViewModel vm = new();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
          serialization.Serializing = static value => _ = value is User ? throw new IOException("full") : false;
 
          await vm.ImportAsync();
@@ -832,8 +830,8 @@ namespace UnitTests.Presentation
          string file = Path.GetFullPath(_database!.DatabaseFile);
          AppServices.Session.TrackVaultSource(_database, new HeldLeftoverSource(file));
          _dialogs.ConfirmAnswer = DialogResult.Yes;
-         _dialogs.ViewResults[typeof(ConfirmCredentialsRequest)] = true;
-         using UserSettingsViewModel vm = new();
+         _dialogs.KnowCredentials();
+         using UserSettingsViewModel vm = new(ViewModelTestServices.GetSettingsAccess());
 
          await vm.DeleteAsync();
 

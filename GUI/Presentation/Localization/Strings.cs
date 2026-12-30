@@ -15,13 +15,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          typeof(Strings).Assembly);
 
       public static string Get(string name)
-         => _manager.GetString(name, CultureInfo.CurrentUICulture) ?? name;
+         => _manager.GetString(name, LocalizationService.Culture) ?? name;
 
       public static string GetNeutral(string name)
          => _manager.GetString(name, CultureInfo.InvariantCulture) ?? name;
 
       public static string Format(string name, params object?[] args)
-         => string.Format(CultureInfo.CurrentCulture, Get(name), args);
+         => string.Format(LocalizationService.Culture, Get(name), args);
 
       /// <summary>
       /// Formats a count with the right grammatical number: <c>{name}One</c> for the
@@ -30,7 +30,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       public static string FormatCount(string name, int count)
       {
          bool singular = count == 1
-            || (count == 0 && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr");
+            || (count == 0 && LocalizationService.Culture.TwoLetterISOLanguageName == "fr");
          return Format(singular ? $"{name}One" : name, count);
       }
 

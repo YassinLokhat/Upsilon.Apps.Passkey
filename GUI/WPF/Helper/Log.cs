@@ -1,5 +1,8 @@
 ﻿using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
+using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 {
@@ -18,14 +21,11 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
          try
          {
-            string directory = Path.Join(
-               Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-               "Passkey",
-               "logs");
+            string directory = DesktopAppPaths.UserLogDirectory;
 
             _ = Directory.CreateDirectory(directory);
 
-            string file = Path.Join(directory, $"app-{DateTime.Now:yyyyMMdd}.log");
+            string file = Path.Join(directory, $"app-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
 
             TextWriterTraceListener fileListener = new(file, "PasskeyFile");
             _ = _source.Listeners.Add(fileListener);
@@ -55,12 +55,13 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
 
       public static void Error(string message) => _source.TraceEvent(TraceEventType.Error, 0, _format(message));
 
+      /// <summary>An error nobody expected: its type, code and stack, never its message, which may hold a path or a name.</summary>
       public static void Error(Exception exception, string message)
-         => _source.TraceEvent(TraceEventType.Error, 0, _format($"{message}: {exception}"));
+         => Error($"{message}: {ErrorText.TraceForLog(exception)}");
 
       public static void Flush() => _source.Flush();
 
       private static string _format(string message)
-         => $"[{DateTime.Now:HH:mm:ss.fff}] {message}";
+         => $"[{DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)}] {message}";
    }
 }

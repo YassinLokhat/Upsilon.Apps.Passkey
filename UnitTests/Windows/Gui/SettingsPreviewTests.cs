@@ -49,7 +49,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       [TestMethod]
       public void UserSettings_ThemeAndLanguage_PreviewAndRevert()
       {
-         UserSettingsViewModel vm = new();
+         UserSettingsViewModel vm = new(GuiTestServices.GetSettingsAccess());
 
          vm.SelectedTheme = vm.Themes.First(t => t.Code == ThemeService.LightCode);
          vm.SelectedLanguage = vm.Languages.First(l => l.Code == "fr");
@@ -67,7 +67,7 @@ namespace Upsilon.Apps.Passkey.UnitTests.Windows.Gui
       public void UserSettings_SystemTheme_PreviewsWindowsTheme()
       {
          ThemeService.DetectSystemLightTheme = static () => true;
-         UserSettingsViewModel vm = new();
+         UserSettingsViewModel vm = new(GuiTestServices.GetSettingsAccess());
          _ = vm.SelectedTheme.Code.Should().Be(ThemeService.SystemCode, "without a theme of its own, Windows' shows");
 
          vm.SelectedTheme = vm.Themes.First(t => t.Code == ThemeService.DarkCode);

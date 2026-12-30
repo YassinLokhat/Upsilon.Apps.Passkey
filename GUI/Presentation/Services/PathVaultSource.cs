@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
@@ -14,9 +15,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
 
       public string WorkingPath { get; private set; }
 
-      public string DisplayName => Path.GetFileName(WorkingPath);
+      public string DisplayName => NameText.Show(Path.GetFileName(WorkingPath));
 
-      public string Location => WorkingPath;
+      public string Location => NameText.Show(WorkingPath);
 
       public bool IsWorkingCopy => false;
 
@@ -106,7 +107,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          => Path.GetFullPath(Path.Join(folder, fileName));
 
       public Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default)
-         => Task.FromResult(folder);
+         => Task.FromResult(NameText.Show(folder));
 
       public Task<bool> ExistsAsync(string location, CancellationToken cancellationToken = default)
          => Task.FromResult(File.Exists(location));

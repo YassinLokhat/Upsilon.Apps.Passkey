@@ -780,6 +780,80 @@ namespace UnitTests.Presentation
          _ = (await shown).Should().Be(VaultEnd.Exit);
       }
 
+      [TestMethod]
+      /*
+       * A host whose display returns at once: .NET gives the thread its former culture back as
+       * soon as the vault is shown. The vault stays in its own language all the same, and the
+       * login comes back in the system's.
+      */
+      public async Task Case27_DisplayThatReturnsAtOnce_KeepsTheVaultsLanguage()
+      {
+         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(LocalizationService.DefaultLanguageCode);
+         _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode);
+         string english = Strings.Login_EnterPasskeys;
+
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode, "the thread went back to it");
+         _ = LocalizationService.Culture.TwoLetterISOLanguageName.Should().Be("fr");
+         _ = Strings.Login_EnterPasskeys.Should().NotBe(english);
+
+         await _navigator.CloseVaultByUserAsync();
+         _ = await shown;
+
+         _ = Strings.Login_EnterPasskeys.Should().Be(english);
+      }
+
+      [TestMethod]
+      /*
+       * What was typed at the login leaves its fields once, before the vault takes its place. The
+       * login itself is reset later, with its session.
+      */
+      public async Task Case28_Fields_AreClearedOnceBeforeTheVaultShows()
+      {
+         const string FIELDS_CLEARED = "fields cleared";
+         int resets = 0;
+         int resetsWhileShown = -1;
+         _login.CredentialsCleared += (_, _) => _navigator.Log.Add(FIELDS_CLEARED);
+         _login.CredentialsReset += (_, _) => resets++;
+         _navigator.ShowingVault = vault =>
+         {
+            resetsWhileShown = resets;
+            vault.ViewModel.LogoutCommand.Execute(null);
+         };
+
+         _ = await _shell.ShowVaultAsync();
+
+         _ = resetsWhileShown.Should().Be(0);
+         _ = _navigator.Log.Should().Equal(
+            FIELDS_CLEARED,
+            FakeShellNavigator.VaultShown,
+            FakeShellNavigator.VaultClosed,
+            FakeShellNavigator.SessionViewsClosed,
+            SESSION_ENDED,
+            FakeShellNavigator.LoginShown);
+      }
+
+      [TestMethod]
+      /*
+       * Core tells the login first that the vault closed. Something fails there: it is logged,
+       * without its message, and the vault's view still learns it and closes.
+      */
+      public async Task Case29_LoginListenerThatFails_DoesNotKeepTheVaultOpen()
+      {
+         RecordingLog log = new();
+         AppServices.Log = log;
+         _login.SessionEnded += static (_, _) => throw new InvalidOperationException("secret");
+         Task<VaultEnd> shown = _shell.ShowVaultAsync();
+
+         _login.Database!.Close();
+
+         _ = (await shown).Should().Be(VaultEnd.SessionEnded);
+         _ = _navigator.Log.Should().Contain(FakeShellNavigator.VaultClosed).And.EndWith([FakeShellNavigator.LoginShown]);
+         _ = log.Messages.Where(static line => line.StartsWith("ERROR", StringComparison.Ordinal)).Should().ContainSingle().Which
+            .Should().StartWith("ERROR Ending the session of a closed vault failed: InvalidOperationException").And.NotContain("secret");
+      }
+
       /// <summary>Interrupts the first timer creation, inside the view model's constructor.</summary>
       private sealed class InterruptingTimerFactory(Action interrupt) : IUiTimerFactory
       {

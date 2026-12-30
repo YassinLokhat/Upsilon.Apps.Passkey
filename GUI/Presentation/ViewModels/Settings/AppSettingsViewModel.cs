@@ -73,7 +73,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
       /// <summary>
       /// Where the vaults are looked up and created: a path, or the address of a folder of the
-      /// user (<see cref="DefaultFolderLabel"/> is then what to show).
+      /// user. <see cref="DefaultFolderLabel"/> is what to show.
       /// </summary>
       public string DefaultDatabaseDirectory
       {
@@ -93,7 +93,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          }
       } = string.Empty;
 
-      /// <summary>The path, or the own name of the folder; empty while it is not known, or none was chosen.</summary>
+      /// <summary>The path, or the own name of the folder, as it can be shown; empty while it is not known, or none was chosen.</summary>
       public string DefaultFolderLabel
       {
          get;
@@ -490,7 +490,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       {
          string label = _folders is { } folders && folder.Length != 0
             ? await VaultFolderPrompt.GetNameAsync(folders, folder).ConfigureAwait(true)
-            : folder;
+            : NameText.Show(folder);
 
          // Unless another one was chosen meanwhile.
          if (DefaultDatabaseDirectory == folder)

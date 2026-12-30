@@ -32,7 +32,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       {
          (null, _) => string.Empty,
          (_, null) => Strings.Format(nameof(Strings.Login_OtherVersionKept), label),
-         _ => Strings.Format(nameof(Strings.Login_OtherVersionKeptIn), label, folderName),
+         _ => Strings.Format(nameof(Strings.Login_OtherVersionKeptIn), label, NameText.Show(folderName)),
       };
 
       /// <summary>

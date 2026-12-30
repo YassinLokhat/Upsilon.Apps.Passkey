@@ -122,6 +122,25 @@ namespace UnitTests.Presentation
          }
       }
 
+      [TestMethod]
+      /*
+       * Its name and its folder's can come from somebody else: they show with the code of a
+       * character that turns the text around. The path stays the one that opens the file.
+       */
+      public void ShownTexts_HaveTheCodeOfAHiddenCharacter()
+      {
+         string folder = Path.Join(Path.GetFullPath(Path.GetTempPath()), "a\u202Ereihc");
+         string shownFolder = Path.Join(Path.GetFullPath(Path.GetTempPath()), "a[U+202E]reihc");
+         string path = Path.Join(folder, "b\u202Ecilbup.pku");
+
+         PathVaultSource source = new(path);
+
+         _ = source.DisplayName.Should().Be("b[U+202E]cilbup.pku");
+         _ = source.Location.Should().Be(Path.Join(shownFolder, "b[U+202E]cilbup.pku"));
+         _ = source.WorkingPath.Should().Be(path);
+         _ = _now(new PathVaultSourceFactory().GetFolderLabelAsync(folder)).Should().Be(shownFolder);
+      }
+
       private static T _now<T>(Task<T> task)
       {
          _ = task.IsCompletedSuccessfully.Should().BeTrue("its callers never wait");

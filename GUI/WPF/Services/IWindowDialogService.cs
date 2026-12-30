@@ -3,10 +3,9 @@
 namespace Upsilon.Apps.Passkey.GUI.WPF.Services
 {
    /// <summary>
-   /// WPF-only window hosting and blocking message boxes. ViewModels use the
-   /// shared async <see cref="Presentation.Services.IDialogService"/>; the
-   /// blocking members remain for code-behind that cannot await, such as the
-   /// handler of unhandled exceptions.
+   /// WPF-only window hosting, and the blocking message boxes of code-behind that
+   /// cannot await, such as the handler of unhandled exceptions. ViewModels use the
+   /// shared async <see cref="Presentation.Services.IDialogService"/>.
    /// </summary>
    internal interface IWindowDialogService
    {
@@ -29,28 +28,10 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Services
       /// <summary>Closes the singleton window of type <typeparamref name="TWindow"/> if any, after the windows it owns.</summary>
       void Close<TWindow>() where TWindow : Window;
 
-      /// <summary>Shows a confirmation dialog with the given prompt.</summary>
-      MessageBoxResult Confirm(string text, string title, MessageBoxButton button = MessageBoxButton.YesNo, MessageBoxImage image = MessageBoxImage.Question);
-
-      /// <summary>Shows an information dialog with the given message.</summary>
-      void Info(string text, string title);
-
       /// <summary>Shows a warning dialog with the given message.</summary>
       void Warn(string text, string title);
 
       /// <summary>Shows an error dialog with the given message.</summary>
       void Error(string text, string title);
-
-      /// <summary>Asks the user to pick an existing folder. Returns <c>null</c> when cancelled.</summary>
-      string? PickBrowseFolder(string title, string defaultPath);
-
-      /// <summary>Asks the user to pick an existing file. Returns <c>null</c> when cancelled.</summary>
-      string? PickOpenFile(string filter, string title);
-
-      /// <summary>
-      /// Asks the user to pick a destination file. Returns <c>null</c> when cancelled.
-      /// <paramref name="initialDirectory"/> is used when non-empty and the folder exists.
-      /// </summary>
-      string? PickSaveFile(string filter, string title, string? defaultFileName = null, string? initialDirectory = null);
    }
 }

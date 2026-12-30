@@ -139,7 +139,8 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * On the PC, the usual place of the vaults is a path, shown as it is.
+       * On the PC, the usual place of the vaults is a path. Somebody else can have named one of
+       * its folders: only the text shown has the code of what turns it around.
       */
       public async Task Case05_PathHost_ShowsThePath()
       {
@@ -153,6 +154,23 @@ namespace UnitTests.Presentation
 
          _ = viewModel.DefaultDatabaseDirectory.Should().Be(directory);
          _ = viewModel.DefaultFolderLabel.Should().Be(directory);
+
+         // Windows can give the temporary folder by its short name: the full path has the long one.
+         string parent = Path.GetFullPath(Directory.CreateTempSubdirectory("pku-").FullName);
+         try
+         {
+            directory = Directory.CreateDirectory(Path.Join(parent, "a\u202Ereihc")).FullName;
+            _dialogs.BrowseFolderAnswer = directory;
+
+            await viewModel.BrowseCommand.ExecuteAsync(null);
+
+            _ = viewModel.DefaultDatabaseDirectory.Should().Be(directory);
+            _ = viewModel.DefaultFolderLabel.Should().Be(Path.Join(parent, "a[U+202E]reihc"));
+         }
+         finally
+         {
+            Directory.Delete(parent, recursive: true);
+         }
       }
 
       private static InMemorySettingsStore _useSettings(AppSettings settings)

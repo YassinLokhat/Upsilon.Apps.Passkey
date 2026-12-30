@@ -2,8 +2,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Models
 {
    /// <summary>
    /// Opens the user (vault) settings; completes when the view closes. The
-   /// host's handler first runs <see cref="ViewModels.Settings.UserSettingsViewModel.ConfirmAccessAsync"/>
-   /// and shows nothing when it gives <c>false</c>.
+   /// host's handler first asks for the right to
+   /// (<see cref="ViewModels.Settings.UserSettingsAccess.RequestAsync"/>), and shows nothing when
+   /// it is refused.
    /// </summary>
    internal sealed record UserSettingsRequest : IViewRequest<bool>;
 

@@ -43,6 +43,9 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Every call, with the names it was given.</summary>
       public List<string> Calls { get; } = [];
 
+      /// <summary>What the folders are called: "Other" when they are not here.</summary>
+      public Dictionary<string, string> DisplayNames { get; } = new(StringComparer.Ordinal) { [Folder] = FolderName };
+
       /// <summary>What <see cref="KeepOnly"/> last kept.</summary>
       public IReadOnlySet<string>? Kept { get; private set; }
 
@@ -159,7 +162,7 @@ namespace UnitTests.Presentation.Fakes
          => _call("GetDisplayName", () =>
          {
             _ = _find(folder);
-            return folder == Folder ? FolderName : "Other";
+            return DisplayNames.GetValueOrDefault(folder, "Other");
          });
 
       public IReadOnlyList<string> List(string folder)

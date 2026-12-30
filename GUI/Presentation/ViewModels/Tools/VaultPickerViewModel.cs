@@ -38,7 +38,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
       public PickedVault? Result { get; private set; }
 
-      /// <summary>Picks the vault whose name is the parameter, and closes the view.</summary>
+      /// <summary>Picks the vault whose <see cref="VaultChoice.Name"/> is the parameter, and closes the view.</summary>
       public RelayCommand PickCommand { get; }
 
       public AsyncRelayCommand OtherFolderCommand { get; }
@@ -52,8 +52,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          private set => SetProperty(ref field, value);
       } = string.Empty;
 
-      /// <summary>File names, sorted.</summary>
-      public IReadOnlyList<string> Vaults
+      /// <summary>Sorted by file name.</summary>
+      public IReadOnlyList<VaultChoice> Vaults
       {
          get;
          private set => SetProperty(ref field, value);
@@ -126,7 +126,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          try
          {
             FolderName = await _vaults.GetFolderLabelAsync(folder).ConfigureAwait(true);
-            Vaults = await _vaults.ListVaultsAsync(folder).ConfigureAwait(true);
+            IReadOnlyList<string> names = await _vaults.ListVaultsAsync(folder).ConfigureAwait(true);
+            Vaults = [.. names.Select(static name => new VaultChoice(name))];
             return Vaults.Count == 0 ? Strings.Msg_NoVaultInFolder : string.Empty;
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -188,7 +189,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          await using (file.ConfigureAwait(true))
          {
-            return (file.DisplayName, await Task.Run(() => _readAsync(file.Stream)).ConfigureAwait(true));
+            return (file.FileName, await Task.Run(() => _readAsync(file.Stream)).ConfigureAwait(true));
          }
       }
 
@@ -221,7 +222,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
          {
             if (!await _vaults.AddAsync(folder, name, vault).ConfigureAwait(true))
             {
-               return Strings.Format(nameof(Strings.Msg_VaultTargetExists), name);
+               return Strings.Format(nameof(Strings.Msg_VaultTargetExists), NameText.Show(name));
             }
          }
          catch (CorruptedSourceException)
@@ -240,5 +241,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools
 
          return WriteBackText.Join(Strings.Msg_VaultAdded, await _listAsync().ConfigureAwait(true));
       }
+   }
+
+   /// <summary>One vault of the list.</summary>
+   /// <param name="Name">Its file name, for <see cref="VaultPickerViewModel.PickCommand"/>.</param>
+   internal sealed record VaultChoice(string Name)
+   {
+      /// <summary>What the list shows.</summary>
+      public string Text => NameText.Show(Name);
    }
 }

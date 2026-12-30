@@ -56,7 +56,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
       public string Locate(string folder, string fileName) => $"{folder}{SEPARATOR}{fileName}";
 
       public Task<string> GetFolderLabelAsync(string folder, CancellationToken cancellationToken = default)
-         => _runAsync(() => Folders.GetDisplayName(folder), cancellationToken);
+         => _runAsync(() => NameText.Show(Folders.GetDisplayName(folder)), cancellationToken);
 
       /// <summary>
       /// Whether the vault is in the folder, or would be back there as soon as it is opened: a
@@ -389,7 +389,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
             if (_failures.TryGetValue(copy.Id, out Exception? failure))
             {
-               left.Add(new UnsentVault(copy.Id, copy.Record?.FolderName ?? "?", ErrorText.Describe(failure)));
+               left.Add(new UnsentVault(copy.Id, NameText.Show(copy.Record?.FolderName ?? "?"), ErrorText.Describe(failure)));
             }
          }
 
@@ -463,8 +463,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
             // Its last name, unless a conflict in the other folder gave it: that means nothing here.
             string localName = Path.GetFileName(copy.VaultPath);
             string fileName = former is not null && FolderNames.ConflictLabel(former.FileName) is null ? former.FileName : localName;
-            newName = Folders.GetDisplayName(folder);
-            copy.Save(new VaultRecord(folder, newName, fileName, localName));
+            string folderName = Folders.GetDisplayName(folder);
+            copy.Save(new VaultRecord(folder, folderName, fileName, localName));
+            newName = NameText.Show(folderName);
          }
 
          try
@@ -567,7 +568,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
 
    /// <summary>A vault whose last changes are only on this device.</summary>
    /// <param name="Id">For <see cref="FolderVaults.MoveUnsentAsync"/>.</param>
-   /// <param name="FolderName">Folder that lacks them; <c>?</c> when unknown.</param>
+   /// <param name="FolderName">Folder that lacks them, as it can be shown; <c>?</c> when unknown.</param>
    /// <param name="Reason">Localized, fit for the middle of a sentence.</param>
    internal sealed record UnsentVault(string Id, string FolderName, string Reason)
    {
@@ -581,7 +582,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Vaults
    internal sealed record UnsentReport(IReadOnlyList<UnsentVault> Left, IReadOnlyList<string> News);
 
    /// <summary>What became of a vault that the user wanted in another folder.</summary>
-   /// <param name="NewFolderName">Name of the folder that has it now; <c>null</c> when it did not move.</param>
+   /// <param name="NewFolderName">Name of the folder that has it now, as it can be shown; <c>null</c> when it did not move.</param>
    /// <param name="News">Localized message for the user; empty when there is nothing to say.</param>
    internal sealed record MoveReport(string? NewFolderName, string News);
 }

@@ -383,5 +383,113 @@ namespace UnitTests.Presentation
          _ = EnumDisplayHelper.FormatFieldValue("Accent", "not-an-accent")
             .Should().Be("not-an-accent");
       }
+
+      [TestMethod]
+      /*
+       * .NET gives a thread its former culture back when the asynchronous method that changed
+       * it returns. The app keeps the language it was given: its caller reads in it, dates too.
+      */
+      public async Task Case19_ApplyInsideAnAsyncMethod_HoldsForItsCaller()
+      {
+         _giveTheThreadACulture();
+         string english = Strings.Login_EnterPasskeys;
+         DateTime date = new(2026, 12, 29);
+
+         await _applyInsideAsync("fr");
+
+         CultureInfo french = CultureInfo.GetCultureInfo("fr");
+         _ = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Should().Be(LocalizationService.DefaultLanguageCode, "the thread went back to it");
+         _ = LocalizationService.Culture.Should().Be(french);
+         _ = Strings.Login_EnterPasskeys.Should().NotBe(english);
+         _ = Strings.Format(nameof(Strings.Login_SelectedVault), date).Should().Contain(date.ToString(french));
+         _ = LocalizationService.TextComparer.Compare("é", "f").Should().BeNegative("lists are sorted as text, not by code");
+      }
+
+      [TestMethod]
+      /*
+       * The thread still says English while the app is in French: going to English is a change,
+       * told once.
+      */
+      public async Task Case20_Apply_ComparesWithTheAppsCulture()
+      {
+         _giveTheThreadACulture();
+         await _applyInsideAsync("fr");
+         int changes = 0;
+         LocalizationService.LanguageChanged += count;
+         try
+         {
+            _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode).Should().BeTrue();
+            _ = LocalizationService.Apply(LocalizationService.DefaultLanguageCode).Should().BeFalse();
+         }
+         finally
+         {
+            LocalizationService.LanguageChanged -= count;
+         }
+
+         _ = changes.Should().Be(1);
+
+         void count(object? sender, EventArgs e) => changes++;
+      }
+
+      [TestMethod]
+      /*
+       * Work started in one language goes on in the one the user picks meanwhile: a message made
+       * on a worker thread is in the language of the app, not in that of its start.
+      */
+      public async Task Case21_WorkerThread_ReadsTheAppsCulture()
+      {
+         _giveTheThreadACulture();
+         string english = Strings.Login_EnterPasskeys;
+         TaskCompletionSource applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+         Task<string> text = Task.Run(async () =>
+         {
+            await applied.Task.ConfigureAwait(false);
+            return Strings.Login_EnterPasskeys;
+         });
+
+         _ = LocalizationService.Apply("fr");
+         applied.SetResult();
+
+         _ = (await text).Should().NotBe(english).And.Be(Strings.Login_EnterPasskeys);
+      }
+
+      [TestMethod]
+      /*
+       * A thread that was never given a culture follows the app's. Applying a language there does
+       * not give it one, which it would keep whatever is applied later elsewhere.
+      */
+      public void Case22_ThreadWithoutACulture_StaysWithout()
+      {
+         string inFrench = string.Empty;
+         string afterwards = string.Empty;
+         Thread thread = new(() =>
+         {
+            _ = LocalizationService.Apply("fr");
+            inFrench = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("es");
+            afterwards = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+         });
+
+         // Unsafe: it does not take the culture of this thread along.
+         thread.UnsafeStart();
+         thread.Join();
+
+         _ = inFrench.Should().Be("fr");
+         _ = afterwards.Should().Be("es");
+      }
+
+      /// <summary>As WPF does with its UI thread: English of its own, whatever is applied elsewhere.</summary>
+      private static void _giveTheThreadACulture()
+      {
+         CultureInfo english = CultureInfo.GetCultureInfo(LocalizationService.DefaultLanguageCode);
+         CultureInfo.CurrentCulture = english;
+         CultureInfo.CurrentUICulture = english;
+      }
+
+      private static async Task _applyInsideAsync(string languageCode)
+      {
+         await Task.CompletedTask;
+         _ = LocalizationService.Apply(languageCode);
+      }
    }
 }

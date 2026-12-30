@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
+using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace UnitTests.Presentation.Fakes
 {
@@ -58,7 +60,17 @@ namespace UnitTests.Presentation.Fakes
 
    internal sealed class FakeDialogService : IDialogService
    {
+      // What the user types when credentials are asked again: those of their vault, or the new ones.
+      private string[] _knownCredentials = [];
+      private string[] _newCredentials = [];
+
       public DialogResult ConfirmAnswer { get; set; } = DialogResult.Cancel;
+
+      /// <summary>
+      /// The answer of <see cref="ConfirmAsync"/> instead of <see cref="ConfirmAnswer"/>, for a
+      /// host whose prompt stays up even once its token is cancelled.
+      /// </summary>
+      public Task<DialogResult>? PendingAnswer { get; set; }
 
       public int ConfirmCount { get; private set; }
 
@@ -73,7 +85,7 @@ namespace UnitTests.Presentation.Fakes
          ConfirmCount++;
          LastConfirmToken = cancellationToken;
          Confirming?.Invoke();
-         return Task.FromResult(ConfirmAnswer);
+         return PendingAnswer ?? Task.FromResult(ConfirmAnswer);
       }
 
       public List<string> Infos { get; } = [];
@@ -157,11 +169,53 @@ namespace UnitTests.Presentation.Fakes
       /// <summary>Result returned for the next requests, keyed by request type.</summary>
       public Dictionary<Type, object?> ViewResults { get; } = [];
 
+      /// <summary>Views stay open for good, even once their token is cancelled.</summary>
+      public bool LeavesViewsOpen { get; set; }
+
+      /// <summary>
+      /// From now on, credentials asked again are typed, by a user who knows them: those of the
+      /// vault open now, or the new ones, which differ by <paramref name="newUsername"/> and
+      /// <paramref name="newPasskeys"/> when given. Until then, nothing is typed.
+      /// </summary>
+      public void KnowCredentials(string? newUsername = null, params string[] newPasskeys)
+      {
+         IUser? user = AppServices.Session.Database?.User;
+         _knownCredentials = user is null ? [] : [user.Username, .. user.Passkeys];
+         _newCredentials = [newUsername ?? user?.Username ?? string.Empty, .. newPasskeys.Length != 0 ? newPasskeys : _knownCredentials.Skip(1)];
+      }
+
       public Task<TResult?> ShowAsync<TResult>(IViewRequest<TResult> request, CancellationToken cancellationToken = default)
       {
+         if (cancellationToken.IsCancellationRequested)
+         {
+            return Task.FromResult<TResult?>(default);
+         }
+
          ShownRequests.Add(request);
          Showing?.Invoke(request);
-         return Task.FromResult(ViewResults.TryGetValue(request.GetType(), out object? result) ? (TResult?)result : default);
+         if (request is ConfirmCredentialsRequest credentials)
+         {
+            _type(credentials.ViewModel);
+         }
+
+         return LeavesViewsOpen
+            ? new TaskCompletionSource<TResult?>().Task
+            : Task.FromResult(ViewResults.TryGetValue(request.GetType(), out object? result) ? (TResult?)result : default);
+      }
+
+      private void _type(CredentialsConfirmationViewModel question)
+      {
+         string[] credentials = question.IsNew ? _newCredentials : _knownCredentials;
+         if (credentials.Length == 0)
+         {
+            return;
+         }
+
+         _ = question.SubmitUsername(credentials[0]);
+         foreach (string passkey in credentials[1..])
+         {
+            _ = question.SubmitPasskey(new FakeSecretInput { Value = passkey });
+         }
       }
    }
 
@@ -292,7 +346,7 @@ namespace UnitTests.Presentation.Fakes
 
       public void Warn(string message) => _add("WARN " + message);
 
-      public void Error(string message, Exception? exception = null) => _add("ERROR " + message);
+      public void Error(string message) => _add("ERROR " + message);
 
       private void _add(string message)
       {

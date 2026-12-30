@@ -77,6 +77,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             Vault = new VaultSurface(database, _navigator, _isUpdateBusy);
             if (!Vault.IsCloseRequested)
             {
+               _login.ClearCredentials();
                await _navigator.ShowVaultAsync(Vault).ConfigureAwait(true);
             }
 

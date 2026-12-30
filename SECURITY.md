@@ -461,16 +461,22 @@ login:
   On an update that changes credentials, the flow is **old credentials first**,
   then **new credentials**. The same **old credentials** prompt also runs before
   vault **Delete** and before opening **User Settings** (where plaintext Export
-  lives). Export itself does **not** re-prompt for credentials (they are already
-  visible in that view) but shows an explicit **plaintext warning** before
-  writing JSON/CSV. Entry is progressive
+  lives). The shared code guarantees that last one on every host: User Settings
+  cannot be created without the access that the prompt gives
+  (`UserSettingsAccess`), good for one opening and for that vault only. A deletion
+  names the vault that was confirmed: another one, opened meanwhile, is never
+  deleted. Only what the user typed answers a prompt (`CredentialsPrompt`), never
+  the host that shows it. Export itself does **not** re-prompt for credentials
+  (they are already visible in that view) but shows an explicit **plaintext
+  warning** before writing JSON/CSV. Entry is progressive
   (username, then each passkey) **without rollback**, deliberately matching
   progressive login: a mistype **intentionally poisons** the in-dialog sequence
   until Escape resets it (later correct
   factors cannot recover it — not a UX defect). Closing the dialog cancels the
-  action, and the prompt closes when the session ends (auto-logout), which
-  cancels it too; User settings act only on the vault they opened on, so an
-  answer given after the session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
+  action. So does the end of the session (auto-logout), even if the host leaves
+  the prompt on the screen: what is typed there afterwards confirms nothing. User
+  settings act only on the vault they opened on, so an answer given after the
+  session ended changes nothing. WPF passkey fields use `SecurePassword` through `PasswordBoxSecretInput`
   (BSTR wiped) like login. Typed factors are not
   retained in the ViewModel. This is a
   **host-side intentionality / anti-mistype control**, not a cryptographic
@@ -551,6 +557,18 @@ login:
   Application logs still live under `%LocalAppData%\Passkey\logs` —
   that path is unrelated to the Bloom filter.
 - **Duplicate-password** and **password-update reminder** alerts are computed locally.
+
+### Names and logs
+
+- **Names chosen by others**: somebody else can have named a vault file or a folder
+  (a shared folder, a file received). In a name or a path, what does not show, turns
+  the text around or piles up accents is shown as its code: `invoice[U+202E]ukp.pku`.
+  The name itself is what still opens the file. Letters that look alike are not told
+  apart, and right-to-left letters can still move the digits and signs next to them, or
+  swap two names of a path.
+- **Application log** (the daily files): an error is logged with its type and code,
+  plus the calls that led to it when nobody expected it, never with its message, which
+  can hold a path or a name.
 
 ### Android host (MAUI, in progress)
 

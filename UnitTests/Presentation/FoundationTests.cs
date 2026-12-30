@@ -1,6 +1,7 @@
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace UnitTests.Presentation
@@ -102,7 +103,7 @@ namespace UnitTests.Presentation
             {
                log.Info("info line");
                log.Warn("warn line");
-               log.Error("error line", new InvalidOperationException("detail"));
+               log.Error("error line");
             }
 
             string file = Directory.GetFiles(directory, "app-*.log").Single();
@@ -154,6 +155,72 @@ namespace UnitTests.Presentation
             ran.Add(step);
             throw new InvalidOperationException($"secret {step}");
          }
+      }
+
+      [TestMethod]
+      /*
+       * An error nobody expected is logged with its type, its code and where it comes from, its
+       * causes too. A message can name a file, a folder or a user: none is written.
+      */
+      public void Case07_TraceForLog_HasTypesCodesAndStacks_NoMessage()
+      {
+         string trace = string.Empty;
+         try
+         {
+            wrap();
+         }
+         catch (InvalidOperationException ex)
+         {
+            trace = ErrorText.TraceForLog(ex);
+         }
+
+         string[] lines = trace.Split(Environment.NewLine);
+         int cause = Array.IndexOf(lines, "FileNotFoundException (0x80070002)");
+         _ = lines[0].Should().Be("InvalidOperationException (0x80131509)");
+         _ = lines[1].Should().Contain(nameof(wrap));
+         _ = cause.Should().BeGreaterThan(1);
+         _ = lines[cause + 1].Should().Contain(nameof(open));
+         _ = trace.Should().NotContain("secret");
+
+         static void wrap()
+         {
+            try
+            {
+               open();
+            }
+            catch (FileNotFoundException ex)
+            {
+               throw new InvalidOperationException("secret user", ex);
+            }
+         }
+
+         static void open() => throw new FileNotFoundException("secret file");
+      }
+
+      [TestMethod]
+      /*
+       * The stack of a Java exception holds its message: only the calls are logged, none here.
+       * An error with several causes logs each of them.
+      */
+      public void Case08_TraceForLog_KeepsNoStackText_AndEveryCause()
+      {
+         AggregateException several = new(
+            "secret",
+            new TalkativeException(),
+            new FileNotFoundException("secret file", new TimeoutException("secret")));
+
+         string trace = ErrorText.TraceForLog(several);
+
+         _ = trace.Split(Environment.NewLine).Should().Equal(
+            "AggregateException (0x80131500)",
+            "TalkativeException (0x80131500)",
+            "FileNotFoundException (0x80070002)",
+            "TimeoutException (0x80131505)");
+      }
+
+      private sealed class TalkativeException : Exception
+      {
+         public override string? StackTrace => "secret";
       }
    }
 }

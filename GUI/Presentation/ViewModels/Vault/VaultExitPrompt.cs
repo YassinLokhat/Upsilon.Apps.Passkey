@@ -1,7 +1,6 @@
 ﻿using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
-using Upsilon.Apps.Passkey.Interfaces.Events;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
@@ -42,7 +41,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
       /// running update and returns what the window must do.
       /// </summary>
       /// <param name="database">The database the vault window shows.</param>
-      /// <param name="dialogs">Shows the prompt; it must honour the cancellation token.</param>
+      /// <param name="dialogs">Shows the prompt, and takes it away once the token is cancelled.</param>
       /// <param name="isUpdateBusy">Whether the offline leak filter update still runs.</param>
       public static async Task<VaultExitDecision> ConfirmExitAsync(IDatabase? database, IDialogService dialogs, Func<bool> isUpdateBusy)
       {
@@ -59,49 +58,24 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Vault
             return VaultExitDecision.Exit;
          }
 
-         DialogResult answer;
-
-         using (CancellationTokenSource sessionEnded = new())
+         using SessionScope session = SessionScope.For(database);
+         if (session.HasEnded)
          {
-            // Raised on the closing thread (the session timer on auto-logout);
-            // an invocation already under way can outlive the subscription.
-            void onDatabaseClosed(object? sender, LogoutEventArgs e)
-            {
-               try
-               {
-                  sessionEnded.Cancel();
-               }
-               catch (ObjectDisposedException)
-               {
-                  // The prompt is over: the answer was checked against the user.
-               }
-            }
-
-            database.DatabaseClosed += onDatabaseClosed;
-
-            try
-            {
-               // DatabaseClosed is raised after the user is cleared: a close
-               // that happened before the subscription is caught here.
-               if (database.User is null)
-               {
-                  return VaultExitDecision.SessionEnded;
-               }
-
-               answer = await _askAsync(dialogs, sessionEnded.Token).ConfigureAwait(true);
-            }
-            finally
-            {
-               database.DatabaseClosed -= onDatabaseClosed;
-            }
-
-            if (sessionEnded.IsCancellationRequested)
-            {
-               return VaultExitDecision.SessionEnded;
-            }
+            return VaultExitDecision.SessionEnded;
          }
 
-         return database.User is null ? VaultExitDecision.SessionEnded : _decide(answer, isUpdateBusy);
+         DialogResult answer;
+         try
+         {
+            // Not waited for once the session ended, even if the host leaves its prompt up.
+            answer = await _askAsync(dialogs, session.Token).WaitAsync(session.Token).ConfigureAwait(true);
+         }
+         catch (OperationCanceledException) when (session.HasEnded)
+         {
+            return VaultExitDecision.SessionEnded;
+         }
+
+         return session.HasEnded ? VaultExitDecision.SessionEnded : _decide(answer, isUpdateBusy);
       }
 
       /// <summary>

@@ -2,6 +2,7 @@
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.WPF.Themes;
 
 namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
@@ -14,7 +15,7 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Helper
    internal sealed class UpperCaseConverter : IValueConverter
    {
       public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-         => value is string text ? text.ToUpper(CultureInfo.CurrentUICulture) : value;
+         => value is string text ? text.ToUpper(LocalizationService.Culture) : value;
 
       public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
          => throw new NotSupportedException();

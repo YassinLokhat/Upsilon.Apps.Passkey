@@ -202,5 +202,21 @@ namespace UnitTests.Presentation
          _ = (await VaultExitPrompt.ConfirmAppExitAsync(dialogs, () => busy)).Should().Be(VaultExitDecision.Exit, "no update is left to wait for");
          _ = dialogs.ConfirmCount.Should().Be(1);
       }
+
+      [TestMethod]
+      /*
+       * The host leaves its prompt up once the session ended: the vault does not wait for it.
+      */
+      public async Task Case13_HostThatIgnoresTheToken_DoesNotHoldTheEnd()
+      {
+         FakeDialogService dialogs = ViewModelTestServices.Dialogs;
+         dialogs.PendingAnswer = new TaskCompletionSource<DialogResult>().Task;
+         Task<VaultExitDecision> asking = VaultExitPrompt.ConfirmExitAsync(_database, dialogs, () => true);
+         _ = asking.IsCompleted.Should().BeFalse();
+
+         _database!.Close();
+
+         _ = (await asking.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be(VaultExitDecision.SessionEnded);
+      }
    }
 }

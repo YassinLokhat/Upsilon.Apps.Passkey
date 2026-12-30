@@ -1,6 +1,7 @@
 using System.Security;
 using System.Text.Json;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Localization;
 using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
@@ -37,7 +38,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
             or UnauthorizedAccessException
             or SecurityException)
          {
-            AppServices.Log.Error("App settings missing or invalid; using defaults", ex);
+            AppServices.Log.Error($"App settings missing or invalid; using defaults: {ErrorText.ForLog(ex)}");
             Current = CreateDefault();
 
             // A file that another program holds for a moment still has the user's settings.
@@ -69,7 +70,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
          catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
          {
-            AppServices.Log.Error("Could not write default app settings", ex);
+            AppServices.Log.Error($"Could not write default app settings: {ErrorText.ForLog(ex)}");
          }
       }
 

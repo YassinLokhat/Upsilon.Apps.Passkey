@@ -635,6 +635,33 @@ namespace UnitTests.Presentation
          _ = SpinWait.SpinUntil(() => viewModel.VaultFolderName == OTHER_NAME, _patience).Should().BeTrue();
       }
 
+      [TestMethod]
+      /*
+       * Somebody else can have named the vault: a character that turns the text around shows as
+       * its code, before the login and after, and the folder still finds the file by its name.
+      */
+      public async Task Case19_NameThatTurnsTheTextAround_ShowsItsCode()
+      {
+         const string FILE = "a\u202Ecilbup.pku";
+         const string SHOWN = "a[U+202E]cilbup.pku";
+         using FolderHost host = ViewModelTestServices.InstallFolderHost();
+         string passkey = host.PutVaultOf(TEST_USERNAME, FILE);
+         _dialogs.ViewResults[typeof(PickVaultRequest)] = new PickedVault(host.Vaults.Locate(InMemoryVaultFolders.Folder, FILE), FILE);
+         using LoginViewModel viewModel = new();
+
+         await viewModel.OpenVaultCommand.ExecuteAsync(null);
+
+         _ = viewModel.SelectedVaultName.Should().Be(SHOWN);
+         _ = viewModel.VaultFileName.Should().Be(SHOWN);
+
+         await viewModel.SubmitUsernameAsync(TEST_USERNAME);
+         _ = (await _submitAsync(viewModel, passkey)).Should().BeTrue();
+
+         _ = viewModel.VaultFileName.Should().Be(SHOWN);
+
+         viewModel.Reset();
+      }
+
       private static AppSettings _useSettings(string folder)
       {
          AppSettings settings = new() { DefaultDatabaseDirectory = folder };

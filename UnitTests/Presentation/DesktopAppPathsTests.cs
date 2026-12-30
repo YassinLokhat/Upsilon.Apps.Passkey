@@ -62,7 +62,8 @@ namespace UnitTests.Presentation
 
          _assertFilesIn(Path.Join(_localAppData, "Passkey"), paths);
          _ = Directory.Exists(paths.ConfigDirectory).Should().BeTrue();
-         _ = _log.Messages.Should().ContainSingle().Which.Should().StartWith("ERROR Exe directory is not writable");
+         _ = _log.Messages.Should().ContainSingle().Which
+            .Should().StartWith("ERROR Exe directory is not writable").And.NotContain(_exeDirectory);
       }
 
       [TestMethod]
@@ -75,6 +76,20 @@ namespace UnitTests.Presentation
          _assertFilesIn(Path.Join(_localAppData, "Passkey"), paths);
          _ = Directory.Exists(paths.ConfigDirectory).Should().BeTrue();
          _ = _log.Messages.Should().BeEmpty();
+      }
+
+      [TestMethod]
+      /*
+       * A host opens its log before it looks for its folders: what goes wrong there is logged
+       * in the same place as the rest.
+      */
+      public void Case04_UserLogDirectory_IsThatOfTheInstance()
+      {
+         _ = Directory.CreateDirectory(_exeDirectory);
+
+         DesktopAppPaths paths = new(_exeDirectory, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+         _ = DesktopAppPaths.UserLogDirectory.Should().Be(paths.LogDirectory);
       }
 
       private void _assertFilesIn(string directory, DesktopAppPaths paths)

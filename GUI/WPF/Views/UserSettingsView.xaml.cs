@@ -19,11 +19,12 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
       private readonly UserSettingsViewModel _viewModel;
       private bool _isClosing;
 
-      public UserSettingsView()
+      /// <summary>Opens the settings with the right to (<see cref="ShowUserSettingsAsync"/>).</summary>
+      public UserSettingsView(UserSettingsAccess access)
       {
          InitializeComponent();
 
-         DataContext = _viewModel = new UserSettingsViewModel();
+         DataContext = _viewModel = new UserSettingsViewModel(access);
          _viewModel.CloseRequested += _viewModel_CloseRequested;
          _viewModel.PropertyChanged += _viewModel_PropertyChanged;
          _passwordsContainer.Bind(_viewModel.Passkeys);
@@ -50,18 +51,18 @@ namespace Upsilon.Apps.Passkey.GUI.WPF.Views
          => _viewModel.OnThemeChanged();
 
       /// <summary>
-      /// The <c>UserSettingsRequest</c> handler: runs the access gate
-      /// (<see cref="UserSettingsViewModel.ConfirmAccessAsync"/>), then shows the
-      /// settings as an owned modal.
+      /// The <c>UserSettingsRequest</c> handler: asks for the access
+      /// (<see cref="UserSettingsAccess.RequestAsync"/>), then shows the settings
+      /// as an owned modal.
       /// </summary>
       public static async Task ShowUserSettingsAsync()
       {
-         if (!await UserSettingsViewModel.ConfirmAccessAsync().ConfigureAwait(true))
+         if (await UserSettingsAccess.RequestAsync().ConfigureAwait(true) is not { } access)
          {
             return;
          }
 
-         using UserSettingsView view = new();
+         using UserSettingsView view = new(access);
          _ = AppServices.Dialogs.ShowDialog(view);
       }
 

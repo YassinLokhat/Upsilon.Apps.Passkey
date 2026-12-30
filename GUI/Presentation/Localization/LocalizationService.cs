@@ -45,6 +45,19 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
       /// </summary>
       internal static Func<string> DetectSystemLanguageCode { get; set; } = static () => _osUiLanguageAtLoad;
 
+      // Volatile: texts are built on worker threads too.
+      private static volatile CultureInfo? _applied;
+
+      /// <summary>
+      /// The culture of every text, number and sort of the app: the last one <see cref="Apply"/>
+      /// set, whatever the thread says. .NET gives a thread its former culture back when the
+      /// asynchronous method that changed it returns to its caller.
+      /// </summary>
+      public static CultureInfo Culture => _applied ?? CultureInfo.CurrentUICulture;
+
+      /// <summary>Compares and sorts what the user reads, in <see cref="Culture"/>.</summary>
+      public static StringComparer TextComparer => StringComparer.Create(Culture, ignoreCase: false);
+
       /// <summary>
       /// Raised after <see cref="Apply"/> changes the culture and refreshed
       /// <see cref="LocalizationCatalog"/>. Must be applied from the UI thread;
@@ -92,27 +105,37 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Localization
          => ResolveCultureCode(SystemCode);
 
       /// <summary>
-      /// Sets thread / default UI culture: <paramref name="languageCode"/> when it
-      /// is a known preference, else <see cref="SystemCode"/> (an empty vault
+      /// Sets <see cref="Culture"/>: that of <paramref name="languageCode"/> when it
+      /// is a known preference, else of <see cref="SystemCode"/> (an empty vault
       /// language follows Windows, like the login screen). When the culture
       /// actually changes (or <paramref name="forceRefresh"/> is set), refreshes
       /// <see cref="LocalizationCatalog"/> bindings and raises <see cref="LanguageChanged"/>.
+      /// The frameworks get it here too: a host never sets the culture of a thread.
       /// </summary>
       /// <returns><see langword="true"/> when the culture code changed.</returns>
       public static bool Apply(string? languageCode, bool forceRefresh = false)
       {
          string cultureCode = ResolveCultureCode(languageCode);
-         string previous = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+         string previous = Culture.TwoLetterISOLanguageName;
          bool changed = !string.Equals(previous, cultureCode, StringComparison.OrdinalIgnoreCase);
 
          CultureInfo culture = CultureInfo.GetCultureInfo(cultureCode);
 
+         _applied = culture;
+
+         // For what the frameworks format themselves. The defaults reach every thread that was
+         // never given a culture of its own; only a thread that was (WPF's) is given one here.
          CultureInfo.DefaultThreadCurrentCulture = culture;
          CultureInfo.DefaultThreadCurrentUICulture = culture;
-         CultureInfo.CurrentCulture = culture;
-         CultureInfo.CurrentUICulture = culture;
-         Thread.CurrentThread.CurrentCulture = culture;
-         Thread.CurrentThread.CurrentUICulture = culture;
+         if (!Equals(CultureInfo.CurrentCulture, culture))
+         {
+            CultureInfo.CurrentCulture = culture;
+         }
+
+         if (!Equals(CultureInfo.CurrentUICulture, culture))
+         {
+            CultureInfo.CurrentUICulture = culture;
+         }
 
          if (!changed && !forceRefresh)
          {

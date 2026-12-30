@@ -519,7 +519,7 @@ namespace UnitTests.Presentation
       [TestMethod]
       public void ConfirmCredentialsRequest_ToString_ShowsNoCredential()
       {
-         ConfirmCredentialsRequest request = new(["alice", "pass-1"], IsNew: true);
+         ConfirmCredentialsRequest request = new(new CredentialsConfirmationViewModel(["alice", "pass-1"], isNew: true));
 
          _ = request.ToString().Should().Be(nameof(ConfirmCredentialsRequest));
       }
