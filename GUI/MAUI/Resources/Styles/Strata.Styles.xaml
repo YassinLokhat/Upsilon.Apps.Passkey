@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    x:Class="Upsilon.Apps.Passkey.GUI.MAUI.Resources.Styles.StrataStyles"
+                    x:ClassModifier="internal">
+   <!-- System fonts only (no embedded or downloaded fonts), as in GUI/WPF/Themes/Controls.xaml: the system's
+        own for the interface, this one for data. -->
+   <OnPlatform x:Key="MonoFontFamily" x:TypeArguments="x:String">
+      <On Platform="Android" Value="monospace" />
+      <On Platform="WinUI" Value="Cascadia Mono, Consolas" />
+   </OnPlatform>
+   <!-- The least height of what is touched, or clicked. -->
+   <OnPlatform x:Key="ControlHeight" x:TypeArguments="x:Double">
+      <On Platform="Android" Value="48" />
+      <On Platform="WinUI" Value="32" />
+   </OnPlatform>
+
+   <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
+      <Setter Property="BackgroundColor" Value="{DynamicResource BackgroundBrush}" />
+   </Style>
+
+   <Style TargetType="Label">
+      <Setter Property="TextColor" Value="{DynamicResource ForegroundBrush}" />
+      <Setter Property="FontSize" Value="14" />
+   </Style>
+
+   <Style TargetType="Button">
+      <Setter Property="TextColor" Value="{DynamicResource ForegroundBrush}" />
+      <Setter Property="BackgroundColor" Value="Transparent" />
+      <Setter Property="BorderColor" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="BorderWidth" Value="1" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="MinimumHeightRequest" Value="{StaticResource ControlHeight}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="PointerOver">
+                  <VisualState.Setters>
+                     <Setter Property="BackgroundColor" Value="{DynamicResource HoverBackgroundBrush}" />
+                     <Setter Property="BorderColor" Value="{DynamicResource AccentBrush}" />
+                  </VisualState.Setters>
+               </VisualState>
+               <VisualState x:Name="Pressed">
+                  <VisualState.Setters>
+                     <Setter Property="BackgroundColor" Value="{DynamicResource SelectedBackgroundBrush}" />
+                     <Setter Property="BorderColor" Value="{DynamicResource AccentBrush}" />
+                  </VisualState.Setters>
+               </VisualState>
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="Opacity" Value="0.45" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <Style TargetType="Entry">
+      <Setter Property="TextColor" Value="{DynamicResource ForegroundBrush}" />
+      <Setter Property="PlaceholderColor" Value="{DynamicResource MutedForegroundBrush}" />
+      <Setter Property="BackgroundColor" Value="{DynamicResource InputBackgroundBrush}" />
+      <Setter Property="MinimumHeightRequest" Value="{StaticResource ControlHeight}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="TextColor" Value="{DynamicResource DisabledForegroundBrush}" />
+                     <Setter Property="PlaceholderColor" Value="{DynamicResource DisabledForegroundBrush}" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <Style TargetType="Picker">
+      <Setter Property="TextColor" Value="{DynamicResource ForegroundBrush}" />
+      <Setter Property="TitleColor" Value="{DynamicResource MutedForegroundBrush}" />
+      <Setter Property="BackgroundColor" Value="{DynamicResource InputBackgroundBrush}" />
+      <Setter Property="MinimumHeightRequest" Value="{StaticResource ControlHeight}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="TextColor" Value="{DynamicResource DisabledForegroundBrush}" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <Style TargetType="CheckBox">
+      <Setter Property="Color" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="Opacity" Value="0.45" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <!-- On Android the thumb is larger than its track: it has to stand out from the page too. -->
+   <Style TargetType="Switch">
+      <Setter Property="OnColor" Value="{DynamicResource EditedBorderBrush}" />
+      <Setter Property="OffColor" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="ThumbColor" Value="{DynamicResource SoftForegroundBrush}" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="On">
+                  <VisualState.Setters>
+                     <Setter Property="ThumbColor" Value="{DynamicResource AccentBrush}" />
+                  </VisualState.Setters>
+               </VisualState>
+               <VisualState x:Name="Off" />
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="Opacity" Value="0.45" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <Style TargetType="Slider">
+      <Setter Property="MinimumTrackColor" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="MaximumTrackColor" Value="{DynamicResource ControlBorderBrush}" />
+      <Setter Property="ThumbColor" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="VisualStateManager.VisualStateGroups">
+         <VisualStateGroupList>
+            <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal" />
+               <VisualState x:Name="Disabled">
+                  <VisualState.Setters>
+                     <Setter Property="Opacity" Value="0.45" />
+                  </VisualState.Setters>
+               </VisualState>
+            </VisualStateGroup>
+         </VisualStateGroupList>
+      </Setter>
+   </Style>
+
+   <Style TargetType="ActivityIndicator">
+      <Setter Property="Color" Value="{DynamicResource AccentBrush}" />
+   </Style>
+
+   <!-- The mark of an unsaved change. -->
+   <Style x:Key="Dot" TargetType="Ellipse">
+      <Setter Property="WidthRequest" Value="8" />
+      <Setter Property="HeightRequest" Value="8" />
+      <Setter Property="VerticalOptions" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+   </Style>
+</ResourceDictionary>

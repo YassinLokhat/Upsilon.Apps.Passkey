@@ -1,6 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:styles="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Resources.Styles"
              x:Class="Upsilon.Apps.Passkey.GUI.MAUI.App"
              x:ClassModifier="internal">
+   <Application.Resources>
+      <ResourceDictionary>
+         <ResourceDictionary.MergedDictionaries>
+            <!-- MauiThemePlatform adds the colours after it. -->
+            <styles:StrataStyles />
+         </ResourceDictionary.MergedDictionaries>
+      </ResourceDictionary>
+   </Application.Resources>
 </Application>

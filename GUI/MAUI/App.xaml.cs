@@ -17,11 +17,16 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          AppServices.Ui = new MauiUiDispatcher(Dispatcher);
          AppServices.Timers = new MauiUiTimerFactory(Dispatcher);
          AppServices.Launcher = new MauiLauncher();
+         AppServices.Theme = new MauiThemePlatform(this);
          AppBootstrapper.Start();
       }
 
       protected override Window CreateWindow(IActivationState? activationState)
       {
+         // Android can ask for a window again, the first one being lost. Only a window hears the
+         // system change its theme: read again, for a change made in between.
+         ((IApplication)this).ThemeChanged();
+
          PlaceholderPage page = new();
          LastResort.Watch(page);
          return new Window(page);

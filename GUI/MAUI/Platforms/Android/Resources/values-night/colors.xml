@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same colours when the app is dark: the default accent there (Mint, dark theme), which reads on
+     the dark surfaces of the system's own dialogs and on the edge of a field that has the focus. -->
+<resources>
+  <color name="colorPrimary">#6EE7C8</color>
+  <color name="colorPrimaryDark">#0C0C0F</color>
+  <color name="colorAccent">#6EE7C8</color>
+</resources>

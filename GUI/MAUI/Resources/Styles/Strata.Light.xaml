@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    x:Class="Upsilon.Apps.Passkey.GUI.MAUI.Resources.Styles.StrataLight"
+                    x:ClassModifier="internal">
+   <!-- Strata palette (light): the keys and values of GUI/WPF/Themes/LightTheme.xaml, kept in step with it; those
+        that no MAUI view uses yet (title bar, glows) are left out. The values are colours, not brushes: MAUI turns
+        a colour into a brush where one is needed, and never the other way round. Its own ramp: layers go from a
+        darker paper at Layer0 (vault) to plain white at Layer3 (password core). -->
+   <Color x:Key="BackgroundBrush">#E7E7E1</Color>
+   <Color x:Key="ForegroundBrush">#16161A</Color>
+   <Color x:Key="SecondaryBackgroundBrush">#FFFFFF</Color>
+   <Color x:Key="BorderBrush">#C6C6BE</Color>
+   <Color x:Key="AccentBrush">#0F7B68</Color>
+
+   <!-- Field state: inputs are a translucent darkening of the surface they sit on. -->
+   <Color x:Key="UnchangedBrush1">#E7E7E1</Color>
+   <Color x:Key="UnchangedBrush2">#0C000000</Color>
+   <Color x:Key="ChangedBrush">#140F7B68</Color>
+
+   <Color x:Key="InfoBrush">#6E6E78</Color>
+   <Color x:Key="SuccessBrush">#1B7A45</Color>
+   <Color x:Key="WarningBrush">#935500</Color>
+   <Color x:Key="DangerBrush">#BE2A2A</Color>
+   <Color x:Key="DisabledForegroundBrush">#9A9AA2</Color>
+
+   <!-- Texts, borders and surfaces -->
+   <Color x:Key="MutedForegroundBrush">#5A5A64</Color>
+   <Color x:Key="FaintForegroundBrush">#62626B</Color>
+   <Color x:Key="SoftForegroundBrush">#33333B</Color>
+   <Color x:Key="ControlBorderBrush">#7A7A74</Color>
+   <Color x:Key="SubtleBorderBrush">#D9D9D2</Color>
+   <Color x:Key="Divider1Brush">#D4D4CD</Color>
+   <Color x:Key="Divider2Brush">#CFCFC8</Color>
+   <Color x:Key="OutlineBrush">#C2C2BA</Color>
+   <Color x:Key="HoverBackgroundBrush">#0E000000</Color>
+   <Color x:Key="SelectedBackgroundBrush">#15000000</Color>
+   <Color x:Key="InputBackgroundBrush">#0C000000</Color>
+   <Color x:Key="AccentForegroundBrush">#FFFFFF</Color>
+   <Color x:Key="AccentSoftBrush">#1F0F7B68</Color>
+   <Color x:Key="EditedBorderBrush">#800F7B68</Color>
+   <Color x:Key="DangerTextBrush">#B42318</Color>
+   <Color x:Key="DangerBorderBrush">#E6B3AE</Color>
+   <Color x:Key="DangerFieldBrush">#F7D9D9</Color>
+   <Color x:Key="WarningFieldBrush">#F5E6C4</Color>
+
+   <!-- Dialogs and sections: a dialog sits one step off the main window, its sections one more step, and every
+        control / section / window edge has a border of at least 3:1 against the surfaces on both sides of it
+        (WCAG 1.4.11), so nothing reads as white on white. -->
+   <Color x:Key="DialogBackgroundBrush">#F8F8F5</Color>
+   <Color x:Key="DialogTitleBarBrush">#EEEEE9</Color>
+   <Color x:Key="SectionBackgroundBrush">#FFFFFF</Color>
+   <Color x:Key="SectionBorderBrush">#7A7A74</Color>
+   <Color x:Key="WindowEdgeBrush">#7A7A74</Color>
+
+   <Color x:Key="Layer0Brush">#EEEEE9</Color>
+   <Color x:Key="Layer1Brush">#F3F3EF</Color>
+   <Color x:Key="Layer2Brush">#F8F8F5</Color>
+   <Color x:Key="Layer3Brush">#FFFFFF</Color>
+
+   <!-- Accent choices (user settings), as each one paints in this theme: deep tones that keep the white
+        AccentForegroundBrush readable on them and read as text on every layer.
+        Red, amber and green are left to danger, warning and success. MauiThemePlatform paints the chosen one into
+        AccentBrush, AccentSoftBrush, ChangedBrush and EditedBorderBrush; each keeps its own opacity. -->
+   <Color x:Key="AccentChoice.Mint">#0F7B68</Color>
+   <Color x:Key="AccentChoice.Sky">#0369A1</Color>
+   <Color x:Key="AccentChoice.Blue">#1D4ED8</Color>
+   <Color x:Key="AccentChoice.Violet">#6D28D9</Color>
+   <Color x:Key="AccentChoice.Pink">#BE1A7A</Color>
+   <Color x:Key="AccentChoice.Lime">#467510</Color>
+</ResourceDictionary>
