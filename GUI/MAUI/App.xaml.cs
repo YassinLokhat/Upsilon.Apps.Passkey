@@ -5,7 +5,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
    /// <summary>
    /// The MAUI application. Until the desktop and phone shells exist, it opens one window
-   /// on <see cref="PlaceholderPage"/>.
+   /// on <see cref="TrialPage"/>.
    /// </summary>
    internal sealed partial class App : Application
    {
@@ -27,7 +27,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          // system change its theme: read again, for a change made in between.
          ((IApplication)this).ThemeChanged();
 
-         PlaceholderPage page = new();
+         TrialPage page = new();
          LastResort.Watch(page);
          return new Window(page);
       }
