@@ -580,7 +580,8 @@ login:
   swap two names of a path.
 - **Application log** (the daily files): an error is logged with its type and code,
   plus the calls that led to it when nobody expected it, never with its message, which
-  can hold a path or a name.
+  can hold a path or a name. On the MAUI client, a file takes about 5 MB, then nothing
+  more.
 
 ### Android host (MAUI, in progress)
 
@@ -604,12 +605,18 @@ the first version:
 - **Log**: its files are in the part of the app's private storage that Android never
   backs up, and what the app traces does not reach the system's log. An error that
   nobody expected is logged without its message, and the app goes on, its vault still
-  open, as the WPF client does. Some end the app instead. One that leaves a thread other
-  than the UI's is logged in the same way first. One that comes on the UI thread while no
-  page is on screen, when the app starts for instance, or that Android's own code raises
-  by itself, is also written by Android in the system's log, with its message, which can
-  hold a path or a name: ordinary apps cannot read that log, but `adb` and a bug report
-  can.
+  open, as the WPF client does. One that comes back more than 20 times in 10 seconds, of
+  the same type and from the same place, is not logged any more until it stops. Some end
+  the app instead. One that leaves a thread other than the UI's is logged in the same
+  way first. One that comes on the UI thread while no page is on screen, when the app
+  starts for instance, or that Android's own code raises by itself, is also written by
+  Android in the system's log, with its message, which can hold a path or a name:
+  ordinary apps cannot read that log, but `adb` and a bug report can.
+- **Dialogs**: one that closes is taken off the screen at once, even under another one or
+  while the app is hidden. If it cannot be, all the dialogs go with their page; if that
+  fails too, the app ends, without any report, since it may show a secret. A question
+  ignores its buttons for the first half second, so that the second tap of a double tap
+  does not answer it unread.
 
 The vault will stay an ordinary `.pku` in a folder the user picks. The code that
 reads and writes that folder is shared and tested (`GUI/Presentation/Vaults/`);
