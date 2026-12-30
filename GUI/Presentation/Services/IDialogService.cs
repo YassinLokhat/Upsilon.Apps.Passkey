@@ -5,6 +5,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// <summary>Portable dialog / file-picker surface for ViewModels.</summary>
    internal interface IDialogService
    {
+      /// <summary>
+      /// Asks a question. Given up before any answer, by <paramref name="cancellationToken"/> or with
+      /// the vault it is about, it gives <see cref="DialogResult.Cancel"/>, whatever its buttons.
+      /// </summary>
       Task<DialogResult> ConfirmAsync(string text, string title, DialogButtons buttons = DialogButtons.YesNo, DialogIcon icon = DialogIcon.Question, CancellationToken cancellationToken = default);
 
       Task InfoAsync(string text, string title, CancellationToken cancellationToken = default);
