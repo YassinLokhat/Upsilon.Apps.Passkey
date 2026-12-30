@@ -114,10 +114,16 @@ namespace UnitTests.Presentation.Fakes
 
       public string? LastError { get; private set; }
 
+      public List<string> Errors { get; } = [];
+
+      /// <summary>The time an error stays on screen; without it, it is closed at once.</summary>
+      public Func<Task>? ShowingError { get; set; }
+
       public Task ErrorAsync(string text, string title, CancellationToken cancellationToken = default)
       {
          LastError = text;
-         return Task.CompletedTask;
+         Errors.Add(text);
+         return ShowingError?.Invoke() ?? Task.CompletedTask;
       }
 
       public string? BrowseFolderAnswer { get; set; }
