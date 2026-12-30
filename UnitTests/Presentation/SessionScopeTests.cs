@@ -1,12 +1,17 @@
+using System.Reflection;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 using Upsilon.Apps.Passkey.Interfaces.Models;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 
 namespace UnitTests.Presentation
 {
-   /// <summary>What is shown over a vault ends with it, however the vault closes, and only then.</summary>
+   /// <summary>
+   /// What is shown over a vault ends with it, however the vault closes, and only then. At the login,
+   /// it ends when the user comes back too late.
+   /// </summary>
    [TestClass]
    [DoNotParallelize]
    public sealed class SessionScopeTests
@@ -144,6 +149,102 @@ namespace UnitTests.Presentation
          _ = scope.HasEnded.Should().BeTrue();
          _ = log.Messages.Where(static line => line.StartsWith("ERROR", StringComparison.Ordinal)).Should().ContainSingle().Which
             .Should().Contain(nameof(InvalidOperationException)).And.NotContain("secret");
+      }
+
+      [TestMethod]
+      /*
+       * At the login, a view and a question go when the user comes back too late, and only then. A
+       * message stays: it may tell what became of the vault that has just closed.
+       */
+      public void Case08_AtTheLogin_ALateReturnEndsIt_NotAMessage()
+      {
+         AppServices.Session.EndSession();
+         FakeLifecycle lifecycle = new();
+         ManualTimeProvider time = _followApp(lifecycle);
+         using SessionScope view = SessionScope.Capture();
+         using SessionScope message = SessionScope.CaptureForMessage();
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS - 1);
+         _ = view.HasEnded.Should().BeFalse();
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS);
+         _ = view.HasEnded.Should().BeTrue();
+         _ = view.Token.IsCancellationRequested.Should().BeTrue();
+         _ = message.HasEnded.Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * Over a vault, everything goes with it, messages included: a late return locks the vault.
+       */
+      public void Case09_OverAVault_TheLockEndsIt()
+      {
+         FakeLifecycle lifecycle = new();
+         ManualTimeProvider time = _followApp(lifecycle);
+         using SessionScope view = SessionScope.Capture();
+         using SessionScope message = SessionScope.CaptureForMessage();
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS - 1);
+         _ = view.HasEnded.Should().BeFalse();
+         _ = message.HasEnded.Should().BeFalse();
+
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS);
+         _ = view.HasEnded.Should().BeTrue();
+         _ = message.HasEnded.Should().BeTrue();
+      }
+
+      [TestMethod]
+      /*
+       * Core has closed the vault, and the session does not know it yet. Nothing may open over it
+       * any more, but the message that says why is shown.
+       */
+      public void Case10_VaultClosedUnderTheSession_OnlyAMessageIsShown()
+      {
+         _database.Close();
+         _ = AppServices.Session.Database.Should().NotBeNull();
+
+         using SessionScope view = SessionScope.Capture();
+         using SessionScope message = SessionScope.CaptureForMessage();
+
+         _ = view.HasEnded.Should().BeTrue();
+         _ = view.Token.IsCancellationRequested.Should().BeTrue();
+         _ = message.HasEnded.Should().BeFalse();
+      }
+
+      [TestMethod]
+      /*
+       * Whoever used it at the login is done: nothing keeps it, however long the app stays at the
+       * login, and a late return changes nothing.
+       */
+      public void Case11_AtTheLogin_Disposed_IsForgotten()
+      {
+         AppServices.Session.EndSession();
+         FakeLifecycle lifecycle = new();
+         ManualTimeProvider time = _followApp(lifecycle);
+         FieldInfo listeners = typeof(AppBackground).GetField(nameof(AppBackground.ReturnedLate), BindingFlags.Instance | BindingFlags.NonPublic)!;
+         using SessionScope scope = SessionScope.Capture();
+         CancellationToken token = scope.Token;
+         _ = listeners.GetValue(AppServices.Background).Should().NotBeNull();
+
+         scope.Dispose();
+
+         _ = listeners.GetValue(AppServices.Background).Should().BeNull();
+         _leaveFor(lifecycle, time, AppSettings.DEFAULT_BACKGROUND_LOCK_SECONDS);
+         _ = token.IsCancellationRequested.Should().BeFalse();
+      }
+
+      private static ManualTimeProvider _followApp(FakeLifecycle lifecycle)
+      {
+         ManualTimeProvider time = new();
+         AppServices.Background = new AppBackground(lifecycle, time);
+         return time;
+      }
+
+      private static void _leaveFor(FakeLifecycle lifecycle, ManualTimeProvider time, int seconds)
+      {
+         lifecycle.Background();
+         time.Advance(TimeSpan.FromSeconds(seconds));
+         lifecycle.Resume();
       }
    }
 }

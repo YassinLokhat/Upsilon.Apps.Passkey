@@ -7,8 +7,9 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// <summary>
    /// What happens when the app leaves the screen and comes back. Leaving hides the
    /// secrets and puts the last changes in a safe place. Coming back after
-   /// <see cref="AppSettings.BackgroundLockSeconds"/> closes the vault before anything is
-   /// shown: not earlier, since the system may suspend a hidden app halfway through.
+   /// <see cref="AppSettings.BackgroundLockSeconds"/> closes the vault, or what was opened at the
+   /// login, before anything is shown: not earlier, since the system may suspend a hidden app
+   /// halfway through.
    /// <para>
    /// The longer of two clocks counts. Setting the device's clock back does not shorten
    /// the time away, nor does a steady clock that stops while the device sleeps. Against
@@ -60,6 +61,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       public event EventHandler? Leaving;
 
       /// <summary>
+      /// The user comes back too late, with a vault open or not: what was opened at the login goes
+      /// (<see cref="SessionScope.Capture"/>). Raised before the vault is locked, so that what the
+      /// login then says about it stays.
+      /// </summary>
+      public event EventHandler? ReturnedLate;
+
+      /// <summary>
       /// The vault was locked on the way back, but the clipboard may still hold what was copied
       /// from it: once the app has the focus, the system refuses to clear it all the same. Raised
       /// while the vault's view may still be closing. The login learns by itself that the last
@@ -80,6 +88,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          _lifecycle.Resumed -= _onResumed;
          _lifecycle.FocusGained -= _onFocusGained;
          Leaving = null;
+         ReturnedLate = null;
          ClipboardNotCleared = null;
       }
 
@@ -91,10 +100,7 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          // A signal that comes twice does not start the time away again.
          _departure ??= new Departure(_now(), isForPicker);
 
-         foreach (EventHandler listener in Delegate.EnumerateInvocationList(Leaving))
-         {
-            _run(() => listener(this, EventArgs.Empty), "Hiding the app");
-         }
+         _tellAll(Leaving, "Hiding the app");
 
          // On this thread: the system does not kill the process before this returns, so the
          // last changes are on the device by then.
@@ -130,7 +136,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
 
          _departure = null;
-         if (AppServices.Session.Database is null || _elapsedSince(departure.At) < _limitOf(departure))
+         if (_elapsedSince(departure.At) < _limitOf(departure))
+         {
+            return;
+         }
+
+         _tellAll(ReturnedLate, "Closing what was left open");
+         if (AppServices.Session.Database is null)
          {
             return;
          }
@@ -154,6 +166,15 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          TimeSpan steady = _time.GetElapsedTime(start.Timestamp);
          TimeSpan wall = _time.GetUtcNow() - start.Utc;
          return steady > wall ? steady : wall;
+      }
+
+      // One that fails does not keep the others from hearing it.
+      private void _tellAll(EventHandler? listeners, string name)
+      {
+         foreach (EventHandler listener in Delegate.EnumerateInvocationList(listeners))
+         {
+            _ = _run(() => listener(this, EventArgs.Empty), name);
+         }
       }
 
       /// <returns>What made the step fail, if it did.</returns>

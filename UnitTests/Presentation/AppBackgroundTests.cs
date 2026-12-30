@@ -459,6 +459,48 @@ namespace UnitTests.Presentation
          _ = errors.Should().Be(0);
       }
 
+      [TestMethod]
+      /*
+       * What was opened at the login goes after the same delay as a vault, and stays behind a picker
+       * of the app for as long. No vault is needed for that.
+       */
+      public void Case18_LateReturn_IsTold_WithoutAVault()
+      {
+         int told = 0;
+         AppServices.Background!.ReturnedLate += (_, _) => told++;
+
+         _leaveFor(_delay - _almost);
+         AppServices.Background.ExpectPicker();
+         _leaveFor(TimeSpan.FromMinutes(2) - _almost);
+         _ = told.Should().Be(0);
+
+         _leaveFor(_delay);
+         _ = told.Should().Be(1);
+         _lifecycle.Focus();
+         _ = told.Should().Be(1, "one departure, one return");
+         _ = _log.Messages.Should().BeEmpty("nothing was locked");
+      }
+
+      [TestMethod]
+      /*
+       * Told before the vault is locked: what the login then says about that vault stays on screen.
+       * A listener that fails is logged, and stops neither the others nor the lock.
+       */
+      public void Case19_LateReturn_IsToldBeforeTheLock_WhateverFails()
+      {
+         _ = _startSession();
+         List<bool> lockedWhenTold = [];
+         AppServices.Background!.ReturnedLate += static (_, _) => throw new InvalidOperationException("broken view");
+         AppServices.Background.ReturnedLate += (_, _) => lockedWhenTold.Add(_isLocked);
+
+         _leaveFor(_delay);
+
+         _ = lockedWhenTold.Should().Equal(false);
+         _ = _isLocked.Should().BeTrue();
+         _ = _log.Messages.Should().ContainSingle(static message => message.Contains("Closing what was left open failed", StringComparison.Ordinal))
+            .Which.Should().NotContain("broken view");
+      }
+
       private static InMemorySettingsStore _settings(int backgroundLockSeconds)
          => new(new AppSettings { BackgroundLockSeconds = backgroundLockSeconds });
 
