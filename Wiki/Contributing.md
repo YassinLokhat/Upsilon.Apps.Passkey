@@ -44,7 +44,7 @@ Allowed:
 2. Register `new("xx", "Native name")` in `LocalizationService.Shipped` (keep `System` as the follow-OS preference at the top of `Supported`).
 3. Run `dotnet test … --filter "FullyQualifiedName~LocalizationTests"` (or the full GUI filter). Tests verify satellite key parity and localized enum/activity strings.
 4. Prefer `{loc:Loc Key}` in XAML and `Strings.Key` / `Strings.Format` in C#.
-5. Every new dialog `Window` must implement `ILanguageAware` and forward to its DataContext in `OnLanguageChanged` (see **Live-refresh contract** in [[WPF Client]]). Titles and combo snapshots will not update otherwise.
+5. Every new WPF dialog `Window` must implement `ILanguageAware` and forward to its DataContext in `OnLanguageChanged` (see **Live-refresh contract** in [[WPF Client]]). Titles and combo snapshots will not update otherwise.
 
 Key prefixes, and why each `ActivityEventType` has both `EnumValue_ActivityEventType_*` (short filter label) and `Activity_*` (full Message sentence), are documented under **Localization** in [[WPF Client]].
 
@@ -57,7 +57,7 @@ Shared rules live in `.editorconfig` and `Directory.Build.props`:
 * Private fields and private methods: `_camelCase`
 * Private `const` fields: `SCREAMING_SNAKE`
 * Interfaces: `I…` prefix
-* ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, the login and vault windows through `IShellNavigator`, the way out of the app through `IAppExitHost`, the system clipboard through `IClipboardPlatform`)
+* ViewModels live in `GUI/Presentation`: inherit its `ObservableObject`; use `RelayCommand` / `AsyncRelayCommand`; ask the user via the async `IDialogService`; open views via `INavigationService`. A ViewModel shown for a view request implements `IDialogViewModel<TResult>`: it raises `CloseRequested` when done, exposes `Result`, and releases what it holds in `OnClosed` (a singleton view's ViewModel also applies each new request: `ISingletonDialogViewModel<TRequest>`). Hosts keep only view glue (WPF windows through `IWindowDialogService`, MAUI dialogs through `ViewRegistry`, the login and vault windows through `IShellNavigator`, the way out of the app through `IAppExitHost`, the system clipboard through `IClipboardPlatform`)
 * Helpers: `ItemExtensions` (Interfaces), `SerializationHelpers` (Core)
 
 Match the surrounding file. Do not reformat unrelated code.

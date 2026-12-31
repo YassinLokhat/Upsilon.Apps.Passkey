@@ -1,13 +1,14 @@
 #if DEBUG
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
-   // Buttons that fail, each in its own way: the app must go on, except for the last one, and the log
-   // must say where each error comes from, never its message. In English only: a Release build has none
-   // of them.
+   // Buttons that fail, each in its own way: the app must go on, except for the last one, tell the user
+   // that a command failed, and the log must say where each error comes from, never its message. Before
+   // them, a question that is given up. In English only: a Release build has none of them.
    internal sealed partial class TrialPage
    {
       partial void _addFailures()
@@ -15,6 +16,12 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          Label state = new();
          _content.Children.Add(state);
 
+         _add("Ask, and give up after 2 s").Clicked += async (_, _) =>
+         {
+            using CancellationTokenSource giveUp = new(TimeSpan.FromSeconds(2));
+            DialogResult answer = await _dialogs.ConfirmAsync("Yes, or no?", "Two seconds", DialogButtons.YesNoCancel, cancellationToken: giveUp.Token).ConfigureAwait(true);
+            state.Text = $"The answer is: {answer}";
+         };
          _add("Refuse to clear the clipboard").Clicked += (_, _) =>
          {
             _clipboard.Refuses = !_clipboard.Refuses;

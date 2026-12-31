@@ -1,5 +1,8 @@
 ﻿using Upsilon.Apps.Passkey.GUI.MAUI.Adapters;
+using Upsilon.Apps.Passkey.GUI.MAUI.Dialogs;
+using Upsilon.Apps.Passkey.GUI.Presentation.Models;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
+using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;
 
 namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
@@ -9,6 +12,8 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
    /// </summary>
    internal sealed partial class App : Application
    {
+      private readonly MauiDialogService _dialogs = new(_createViews());
+
       /// <summary>Sets the ports that need the UI thread or the application, then starts the shared part.</summary>
       public App()
       {
@@ -18,6 +23,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          AppServices.Timers = new MauiUiTimerFactory(Dispatcher);
          AppServices.Launcher = new MauiLauncher();
          AppServices.Theme = new MauiThemePlatform(this);
+         AppServices.Dialogs = _dialogs;
          AppBootstrapper.Start();
       }
 
@@ -29,7 +35,19 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
 
          TrialPage page = new();
          LastResort.Watch(page);
-         return new Window(page);
+         Window window = new(page);
+         _dialogs.Host = new DialogHost(window);
+         return window;
+      }
+
+      // One entry for each view of the app: its ViewModel, and what shows it. Messages need none.
+      private static ViewRegistry _createViews()
+      {
+         ViewRegistry views = new();
+         views.Register<ShowQrCodeRequest, bool, QrCodeViewModel>(
+            static request => Task.FromResult<QrCodeViewModel?>(new(request.Content, request.DelayMilliseconds)),
+            static viewModel => new QrCodeContent(viewModel));
+         return views;
       }
    }
 }

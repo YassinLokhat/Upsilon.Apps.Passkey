@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
 using Upsilon.Apps.Passkey.GUI.Presentation.Services;
 
 namespace Upsilon.Apps.Passkey.GUI.MAUI
@@ -47,6 +49,20 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          };
          _installPlatform();
       }
+
+      /// <summary>
+      /// Ends the process at once, for a secret that cannot be taken off the screen. No crash is
+      /// reported: a report could hold what is in memory. UI thread only.
+      /// </summary>
+      public static void End()
+         => Teardown.RunAll(
+            // Nothing would clear a copied secret after it.
+            static () => AppServices.Clipboard?.ClearBeforeExit(),
+            static () =>
+            {
+               using Process process = Process.GetCurrentProcess();
+               process.Kill();
+            });
 
       static partial void _installPlatform();
    }

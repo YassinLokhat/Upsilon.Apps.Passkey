@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<dialogs:DialogContent xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                       xmlns:controls="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Controls"
+                       xmlns:dialogs="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Dialogs"
+                       xmlns:loc="clr-namespace:Upsilon.Apps.Passkey.GUI.MAUI.Localization"
+                       xmlns:tools="clr-namespace:Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Tools;assembly=Upsilon.Apps.Passkey.GUI.Presentation"
+                       x:Class="Upsilon.Apps.Passkey.GUI.MAUI.Dialogs.QrCodeContent"
+                       x:ClassModifier="internal"
+                       x:DataType="tools:QrCodeViewModel">
+   <!-- As high as the screen allows, up to a point: a code has no size of its own. -->
+   <Border Style="{StaticResource DialogCard}" VerticalOptions="Fill" MaximumHeightRequest="440">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
+         <Label Style="{StaticResource DialogTitle}" Text="{Binding Title}" />
+         <controls:QrCodeView Grid.Row="1" Modules="{Binding Modules}" />
+         <Button Grid.Row="2" MinimumWidthRequest="75" HorizontalOptions="End" Text="{loc:Loc Button_OK}" Clicked="_ok_Clicked" />
+      </Grid>
+   </Border>
+</dialogs:DialogContent>

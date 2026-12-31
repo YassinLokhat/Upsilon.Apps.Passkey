@@ -999,9 +999,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
       private static async Task<(string? Location, string Name)> _pickPathForAsync(IVaultSourceFactory factory, string fileName)
       {
          string path = factory.Locate(AppServices.DefaultVaultDirectory ?? string.Empty, fileName);
-         if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), NameText.Show(path)), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
+         switch (await _askUsualLocationAsync(NameText.Show(path)).ConfigureAwait(true))
          {
-            return (path, fileName);
+            case DialogResult.Yes:
+               return (path, fileName);
+
+            case DialogResult.Cancel:
+               return (null, fileName);
          }
 
          string? picked = await _dialogs.PickSaveFileAsync(Strings.Filter_Pku, Strings.Title_NewUserDatabase, fileName, Path.GetDirectoryName(path)).ConfigureAwait(true);
@@ -1013,9 +1017,13 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
          if (AppServices.DefaultVaultDirectory is { } usual)
          {
             string label = await folders.GetFolderLabelAsync(usual).ConfigureAwait(true);
-            if (await _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), label), Strings.Title_UseDefaultLocation).ConfigureAwait(true) == DialogResult.Yes)
+            switch (await _askUsualLocationAsync(label).ConfigureAwait(true))
             {
-               return folders.Locate(usual, fileName);
+               case DialogResult.Yes:
+                  return folders.Locate(usual, fileName);
+
+               case DialogResult.Cancel:
+                  return null;
             }
          }
 
@@ -1027,6 +1035,11 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings
 
          return picked.Folder is { } other ? folders.Locate(other, fileName) : null;
       }
+
+      // "No" is for another place. Cancel is no answer: the question was given up, for instance by a late
+      // return to the app, and no picker may open by itself then.
+      private static Task<DialogResult> _askUsualLocationAsync(string location)
+         => _dialogs.ConfirmAsync(Strings.Format(nameof(Strings.Msg_UseDefaultLocation), location), Strings.Title_UseDefaultLocation);
 
       private static Task _showCreationFailureAsync(Exception failure)
       {

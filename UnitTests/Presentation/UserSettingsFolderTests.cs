@@ -9,6 +9,7 @@ using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels;
 using Upsilon.Apps.Passkey.GUI.Presentation.ViewModels.Settings;
 using Upsilon.Apps.Passkey.Interfaces.Enums;
 using Upsilon.Apps.Passkey.Interfaces.Models;
+using Upsilon.Apps.Passkey.UnitTests.Multiplateform;
 using Upsilon.Apps.Passkey.UnitTests.Multiplateform.Fakes;
 
 namespace UnitTests.Presentation
@@ -606,6 +607,34 @@ namespace UnitTests.Presentation
          _ = discards.Should().Be(1);
 
          AppServices.Session.EndSession();
+      }
+
+      [TestMethod]
+      [DataRow(true)]
+      [DataRow(false)]
+      /*
+       * The question about the usual place is given up, for instance when the user comes back
+       * too late to the app: no picker opens by itself, and nothing is created.
+      */
+      public async Task Case21_NewVault_QuestionGivenUp_OpensNoPicker(bool hasFolders)
+      {
+         using FolderHost? host = hasFolders ? ViewModelTestServices.InstallFolderHost() : null;
+         if (host is null)
+         {
+            ViewModelTestServices.InstallLogin(Path.GetFullPath(UnitTestsHelper.ComputeDatabaseFileDirectory()));
+         }
+
+         int pickers = 0;
+         _dialogs.Picking = () => pickers++;
+         _dialogs.ConfirmAnswer = DialogResult.Cancel;
+
+         await _createUserAsync();
+
+         _ = _dialogs.ConfirmCount.Should().Be(1);
+         _ = pickers.Should().Be(0);
+         _ = _dialogs.LastError.Should().BeNull();
+         _ = _dialogs.Infos.Should().BeEmpty();
+         _ = AppServices.Session.Database.Should().BeNull();
       }
 
       private static string _exportFailed

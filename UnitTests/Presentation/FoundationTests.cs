@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using FluentAssertions;
 using UnitTests.Presentation.Fakes;
 using Upsilon.Apps.Passkey.GUI.Presentation.Helper;
@@ -264,6 +265,41 @@ namespace UnitTests.Presentation
          finally
          {
             File.Delete(taken);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * Errors that never stop do not fill the disk: the file says that it is full, then takes
+       * nothing more. What it had before this start counts too.
+      */
+      [DataRow(0)]
+      [DataRow(TraceFileAppLog.MaxLength - 1000)]
+      [DataRow(TraceFileAppLog.MaxLength + 1)]
+      public void Case11_TraceFileAppLog_HasAMaximumLength(int lengthBefore)
+      {
+         string directory = Path.Join(Path.GetTempPath(), $"pk-log-{Guid.NewGuid():N}");
+         _ = Directory.CreateDirectory(directory);
+         string file = Path.Join(directory, $"app-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
+         File.WriteAllText(file, new string('.', lengthBefore));
+         try
+         {
+            using (TraceFileAppLog log = new(directory))
+            {
+               string error = new('x', 100_000);
+               for (int i = 0; i < 100; i++)
+               {
+                  log.Error(error);
+               }
+            }
+
+            string content = File.ReadAllText(file);
+            _ = content.Length.Should().BeInRange(lengthBefore, Math.Max(lengthBefore, TraceFileAppLog.MaxLength) + 5_000);
+            _ = content.Split("This file is full").Should().HaveCount(lengthBefore > TraceFileAppLog.MaxLength ? 1 : 2);
+         }
+         finally
+         {
+            Directory.Delete(directory, recursive: true);
          }
       }
 

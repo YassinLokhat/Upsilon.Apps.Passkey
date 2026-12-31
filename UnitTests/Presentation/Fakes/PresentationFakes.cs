@@ -58,6 +58,39 @@ namespace UnitTests.Presentation.Fakes
       }
    }
 
+   /// <summary>
+   /// The UI thread as <c>await</c> sees it: what goes on there waits for <see cref="RunPosted"/>.
+   /// </summary>
+   internal sealed class QueuedSynchronizationContext : SynchronizationContext
+   {
+      private readonly Queue<(SendOrPostCallback Callback, object? State)> _posted = [];
+
+      public override void Post(SendOrPostCallback d, object? state) => _posted.Enqueue((d, state));
+
+      /// <summary>Runs <paramref name="action"/> as if on this thread, up to its first <c>await</c>.</summary>
+      public void Run(Action action)
+      {
+         SynchronizationContext? former = Current;
+         SetSynchronizationContext(this);
+         try
+         {
+            action();
+         }
+         finally
+         {
+            SetSynchronizationContext(former);
+         }
+      }
+
+      public void RunPosted()
+      {
+         while (_posted.TryDequeue(out (SendOrPostCallback Callback, object? State) posted))
+         {
+            posted.Callback(posted.State);
+         }
+      }
+   }
+
    internal sealed class FakeDialogService : IDialogService
    {
       // What the user types when credentials are asked again: those of their vault, or the new ones.
