@@ -21,6 +21,19 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          WindowGuard.Protect(Window!);
       }
 
+      // The base first here, and last in OnStop: once stopped, Android lets no dialog be taken away.
+      protected override void OnStart()
+      {
+         base.OnStart();
+         HostPorts.Lifecycle.Start();
+      }
+
+      protected override void OnStop()
+      {
+         HostPorts.Lifecycle.Stop(IsChangingConfigurations);
+         base.OnStop();
+      }
+
       // Android would keep what is typed, out of the app, to give it to the screen that it recreates.
       // MAUI builds that screen again without it.
       protected override void OnSaveInstanceState(Bundle outState)

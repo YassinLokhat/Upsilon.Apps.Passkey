@@ -36,8 +36,8 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
       private Instant? _pickerExpectedAt;
       private Departure? _departure;
 
-      // From a lock until the app has the focus: before, Android refuses to clear the
-      // clipboard, and nobody can know what it holds.
+      // From a lock until the app has the focus: before, Android does not let it see what the
+      // clipboard holds.
       private bool _isClipboardInDoubt;
 
       /// <summary>Follows the app from now on, until <see cref="Dispose"/>.</summary>

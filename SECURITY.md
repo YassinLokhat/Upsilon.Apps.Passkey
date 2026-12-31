@@ -403,19 +403,19 @@ login:
   anything else happens; at least two minutes are left when the app itself opened a
   system picker. The time away is the longer of a steady clock and the time of day:
   setting the clock back does not shorten it, as long as the host gives a steady
-  clock that also counts the device's sleep (`AppServices.Time`). The vault is **not**
-  locked while the app stays hidden, except by auto-logout when the system lets the
-  app run, and it stays unlocked in memory until then. A question about unsaved
-  changes that is still open at login is cancelled, and the changes are kept. What was
-  opened before any login (a new vault being filled in, the generator, a question)
-  closes on a return after the same delay, with what it holds; only a message stays,
-  until it is read. A lock whose last write fails, or that cannot clear the
-  clipboard, still closes the session, and the login says so. For the clipboard, it
-  waits for the app to have the focus, without which Android refuses any clear: the
-  app tries again then, and only tells a copy that is still there. Leaving also sends
-  the vault to the user's folder, and the next start sends what an interrupted run
-  could not. A copied secret whose delay has passed is cleared when the app gets the
-  focus back, in case the timer slept with the device.
+  clock that also counts the device's sleep (`AppServices.Time`), as the Android one
+  does. The vault is **not** locked while the app stays hidden, except by auto-logout
+  when the system lets the app run, and it stays unlocked in memory until then. A
+  question about unsaved changes that is still open at login is cancelled, and the
+  changes are kept. What was opened before any login (a new vault being filled in, the
+  generator, a question) closes on a return after the same delay, with what it holds;
+  only a message stays, until it is read. A lock whose last write fails, or that cannot
+  clear the clipboard, still closes the session, and the login says so. For the
+  clipboard, it waits for the app to have the focus, without which Android does not let
+  it see whose copy is there: the app tries again then, and only tells one that stays.
+  Leaving also sends the vault to the user's folder, and the next start sends what an
+  interrupted run could not. A copied secret whose delay has passed is cleared when the
+  app gets the focus back, in case the timer slept with the device.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are

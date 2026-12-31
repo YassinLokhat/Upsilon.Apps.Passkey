@@ -24,6 +24,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          AppServices.Launcher = new MauiLauncher();
          AppServices.Theme = new MauiThemePlatform(this);
          AppServices.Dialogs = _dialogs;
+         AppServices.Lifecycle = HostPorts.Lifecycle;
          AppBootstrapper.Start();
       }
 

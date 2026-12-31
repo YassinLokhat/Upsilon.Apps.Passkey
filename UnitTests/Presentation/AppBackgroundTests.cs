@@ -436,7 +436,7 @@ namespace UnitTests.Presentation
 
       [TestMethod]
       /*
-       * Android refuses to clear the clipboard before the app has the focus: the copy goes a
+       * Android does not let the app see the clipboard before it has the focus: the copy goes a
        * moment after the vault is locked, and the login has nothing to say about it.
        */
       public void Case17_ClipboardClearedOnceTheAppHasTheFocus_IsNotTold()

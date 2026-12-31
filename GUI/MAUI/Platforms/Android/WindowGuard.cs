@@ -21,7 +21,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          fragments.RegisterFragmentLifecycleCallbacks(_modalPages, recursive: true);
       }
 
-      /// <summary>Protects <paramref name="window"/>.</summary>
+      /// <summary>Protects <paramref name="window"/>, and tells each time it gets the focus.</summary>
       public static void Protect(Android.Views.Window window)
       {
          ArgumentNullException.ThrowIfNull(window);
@@ -40,6 +40,14 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          {
             window.SetHideOverlayWindows(true);
          }
+
+         root.ViewTreeObserver?.WindowFocusChange += static (_, e) =>
+         {
+            if (e.HasFocus)
+            {
+               HostPorts.Lifecycle.GainFocus();
+            }
+         };
       }
 
       private sealed class ModalPages : FragmentManager.FragmentLifecycleCallbacks
