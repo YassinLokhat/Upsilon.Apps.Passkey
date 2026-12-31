@@ -48,7 +48,10 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          views.Register<ShowQrCodeRequest, bool, QrCodeViewModel>(
             static request => Task.FromResult<QrCodeViewModel?>(new(request.Content, request.DelayMilliseconds)),
             static viewModel => new QrCodeContent(viewModel));
+         _addTrialViews(views);
          return views;
       }
+
+      static partial void _addTrialViews(ViewRegistry views);
    }
 }

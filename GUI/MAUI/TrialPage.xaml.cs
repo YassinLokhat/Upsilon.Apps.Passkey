@@ -7,7 +7,8 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
    /// <summary>
    /// Temporary start page: tries the theme, the accent, the language, the shared controls and the
-   /// dialogs. A Debug build also has a button for each way an error can go when nothing expected it.
+   /// dialogs. A Debug build also has a button for each way an error can go when nothing expected it,
+   /// and two dialogs of the login, which a late return closes.
    /// </summary>
    internal sealed partial class TrialPage : ContentPage
    {

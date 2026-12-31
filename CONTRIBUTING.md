@@ -132,7 +132,8 @@ files follows the SDK, so another SDK rewrites them. Do not commit such a change
   thread has to catch it, or the app ends. `MauiProgram` removes the default `Trace`
   listener, and nothing writes to `Console`: on Android, both reach the system's log.
 - **Trial page**: `TrialPage` shows the shared styles, controls and dialogs, until there are
-  real screens. In a Debug build it also has a button for each way an error can go.
+  real screens. In a Debug build it also has two dialogs of the login, which a late return
+  closes, and a button for each way an error can go.
 
 ## Zero-dependency policy (Core, Utils, Interfaces, Presentation, and WPF)
 
