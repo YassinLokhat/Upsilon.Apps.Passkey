@@ -581,7 +581,8 @@ login:
 - **Application log** (the daily files): an error is logged with its type and code,
   plus the calls that led to it when nobody expected it, never with its message, which
   can hold a path or a name. On the MAUI client, a file takes about 5 MB, then nothing
-  more.
+  more, and is deleted at the first start after 14 days. On Windows, so are those of the
+  WPF client: both write in the same folder.
 
 ### Android host (MAUI, in progress)
 

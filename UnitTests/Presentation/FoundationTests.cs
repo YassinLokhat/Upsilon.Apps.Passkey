@@ -280,7 +280,7 @@ namespace UnitTests.Presentation
       {
          string directory = Path.Join(Path.GetTempPath(), $"pk-log-{Guid.NewGuid():N}");
          _ = Directory.CreateDirectory(directory);
-         string file = Path.Join(directory, $"app-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
+         string file = Path.Join(directory, _logName(DateTime.Now));
          File.WriteAllText(file, new string('.', lengthBefore));
          try
          {
@@ -302,6 +302,73 @@ namespace UnitTests.Presentation
             Directory.Delete(directory, recursive: true);
          }
       }
+
+      [TestMethod]
+      /*
+       * The files of the last days stay, the older ones go, whatever their dates say. Nothing that
+       * the log did not write goes with them.
+      */
+      public void Case12_TraceFileAppLog_KeepsTheLastDays()
+      {
+         string directory = Path.Join(Path.GetTempPath(), $"pk-log-{Guid.NewGuid():N}");
+         _ = Directory.CreateDirectory(directory);
+         DateTime today = DateTime.Now;
+         string oldest = _logName(today.AddDays(-TraceFileAppLog.KeptDays));
+         string tooOld = _logName(today.AddDays(-TraceFileAppLog.KeptDays - 1));
+         string guid = Guid.NewGuid().ToString();
+         string[] kept = [oldest, guid + oldest, $"my-{tooOld}", $"{tooOld}.txt", "app-notes.log", "config.json"];
+         try
+         {
+            foreach (string name in kept.Concat([tooOld, guid + tooOld, "app-20200101.log"]))
+            {
+               File.WriteAllText(Path.Join(directory, name), string.Empty);
+            }
+
+            File.SetLastWriteTime(Path.Join(directory, oldest), today.AddYears(-1));
+
+            using (TraceFileAppLog log = new(directory))
+            {
+               log.Info("info line");
+            }
+
+            _ = Directory.GetFiles(directory).Select(Path.GetFileName).Should().BeEquivalentTo([.. kept, _logName(today)]);
+         }
+         finally
+         {
+            Directory.Delete(directory, recursive: true);
+         }
+      }
+
+      [TestMethod]
+      /*
+       * Another program writes in the file of the day: .NET takes another name, which the deletion
+       * of the old files has to know.
+      */
+      public void Case13_TraceFileAppLog_WhoseFileIsInUse_WritesInOneOfItsOwn()
+      {
+         string directory = Path.Join(Path.GetTempPath(), $"pk-log-{Guid.NewGuid():N}");
+         _ = Directory.CreateDirectory(directory);
+         string today = _logName(DateTime.Now);
+         try
+         {
+            using (new FileStream(Path.Join(directory, today), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (TraceFileAppLog log = new(directory))
+            {
+               log.Info("info line");
+            }
+
+            string other = Directory.GetFiles(directory).Select(Path.GetFileName).Single(name => name != today)!;
+            _ = other.Should().EndWith(today);
+            _ = Guid.TryParseExact(other[..^today.Length], "D", out _).Should().BeTrue();
+            _ = File.ReadAllText(Path.Join(directory, other)).Should().Contain("info line");
+         }
+         finally
+         {
+            Directory.Delete(directory, recursive: true);
+         }
+      }
+
+      private static string _logName(DateTime day) => $"app-{day.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log";
 
       private sealed class TalkativeException : Exception
       {

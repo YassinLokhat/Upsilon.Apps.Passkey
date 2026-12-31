@@ -126,7 +126,7 @@ Windows shown through `ShowAsync` follow the host-neutral dialog contract of Pre
 * **Default database directory** is an app setting (`config.json`, `DefaultDatabaseDirectory`, default `<exe>/raw`) under **App Settings** (`Ctrl+,`). New users are created as `{GetHash(username)}.pku` in that folder (or another path chosen in the save dialog if the user declines the default).
 * Opening by username alone (no path set yet) resolves `{DefaultDatabaseDirectory}/{GetHash(username)}.pku` — the same configured folder. Use `Ctrl+O` or a command-line path for vaults stored elsewhere.
 * `Ctrl+O` opens an existing `.pku`. A path can also be passed as the **first command-line argument**.
-* Rolling daily logs under `%LocalAppData%\Passkey\logs`, wherever the rest is (`DesktopAppPaths.UserLogDirectory`, known before the other folders are looked for). An error is logged by its type and code, never by its message.
+* Rolling daily logs under `%LocalAppData%\Passkey\logs`, wherever the rest is (`DesktopAppPaths.UserLogDirectory`, known before the other folders are looked for). An error is logged by its type and code, never by its message. The MAUI client, not released yet, writes in the same folder and deletes the files older than 14 days.
 * A name or a path with characters that do not show, turn the text around or pile up accents is shown with their codes (`[U+202E]`): somebody else may have chosen it. Only the text shown changes.
 
 ## When a write fails

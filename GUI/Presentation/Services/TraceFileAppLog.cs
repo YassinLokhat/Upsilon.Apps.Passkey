@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Upsilon.Apps.Passkey.GUI.Presentation.Ports;
 
 namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
@@ -8,12 +9,16 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
    /// Daily log file under <see cref="IAppPaths.LogDirectory"/> built on
    /// <see cref="TraceSource"/> (no external dependency). Never throws: what cannot be
    /// written, on a full disk for one, is lost, and what was being done goes on. Nor does it
-   /// fill the disk: past <see cref="MaxLength"/>, a file takes nothing more.
+   /// fill the disk: past <see cref="MaxLength"/>, a file takes nothing more, and it is deleted
+   /// at the first start after <see cref="KeptDays"/> days.
    /// </summary>
-   internal sealed class TraceFileAppLog : IAppLog, IDisposable
+   internal sealed partial class TraceFileAppLog : IAppLog, IDisposable
    {
       /// <summary>About what a file takes, in characters: thousands of errors with their calls.</summary>
       public const int MaxLength = 5 * 1024 * 1024;
+
+      /// <summary>How many days before today keep their file.</summary>
+      public const int KeptDays = 14;
 
       private readonly TraceSource _source = new("Passkey", SourceLevels.All);
       private long _room = MaxLength;
@@ -27,9 +32,10 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          try
          {
             _ = Directory.CreateDirectory(logDirectory);
-            string file = Path.Join(logDirectory, $"app-{DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}.log");
+            string file = Path.Join(logDirectory, $"app-{_format(DateTime.Now)}.log");
             _room -= File.Exists(file) ? new FileInfo(file).Length : 0;
             _ = _source.Listeners.Add(new TextWriterTraceListener(file, "PasskeyFile"));
+            _deleteOldFiles(logDirectory);
          }
          catch (Exception ex) when (ex is ArgumentException
             or IOException
@@ -76,11 +82,30 @@ namespace Upsilon.Apps.Passkey.GUI.Presentation.Services
          }
       }
 
-      private static void _try(Action write)
+      // The name says the day: the dates of a file change when it is copied or restored. Any other
+      // file stays.
+      private static void _deleteOldFiles(string logDirectory)
+      {
+         string oldestKept = _format(DateTime.Now.AddDays(-KeptDays));
+         foreach (string file in Directory.GetFiles(logDirectory)
+            .Where(file => _fileName().Match(Path.GetFileName(file)) is { Success: true } name
+               && string.CompareOrdinal(name.Groups["day"].Value, oldestKept) < 0))
+         {
+            _try(() => File.Delete(file));
+         }
+      }
+
+      private static string _format(DateTime day) => day.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
+      // .NET puts a GUID before the name when another program writes in the file of the day.
+      [GeneratedRegex("^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?app-(?<day>[0-9]{8})\\.log$", RegexOptions.CultureInvariant)]
+      private static partial Regex _fileName();
+
+      private static void _try(Action step)
       {
          try
          {
-            write();
+            step();
          }
          catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
