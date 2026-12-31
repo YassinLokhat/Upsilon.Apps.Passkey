@@ -6,14 +6,6 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI.Dialogs
 {
    internal sealed partial class DialogPage
    {
-      // Tapjacking: Android gives a modal page a window of its own, which the filter of the activity's
-      // does not reach.
-      protected override void OnHandlerChanged()
-      {
-         base.OnHandlerChanged();
-         (Handler?.PlatformView as Android.Views.View)?.FilterTouchesWhenObscured = true;
-      }
-
       // The window belongs to a fragment that holds the one of the page.
       partial void _dismissWindow()
       {

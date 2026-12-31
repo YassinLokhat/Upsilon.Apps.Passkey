@@ -599,9 +599,25 @@ the first version:
   intent filter. The profile-installer receiver that AndroidX exports is removed
   from the merged manifest. Release builds are not debuggable.
 - **Tapjacking**: a touch that goes through another app's window is ignored, in the app's
-  window as in the separate one that Android gives its dialogs. A window that covers
-  only what is around the finger, the text of a question for instance, is not detected.
-- **One permission**: `INTERNET`, for the online leak checks. AndroidX also adds
+  window as in the separate one that Android gives its dialogs. One that covers only
+  what is around the finger, the text of a question for instance, is not detected. From
+  Android 12, the overlays of other apps, except the system's, are therefore hidden while
+  the app is on screen. An app that opens this one can still put a screen of its own
+  over it.
+- **No capture**: both windows refuse screenshots and recordings, and the list of recent
+  apps shows neither. The list of a `Picker` and a native alert are windows of their own,
+  which neither this nor the touch filter reaches: the app shows no secret in one. The
+  keyboard is another app's window: with Android 11 or earlier, what is typed on it can
+  be recorded on some devices.
+- **Autofill**: the app asks Android to leave its fields out of it, which is only a
+  hint. The menu of a field still offers it and, from Android 14, the system can call
+  the service that the user chose as soon as a field has the focus. The service then
+  learns which fields there are; it receives what was typed only if the user agrees to
+  save it.
+- **Nothing kept**: Android is given nothing to restore. What was typed is lost when it
+  recreates the screen or ends the app, unless the vault has it.
+- **Two permissions**, neither of which is asked to the user: `INTERNET`, for the online
+  leak checks, and `HIDE_OVERLAY_WINDOWS`, against tapjacking. AndroidX also adds
   a signature-level permission of the app's own
   (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it
   registers at run time private to the app.

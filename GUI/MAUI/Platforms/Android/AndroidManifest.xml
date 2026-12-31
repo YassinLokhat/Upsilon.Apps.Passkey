@@ -19,9 +19,13 @@
          Removed so that the launcher activity stays the only exported component. -->
     <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
   </application>
-  <!-- The only permission the app asks for: the online leak checks. Vaults are opened through the
-       Storage Access Framework, which needs no storage permission. AndroidX adds a signature-level
-       permission of the app's own to the merged manifest (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION):
-       it keeps the receivers AndroidX registers at run time private to the app. -->
+  <!-- Nothing here is asked to the user, and nothing else may be added: a test compares this list.
+       What a package adds is only in the merged manifest, which no test reads.
+       INTERNET is for the online leak checks, HIDE_OVERLAY_WINDOWS (Android 12) keeps the overlays of
+       other apps from covering this one (WindowGuard). Vaults are opened through the Storage Access
+       Framework, which needs no storage permission. AndroidX adds a signature-level permission of the
+       app's own to the merged manifest (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION): it keeps the
+       receivers AndroidX registers at run time private to the app. -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 </manifest>

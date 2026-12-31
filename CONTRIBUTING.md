@@ -119,6 +119,12 @@ files follows the SDK, so another SDK rewrites them. Do not commit such a change
   (`IViewRequest<TResult>`). Nothing else: `DialogRunner` closes it when it is over, with
   its vault for one, tells its ViewModel when the language changes, and releases it. Never
   push a modal page: the open dialogs are layers of a single one, `DialogHost`'s.
+- **Protected windows**: on Android, `WindowGuard` protects the window of the activity and
+  those of the dialogs (screenshots, autofill, tapjacking). A `Picker` or
+  `DisplayAlertAsync` opens a window that it does not reach: never show a secret in one.
+  After an update of MAUI, check on a phone that a screenshot is still refused with a
+  dialog open, and read the permissions of the package (`aapt2 dump permissions`): no
+  build and no test sees either.
 - **Errors**: `UnexpectedErrors` logs the error of a command, and tells the user that what
   they asked for may not be done. `MauiUiDispatcher` logs that of an action posted from
   another thread, `MauiUiTimerFactory` that of a timer, and `LastResort` the others. What
