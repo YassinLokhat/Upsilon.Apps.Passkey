@@ -403,19 +403,19 @@ login:
   anything else happens; at least two minutes are left when the app itself opened a
   system picker. The time away is the longer of a steady clock and the time of day:
   setting the clock back does not shorten it, as long as the host gives a steady
-  clock that also counts the device's sleep (`AppServices.Time`). The vault is **not**
-  locked while the app stays hidden, except by auto-logout when the system lets the
-  app run, and it stays unlocked in memory until then. A question about unsaved
-  changes that is still open at login is cancelled, and the changes are kept. What was
-  opened before any login (a new vault being filled in, the generator, a question)
-  closes on a return after the same delay, with what it holds; only a message stays,
-  until it is read. A lock whose last write fails, or that cannot clear the
-  clipboard, still closes the session, and the login says so. For the clipboard, it
-  waits for the app to have the focus, without which Android refuses any clear: the
-  app tries again then, and only tells a copy that is still there. Leaving also sends
-  the vault to the user's folder, and the next start sends what an interrupted run
-  could not. A copied secret whose delay has passed is cleared when the app gets the
-  focus back, in case the timer slept with the device.
+  clock that also counts the device's sleep (`AppServices.Time`), as the Android one
+  does. The vault is **not** locked while the app stays hidden, except by auto-logout
+  when the system lets the app run, and it stays unlocked in memory until then. A
+  question about unsaved changes that is still open at login is cancelled, and the
+  changes are kept. What was opened before any login (a new vault being filled in, the
+  generator, a question) closes on a return after the same delay, with what it holds;
+  only a message stays, until it is read. A lock whose last write fails, or that cannot
+  clear the clipboard, still closes the session, and the login says so. For the
+  clipboard, it waits for the app to have the focus, without which Android does not let
+  it see whose copy is there: the app tries again then, and only tells one that stays.
+  Leaving also sends the vault to the user's folder, and the next start sends what an
+  interrupted run could not. A copied secret whose delay has passed is cleared when the
+  app gets the focus back, in case the timer slept with the device.
 - **Clipboard cleaning**: passwords, identifiers and activity messages copied
   with the client's buttons and shortcuts, and whatever the user selects in its
   fields and lists and copies or cuts (Ctrl+C, Ctrl+X, the field's menu), are
@@ -581,7 +581,8 @@ login:
 - **Application log** (the daily files): an error is logged with its type and code,
   plus the calls that led to it when nobody expected it, never with its message, which
   can hold a path or a name. On the MAUI client, a file takes about 5 MB, then nothing
-  more.
+  more, and is deleted at the first start after 14 days. On Windows, so are those of the
+  WPF client: both write in the same folder.
 
 ### Android host (MAUI, in progress)
 
@@ -598,9 +599,25 @@ the first version:
   intent filter. The profile-installer receiver that AndroidX exports is removed
   from the merged manifest. Release builds are not debuggable.
 - **Tapjacking**: a touch that goes through another app's window is ignored, in the app's
-  window as in the separate one that Android gives its dialogs. A window that covers
-  only what is around the finger, the text of a question for instance, is not detected.
-- **One permission**: `INTERNET`, for the online leak checks. AndroidX also adds
+  window as in the separate one that Android gives its dialogs. One that covers only
+  what is around the finger, the text of a question for instance, is not detected. From
+  Android 12, the overlays of other apps, except the system's, are therefore hidden while
+  the app is on screen. An app that opens this one can still put a screen of its own
+  over it.
+- **No capture**: both windows refuse screenshots and recordings, and the list of recent
+  apps shows neither. The list of a `Picker` and a native alert are windows of their own,
+  which neither this nor the touch filter reaches: the app shows no secret in one. The
+  keyboard is another app's window: with Android 11 or earlier, what is typed on it can
+  be recorded on some devices.
+- **Autofill**: the app asks Android to leave its fields out of it, which is only a
+  hint. The menu of a field still offers it and, from Android 14, the system can call
+  the service that the user chose as soon as a field has the focus. The service then
+  learns which fields there are; it receives what was typed only if the user agrees to
+  save it.
+- **Nothing kept**: Android is given nothing to restore. What was typed is lost when it
+  recreates the screen or ends the app, unless the vault has it.
+- **Two permissions**, neither of which is asked to the user: `INTERNET`, for the online
+  leak checks, and `HIDE_OVERLAY_WINDOWS`, against tapjacking. AndroidX also adds
   a signature-level permission of the app's own
   (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), which keeps the receivers it
   registers at run time private to the app.

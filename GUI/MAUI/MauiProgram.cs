@@ -21,6 +21,7 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
 
          AppServices.Log = new TraceFileAppLog(HostPorts.LogDirectory);
          AppServices.Log.Info($"Application starting (PID {Environment.ProcessId}).");
+         AppServices.Time = HostPorts.Time;
          LastResort.Install();
          AppServices.Errors = new UnexpectedErrors();
          AppServices.Info = new AssemblyAppInfo(typeof(MauiProgram).Assembly);

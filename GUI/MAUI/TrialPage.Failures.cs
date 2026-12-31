@@ -8,7 +8,8 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
 {
    // Buttons that fail, each in its own way: the app must go on, except for the last one, tell the user
    // that a command failed, and the log must say where each error comes from, never its message. Before
-   // them, a question that is given up. In English only: a Release build has none of them.
+   // them, what goes when the app comes back too late, and a question that is given up. In English only:
+   // a Release build has none of them.
    internal sealed partial class TrialPage
    {
       partial void _addFailures()
@@ -16,6 +17,17 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          Label state = new();
          _content.Children.Add(state);
 
+         _add("New user").Clicked += static async (_, _) => _ = await _dialogs.ShowAsync(new UserSettingsRequest()).ConfigureAwait(true);
+         _add("Generate a password").Clicked += async (_, _) =>
+         {
+            string? password = await _dialogs.ShowAsync(new GeneratePasswordRequest()).ConfigureAwait(true);
+            state.Text = password is null ? "No password" : "A password";
+         };
+         _add("Replace this page after a late return").Clicked += (_, _) =>
+         {
+            AppServices.Background?.ReturnedLate += _replace;
+            state.Text = "This page goes after a late return.";
+         };
          _add("Ask, and give up after 2 s").Clicked += async (_, _) =>
          {
             using CancellationTokenSource giveUp = new(TimeSpan.FromSeconds(2));
@@ -42,6 +54,15 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
          Button button = new() { Text = text };
          _content.Children.Add(button);
          return button;
+      }
+
+      // As the page of a vault that is locked meanwhile.
+      private void _replace(object? sender, EventArgs e)
+      {
+         AppServices.Background?.ReturnedLate -= _replace;
+         TrialPage page = new();
+         LastResort.Watch(page);
+         Window?.Page = page;
       }
 
       private static void _tick(Label state)

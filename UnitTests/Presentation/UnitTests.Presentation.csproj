@@ -22,12 +22,14 @@
     <ProjectReference Include="..\Multiplateform\UnitTests.Multiplateform.csproj" />
   </ItemGroup>
 
-  <!-- Read as files by StrataColorsTests: the hosts themselves are not referenced here. -->
+  <!-- Read as files by StrataColorsTests and AndroidManifestTests: the hosts themselves are not
+       referenced here. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\GUI\WPF\Themes\DarkTheme.xaml" LogicalName="Wpf.Dark.xaml" />
     <EmbeddedResource Include="..\..\GUI\WPF\Themes\LightTheme.xaml" LogicalName="Wpf.Light.xaml" />
     <EmbeddedResource Include="..\..\GUI\MAUI\Resources\Styles\Strata.Dark.xaml" LogicalName="Maui.Dark.xaml" />
     <EmbeddedResource Include="..\..\GUI\MAUI\Resources\Styles\Strata.Light.xaml" LogicalName="Maui.Light.xaml" />
+    <EmbeddedResource Include="..\..\GUI\MAUI\Platforms\Android\AndroidManifest.xml" LogicalName="AndroidManifest.xml" />
   </ItemGroup>
 
   <ItemGroup>

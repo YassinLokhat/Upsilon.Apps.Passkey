@@ -16,14 +16,32 @@ namespace Upsilon.Apps.Passkey.GUI.MAUI
    {
       protected override void OnCreate(Bundle? savedInstanceState)
       {
+         WindowGuard.ProtectModalPages(SupportFragmentManager);
          base.OnCreate(savedInstanceState);
+         WindowGuard.Protect(Window!);
+      }
 
-         // Tapjacking: drop touches delivered while another app's window covers this one.
-         // Set on the decor view, it filters touches for every view of the activity window.
-         if (Window?.DecorView is { } decorView)
-         {
-            decorView.FilterTouchesWhenObscured = true;
-         }
+      // The base first here, and last in OnStop: once stopped, Android lets no dialog be taken away.
+      protected override void OnStart()
+      {
+         base.OnStart();
+         HostPorts.Lifecycle.Start();
+      }
+
+      protected override void OnStop()
+      {
+         HostPorts.Lifecycle.Stop(IsChangingConfigurations);
+         base.OnStop();
+      }
+
+      // Android would keep what is typed, out of the app, to give it to the screen that it recreates.
+      // MAUI builds that screen again without it.
+      protected override void OnSaveInstanceState(Bundle outState)
+      {
+         ArgumentNullException.ThrowIfNull(outState);
+
+         base.OnSaveInstanceState(outState);
+         outState.Clear();
       }
    }
 }
